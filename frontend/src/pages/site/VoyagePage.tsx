@@ -2,6 +2,7 @@ import VoyageTitle from "@/components/voyage/VoyageTitle";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowDown,
+  Ban,
   ArrowLeft,
   ArrowRight,
   CalendarClock,
@@ -645,7 +646,7 @@ const VoyagePage = () => {
   };
 
   // After landfall there is no forecast, and nothing left to switch one off with.
-  const seaOffered = Boolean(data?.sea) && status !== "arrived";
+  const seaOffered = Boolean(data?.sea) && status !== "arrived" && status !== "cancelled";
   const seaLoaded = seaOffered && seaLayer ? seaForecasts[seaLayer] ?? null : null;
   // One fetched more than a day ago is not drawn as the days ahead, even if it is all there is.
   const seaForecast = seaLoaded && !seaTooOld(seaLoaded, serverNow) ? seaLoaded : null;
@@ -829,6 +830,10 @@ const VoyagePage = () => {
     ) : (
       <span className="font-semibold text-foreground">{t("public.status.departureOpen")}</span>
     );
+  } else if (status === "cancelled") {
+    statusLine = (
+      <span className="font-semibold text-foreground">{t("public.status.cancelled")}</span>
+    );
   } else if (status === "arrived") {
     statusLine = (
       <>
@@ -882,7 +887,13 @@ const VoyagePage = () => {
           </p>
           <VoyageLanguageSwitch />
         </div>
-        <VoyageTitle language={texts.language} origin={originName} destination={destinationName} to={t("public.to")} />
+        <VoyageTitle
+          language={texts.language}
+          origin={originName}
+          destination={destinationName}
+          to={t("public.to")}
+          cancelled={status === "cancelled" ? t("public.cancelled.stamp") : undefined}
+        />
         <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
           {status === "under_way" ? (
             <span className="relative flex h-2.5 w-2.5">
@@ -897,9 +908,22 @@ const VoyagePage = () => {
               />
             </span>
           ) : null}
+          {status === "cancelled" ? (
+            <span className="inline-flex h-2.5 w-2.5 rounded-full bg-red-400" aria-hidden="true" />
+          ) : null}
           {statusLine}
         </p>
       </header>
+
+      {status === "cancelled" ? (
+        <section role="status" className="voyage-cancelled mt-6 flex items-start gap-3 rounded-2xl p-5 sm:p-6">
+          <Ban className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+          <div>
+            <h2 className="font-heading text-base font-semibold">{t("public.cancelled.title")}</h2>
+            <p className="mt-1 text-sm leading-relaxed">{t("public.cancelled.body")}</p>
+          </div>
+        </section>
+      ) : null}
 
       <section
         ref={mapSectionRef}
@@ -1416,7 +1440,8 @@ const VoyagePage = () => {
         </div>
 
         <aside className="space-y-4 lg:sticky lg:top-6 lg:self-start">
-          <div className="panel-soft rounded-2xl p-5 sm:p-6">
+          {/* Nothing is being tracked once the crossing is off, so there is no quiet map to explain. */}
+          <div className={cn("panel-soft rounded-2xl p-5 sm:p-6", status === "cancelled" && "hidden")}>
             <div className="flex items-center gap-2.5">
               <LifeBuoy className="h-5 w-5 text-primary" />
               <h2 className="font-heading text-base font-semibold text-foreground">

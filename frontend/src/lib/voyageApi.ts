@@ -19,6 +19,8 @@ export interface VoyageSettings {
   destination: VoyagePort;
   departure: string | null;
   arrived_at: string | null;
+  /** The crossing is off: the page says so and follows nothing. */
+  cancelled?: boolean;
   planned_route: LatLon[];
 }
 
@@ -67,7 +69,7 @@ export interface VoyageWeather {
   sea_c: number | null;
 }
 
-export type VoyageStatus = "not_configured" | "planned" | "under_way" | "arrived";
+export type VoyageStatus = "not_configured" | "planned" | "under_way" | "arrived" | "cancelled";
 
 export interface VoyageData {
   server_time: string;

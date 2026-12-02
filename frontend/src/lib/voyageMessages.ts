@@ -58,6 +58,11 @@ const EN = {
   "public.status.leavingAt": "{time} · in {span}",
   "public.status.departureOpen": "Departure date to be confirmed",
   "public.status.arrived": "Arrived",
+  "public.status.cancelled": "Crossing cancelled",
+  "public.cancelled.stamp": "Cancelled",
+  "public.cancelled.title": "Our crossing has been cancelled",
+  "public.cancelled.body":
+    "The boat will make the crossing with another crew. This page will not follow it.",
   "public.status.arrivedOn": "Arrived {date}",
   "public.status.atSea": "{duration} at sea",
   "public.status.underWay": "Under way",
@@ -363,6 +368,9 @@ const EN = {
   "admin.voyage.now": "Now",
   "admin.voyage.datesNote":
     "The track becomes public from the departure time. After the arrival time, new positions are no longer shown.",
+  "admin.voyage.cancelled": "The crossing is cancelled",
+  "admin.voyage.cancelledNote":
+    "The public page says so under the heading and stops following the boat: no track, weather or forecast. The logbook stays. Save to apply.",
   "admin.voyage.route": "Planned route, one latitude, longitude per line",
   "admin.voyage.save": "Save the voyage",
   "admin.voyage.badNumbers":
@@ -466,6 +474,11 @@ const RO: Record<MessageKey, Message> = {
   "public.status.leavingAt": "{time} · peste {span}",
   "public.status.departureOpen": "Data plecării urmează să fie confirmată",
   "public.status.arrived": "Au ajuns",
+  "public.status.cancelled": "Traversare anulată",
+  "public.cancelled.stamp": "Anulat",
+  "public.cancelled.title": "Traversarea noastră a fost anulată",
+  "public.cancelled.body":
+    "Barca va face traversarea cu alt echipaj. Pagina aceasta nu o va urmări.",
   "public.status.arrivedOn": "Au ajuns pe {date}",
   "public.status.atSea": "{duration} pe mare",
   "public.status.underWay": "Pe mare",
@@ -781,6 +794,9 @@ const RO: Record<MessageKey, Message> = {
   "admin.voyage.now": "Acum",
   "admin.voyage.datesNote":
     "Traseul devine public din momentul plecării. După momentul sosirii, pozițiile noi nu mai sunt afișate.",
+  "admin.voyage.cancelled": "Traversarea este anulată",
+  "admin.voyage.cancelledNote":
+    "Pagina publică anunță asta sub titlu și nu mai urmărește barca: fără traseu, vreme sau prognoză. Jurnalul rămâne. Salvează ca să se aplice.",
   "admin.voyage.route": "Ruta planificată: câte o pereche latitudine, longitudine pe rând",
   "admin.voyage.save": "Salvează călătoria",
   "admin.voyage.badNumbers":
@@ -882,6 +898,11 @@ const DE: Record<MessageKey, Message> = {
   "public.status.leavingAt": "{time} · in {span}",
   "public.status.departureOpen": "Der Abfahrtstermin steht noch nicht fest",
   "public.status.arrived": "Angekommen",
+  "public.status.cancelled": "Überfahrt abgesagt",
+  "public.cancelled.stamp": "Abgesagt",
+  "public.cancelled.title": "Unsere Überfahrt wurde abgesagt",
+  "public.cancelled.body":
+    "Das Boot macht die Überfahrt mit einer anderen Crew. Diese Seite wird sie nicht verfolgen.",
   "public.status.arrivedOn": "Angekommen am {date}",
   "public.status.atSea": "{duration} auf See",
   "public.status.underWay": "Unterwegs",
@@ -1178,6 +1199,11 @@ const DA: Record<MessageKey, Message> = {
   "public.status.leavingAt": "{time} · om {span}",
   "public.status.departureOpen": "Afrejsedatoen er ikke fastlagt endnu",
   "public.status.arrived": "Ankommet",
+  "public.status.cancelled": "Overfarten er aflyst",
+  "public.cancelled.stamp": "Aflyst",
+  "public.cancelled.title": "Vores overfart er blevet aflyst",
+  "public.cancelled.body":
+    "Båden sejler overfarten med en anden besætning. Denne side følger den ikke.",
   "public.status.arrivedOn": "Ankommet {date}",
   "public.status.atSea": "{duration} til søs",
   "public.status.underWay": "Undervejs",

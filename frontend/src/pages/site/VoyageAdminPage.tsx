@@ -48,6 +48,7 @@ interface SettingsForm {
   destinationLon: string;
   departure: string;
   arrived: string;
+  cancelled: boolean;
   route: string;
 }
 
@@ -66,6 +67,7 @@ const SUGGESTED: SettingsForm = {
   destinationLon: "-60.95",
   departure: "",
   arrived: "",
+  cancelled: false,
   route: ["28.13, -15.43", "25.5, -18.5", "22.5, -23.0", "20.5, -28.0", "19.0, -34.0", "17.8, -41.0", "16.6, -48.0", "15.4, -55.0", "14.08, -60.95"].join("\n"),
 };
 
@@ -87,6 +89,7 @@ const toForm = (settings: VoyageSettings): SettingsForm => ({
   destinationLon: String(settings.destination.lon),
   departure: toField(settings.departure),
   arrived: toField(settings.arrived_at),
+  cancelled: Boolean(settings.cancelled),
   route: settings.planned_route.map(([lat, lon]) => `${lat}, ${lon}`).join("\n"),
 });
 
@@ -117,6 +120,7 @@ const fromForm = (form: SettingsForm, t: VoyageTexts["t"]): VoyageSettings | str
     },
     departure: fromField(form.departure),
     arrived_at: fromField(form.arrived),
+    cancelled: form.cancelled,
     planned_route: route,
   };
 };
@@ -502,6 +506,21 @@ const VoyageAdminPage = () => {
           <p className="text-xs leading-relaxed text-muted-foreground">
             {t("admin.voyage.datesNote")}
           </p>
+          <div className="flex items-start justify-between gap-4 rounded-xl border border-border/70 bg-secondary/40 p-3">
+            <div>
+              <Label htmlFor="cancelled" className="text-sm font-semibold text-foreground">
+                {t("admin.voyage.cancelled")}
+              </Label>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                {t("admin.voyage.cancelledNote")}
+              </p>
+            </div>
+            <Switch
+              id="cancelled"
+              checked={form.cancelled}
+              onCheckedChange={(on) => setForm((current) => ({ ...current, cancelled: on }))}
+            />
+          </div>
           <Field id="route" label={t("admin.voyage.route")}>
             <Textarea id="route" value={form.route} onChange={set("route")} rows={6} spellCheck={false} className="rounded-xl border-border/80 bg-secondary/50 font-mono text-xs" />
           </Field>
