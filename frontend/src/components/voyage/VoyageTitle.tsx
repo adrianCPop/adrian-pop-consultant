@@ -6,14 +6,19 @@ interface Props {
   origin: string;
   destination: string;
   to: string;
+  /** The word to stamp across the heading when the crossing is off. */
+  cancelled?: string;
 }
 
-export default function VoyageTitle({ language, origin, destination, to }: Props) {
+export default function VoyageTitle({ language, origin, destination, to, cancelled }: Props) {
   if (language === "RO") {
     return (
       <div className="apolodor-heading">
         <div>
-          <h1>Apolodor pe Atlantic</h1>
+          <h1>
+            Apolodor pe Atlantic
+            {cancelled ? <span className="voyage-stamp">{cancelled}</span> : null}
+          </h1>
           <p>{origin} <span aria-label={to}>→</span> {destination}</p>
         </div>
         <img src="/apolodor-ketch-soulmate.svg" width="196" height="120"
@@ -26,6 +31,7 @@ export default function VoyageTitle({ language, origin, destination, to }: Props
       {origin}
       <ArrowRight className="h-6 w-6 text-primary sm:h-7 sm:w-7" aria-label={to} />
       {destination}
+      {cancelled ? <span className="voyage-stamp">{cancelled}</span> : null}
     </h1>
   );
 }

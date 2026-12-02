@@ -340,3 +340,35 @@ body.apolodor-page .panel-soft {
   box-shadow: 0 0 0 1px #275664;
 }
 .apolodor-bearing svg { width: 100%; height: 100%; fill: #1b555b; }
+
+/* A crossing that was called off: a notice under the heading, and a rubber stamp on the title. */
+.voyage-cancelled {
+  border: 1px solid hsl(0 70% 60% / 0.45);
+  background: hsl(0 60% 50% / 0.12);
+  color: hsl(var(--foreground));
+}
+.voyage-cancelled svg { color: hsl(0 78% 66%); }
+.voyage-stamp {
+  display: inline-block;
+  margin-left: 0.6em;
+  padding: 0.12em 0.5em 0.08em;
+  border: 0.14em solid currentColor;
+  border-radius: 0.3em;
+  color: hsl(0 78% 66%);
+  font-family: "Manrope", "Segoe UI", sans-serif;
+  font-size: 0.5em;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  transform: rotate(-6deg);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+body.apolodor-page .voyage-cancelled {
+  border-color: #d9a79b;
+  background: #fbe3dc;
+}
+body.apolodor-page .voyage-cancelled svg,
+body.apolodor-page .voyage-stamp { color: #b23a2c; }
+

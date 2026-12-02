@@ -2277,3 +2277,39 @@ def test_a_video_dropped_in_a_correction_is_removed(ctx):
         other_id = put_video(ctx, key, data)
         assert ctx.client.get(f"/api/voyage/videos/{other_id}").headers["content-type"] == expected
 
+
+# --------------------------------------------------------------------------- a crossing that is off
+
+
+def test_a_cancelled_crossing_says_so_and_follows_nothing(ctx):
+    ctx.configure(departure_h=-48)
+    tracker = ctx.make_key("Phone", "tracker")["key"]
+    crew = ctx.make_key()["key"]
+    assert ctx.fix(tracker, 26.0, -18.0, NOW - 10 * HOUR).status_code == 200
+    body = entry_body(position={"lat": 26.0, "lon": -18.0, "accuracy": 8})
+    assert ctx.client.post("/api/voyage/entries", json=body, headers=bearer(crew)).status_code == 200
+    before = ctx.public()
+    assert before["status"] == "under_way" and before["track"] and before["voyage"]["cancelled"] is False
+
+    ctx.configure(departure_h=-48, cancelled=True)
+    after = ctx.public()
+    assert after["status"] == "cancelled"
+    assert after["voyage"]["cancelled"] is True
+    assert (after["track"], after["weather"], after["sea"]) == ([], None, False)
+    # The logbook stays, without a place on a map that follows nothing.
+    assert [(entry["title"], entry["pos"]) for entry in after["entries"]] == [(body["title"], None)]
+
+    # An admin page that does not know of the switch leaves it as it is.
+    ctx.configure(departure_h=-48)
+    assert ctx.public()["status"] == "cancelled"
+    ctx.configure(departure_h=-48, cancelled=False)
+    assert ctx.public()["status"] == "under_way"
+    assert ctx.public()["track"]
+
+
+def test_a_crossing_can_be_cancelled_before_it_has_a_date(ctx):
+    ctx.configure(departure=None, cancelled=True)
+    data = ctx.public()
+    assert data["status"] == "cancelled"
+    assert data["voyage"]["departure"] is None and data["weather"] is None
+

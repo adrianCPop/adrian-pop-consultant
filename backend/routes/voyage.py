@@ -1173,6 +1173,7 @@ def _public_settings(main: dict) -> dict:
         "destination": main["destination"],
         "departure": core.to_iso(main.get("departure_ts")),
         "arrived_at": core.to_iso(main.get("arrived_ts")),
+        "cancelled": bool(main.get("cancelled")),
         "planned_route": main.get("planned_route", []),
     }
 
@@ -1212,8 +1213,13 @@ async def _build_public(db) -> dict:
         return payload
 
     departure, arrived = main.get("departure_ts"), main.get("arrived_ts")
-    started = departure is not None and departure <= now
-    if not started:
+    cancelled = bool(main.get("cancelled"))
+    # A crossing that is off is not followed: no track, no weather, no forecast,
+    # whatever positions may still arrive. The logbook stays.
+    started = not cancelled and departure is not None and departure <= now
+    if cancelled:
+        payload["status"] = "cancelled"
+    elif not started:
         payload["status"] = "planned"
     elif arrived is not None and arrived <= now:
         payload["status"] = "arrived"
@@ -1221,11 +1227,11 @@ async def _build_public(db) -> dict:
         payload["status"] = "under_way"
     payload["voyage"] = _public_settings(main)
     payload["sea"] = (
-        payload["status"] != "arrived"
+        payload["status"] not in ("arrived", "cancelled")
         and core.sea_grid(main.get("planned_route", [])) is not None
     )
 
-    fixes = await _public_fixes(db, main, now)
+    fixes = [] if cancelled else await _public_fixes(db, main, now)
     times = [fix[0] for fix in fixes]
     payload["track"] = [[lat, lon, ts] for ts, lat, lon in core.thin(fixes, MAX_TRACK_POINTS)]
 
@@ -1453,6 +1459,8 @@ class SettingsIn(BaseModel):
     destination: PortIn
     departure: Optional[str] = Field(None, max_length=40)
     arrived_at: Optional[str] = Field(None, max_length=40)
+    # The crossing is off. Left out by an admin page that does not know of it: kept as stored.
+    cancelled: Optional[bool] = None
     planned_route: List[Tuple[float, float]] = Field(default_factory=list, max_length=200)
 
 
@@ -1518,6 +1526,9 @@ async def save_settings(payload: SettingsIn, _: dict = Depends(require_admin), d
                 "destination": destination,
                 "departure_ts": departure,
                 "arrived_ts": arrived,
+                "cancelled": bool(
+                    stored.get("cancelled") if payload.cancelled is None else payload.cancelled
+                ),
                 "planned_route": route,
             }
         },

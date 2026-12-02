@@ -313,3 +313,11 @@ shore controls have English and Romanian only.
   previous and next (or a swipe), in the logbook, in the entry opened from the
   map and in the large view.
 
+### A crossing that is called off
+
+The shore controls have a switch, "The crossing is cancelled". While it is on,
+the public page reports the status `cancelled`: a notice under the heading and a
+stamp on the title, no track, weather or forecast (positions that still arrive
+are stored but not shown), and the logbook as it was. Switching it off brings
+the page back as it would otherwise be.
+
