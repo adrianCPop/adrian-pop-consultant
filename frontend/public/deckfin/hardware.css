@@ -1,0 +1,66 @@
+#architecture { background:var(--ink); color:var(--light) }
+#architecture .tag, .device svg { color:var(--sea) }
+.routes { border:0; margin:38px 0 0; padding:0; min-width:0; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); position:relative }
+.routes legend, .routes input { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; margin:0 }
+.routes label { border-bottom:1px solid #45757b; color:#c0d8d6; padding:15px 3px; text-align:center; cursor:pointer; font-size:clamp(16px,1.4vw,22px); align-content:center }
+.routes label:hover { background:#ffffff0a }
+.routes input:focus-visible + label, #bom summary:focus-visible { outline:3px solid #4ea8ff; outline-offset:3px }
+.routes input:checked + label { color:#ff995c; font-weight:bold; box-shadow:inset 0 -3px var(--orange); border-color:var(--orange) }
+.route { grid-column:1/-1; display:none }
+#standalone:checked ~ #standalone-route,
+#monitor:checked ~ #monitor-route,
+#forward:checked ~ #forward-route { display:block }
+.pathway { display:grid; grid-template-columns:1fr .58fr 1fr .58fr 1fr; align-items:center; padding:4vw 0; text-align:center }
+.device svg { display:block; width:72px; height:72px; margin:0 auto 18px; fill:none; stroke:currentColor; stroke-width:2.3; stroke-linejoin:round; stroke-linecap:round }
+.device .signal { stroke:var(--orange); fill:var(--orange) }
+.device h3 { font-size:clamp(19px,1.8vw,30px); letter-spacing:-.04em }
+.device span { color:#c0d8d6; font-size:clamp(14px,1.2vw,18px) }
+.wire { color:var(--sea); font:14px monospace; margin-bottom:36px }
+.wire i { display:block; margin-top:10px; height:1px; background:currentColor }
+.wire i::after { content:''; display:block; margin-left:auto; width:9px; height:9px; border-top:2px solid; border-right:2px solid; transform:translateY(-5px) rotate(45deg) }
+.route-caption { display:grid; grid-template-columns:1fr 3fr; align-items:baseline; gap:20px; padding:25px 3%; background:#031d25; border-left:3px solid var(--orange) }
+.route-caption strong { color:#ff995c; font-size:18px }
+.route-caption p { max-width:76ch; font-size:17px }
+.arch-foot, .bom-head, #bom summary { display:flex; align-items:center; justify-content:space-between; gap:18px; flex-wrap:wrap }
+.arch-foot { margin-top:25px; color:#b3d2d2; font-size:15px }
+.arch-foot a { font-weight:bold; color:var(--sea) }
+#bom p { max-width:69ch; margin-bottom:38px }
+#bom details { border-top:1px solid #9db4b1 }
+#bom summary { cursor:pointer; padding:22px 0; font-size:clamp(22px,2vw,32px); font-weight:bold; letter-spacing:-.04em; list-style:none }
+#bom summary::-webkit-details-marker { display:none }
+#bom summary small { margin-left:auto; color:#405f62 }
+#bom summary::after { content:'+'; color:#166b62; font:28px monospace }
+#bom details[open] summary::after { content:'−' }
+#bom table { border-collapse:collapse; width:100%; margin-bottom:28px; text-align:left }
+#bom th, #bom td { padding:13px 15px; vertical-align:top; border-bottom:1px solid #cad7d2 }
+#bom th { font:14px monospace; background:#e2ede9; text-transform:uppercase; letter-spacing:1px }
+#bom td:first-child { font:17px/1.5 monospace; color:#10645c }
+#bom td:nth-child(2) { width:38%; font-weight:bold; overflow-wrap:anywhere }
+#bom td:last-child, .bom-foot { color:#405f62 }
+.bom-foot { border-top:1px solid #9db4b1; padding-top:24px; font-size:15px }
+@media(max-width:960px) {
+  nav .arch-nav, nav .bom-nav { display:none }
+  .pathway { grid-template-columns:1fr; gap:8px; padding:28px 0; text-align:left }
+  .device { display:flex; align-items:center; gap:20px }
+  .device svg { margin:0; width:58px; height:58px; flex:none }
+  .wire { display:flex; align-items:center; gap:28px; margin:0 0 0 28px; font-size:13px }
+  .wire i { order:-1; width:1px; height:34px; margin:0 }
+  .wire i::after { transform:translate(-5px,23px) rotate(135deg) }
+  .route-caption { grid-template-columns:1fr; gap:8px; padding:18px }
+  .route-caption p { font-size:16px }
+  .bom-head { gap:0 }
+  .bom-head a { margin-bottom:22px }
+}
+@media(max-width:680px) {
+  .routes { margin-top:18px }
+  .routes label { font-size:14px; line-height:1.35 }
+  #bom summary { gap:4px; display:grid; grid-template-columns:1fr auto }
+  #bom summary small { grid-row:2; margin:0; font-size:11px }
+  #bom summary::after { grid-column:2; grid-row:1/3 }
+  #bom thead { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden }
+  #bom table, #bom tbody { display:block }
+  #bom tr { display:grid; grid-template-columns:34px 1fr; gap:4px; padding:15px 0; border-top:1px solid #cad7d2 }
+  #bom td, #bom td:nth-child(2) { border:0; width:auto; padding:0; min-width:0 }
+  #bom td:first-child::after { content:'×' }
+  #bom td:last-child { grid-column:2; font-size:15px }
+}

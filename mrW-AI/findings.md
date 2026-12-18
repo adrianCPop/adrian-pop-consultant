@@ -50,6 +50,8 @@
 
 - [finding] Deckfin ships as a standalone Vite public directory. Use a normal anchor to /deckfin/ so the browser loads its own document instead of the React Router fallback.
 
+- [finding] Deckfin hardware is a prototype. The P0 CAD model is for unpowered fit checks only. Keep the Pocket and Link tables in sync with deckfin-bom.csv and run node --test tests/deckfin.test.mjs after changing either.
+
 ## Archive
 
 ### FINDING-3: Eval criteria lagged behind the routed-site migration
