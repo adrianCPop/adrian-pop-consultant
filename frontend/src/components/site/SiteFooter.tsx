@@ -20,6 +20,9 @@ const SiteFooter = () => {
                 {item.label}
               </Link>
             ))}
+            <a href="/deckfin/" className="transition-colors hover:text-foreground">
+              Deckfin
+            </a>
           </nav>
           <div className="flex flex-wrap items-center justify-center gap-3">
             <a

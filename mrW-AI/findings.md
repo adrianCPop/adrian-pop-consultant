@@ -48,6 +48,8 @@
 - [finding] When replacing a block of a large file by start and end markers, check the end marker is the first thing after the block: a far-off marker silently deletes everything in between (it happened once; `tsc` caught it)
 - [finding] Voyage API tests need no services: `.venv/bin/python -m pytest tests/test_voyage_api.py -q` (in-memory MongoDB; set `VOYAGE_TEST_MONGO_URL` to run them against a real one)
 
+- [finding] Deckfin ships as a standalone Vite public directory. Use a normal anchor to /deckfin/ so the browser loads its own document instead of the React Router fallback.
+
 ## Archive
 
 ### FINDING-3: Eval criteria lagged behind the routed-site migration

@@ -1,0 +1,23 @@
+#demo{scroll-margin-top:12px}
+#demo .panel{padding:5%}
+#output .plothead{display:flex;align-items:center;justify-content:space-between;margin:16px 0 0}
+#output .plothead h3{margin:0;font-size:23px}
+.plothead span,.plottxt{font:13px monospace;color:#a8cdce}
+.scope{position:relative;max-width:380px;margin:0 auto;aspect-ratio:340/270}
+.scope svg{width:100%;height:auto;display:block}
+.blip{position:absolute;transform:translate(-50%,-50%);width:44px;height:44px;border-radius:50%;display:grid;place-items:center;padding:0}
+.blip:hover{background:#95e4d826}
+.blip i{height:30px;width:30px;border-radius:50%;display:grid;place-items:center;border:1px solid transparent}
+.blip i:before{content:'';display:block;background:var(--sea);width:14px;height:18px;clip-path:polygon(50% 0,100% 100%,50% 82%,0 100%);transform:rotate(var(--course))}
+.blip[aria-pressed=true] i{border-color:#ff925e;background:#40291f}
+.blip[aria-pressed=true] i:before{background:#ff925e}
+.targets{display:flex;border-block:1px solid #33565f}
+.targets button{flex:1;padding:10px 0;text-align:center;font-size:16px;color:#b0d7d4}
+.targets button[aria-pressed=true]{color:#ff995c;box-shadow:inset 0 -2px #ff8545;font-weight:bold}
+.track{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin:16px 0 12px;font:14px monospace}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.metrics span{font:12px monospace;color:#b5d8d8;text-transform:uppercase}
+.metrics strong{display:block;color:#ff995c;font:clamp(16px,1.45vw,22px) monospace;margin-top:3px;white-space:nowrap}
+#output .explain{min-height:0;margin:16px 0 0;font-size:15px;line-height:1.45}
+@media(max-width:850px){.demo .choices{display:flex;gap:10px;margin:24px 0 0}.choices button{font-size:15px;line-height:1.3;align-items:center}.choices button:after{display:none}.choices button[aria-pressed=true]{border-color:var(--sea)}#demo .panel{margin-top:5px}}
+@media(max-width:480px){.metrics span{font-size:11px}.track{font-size:13px}.plothead span{font-size:12px}#output .plothead h3{font-size:20px}}
