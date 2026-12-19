@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deckfin Black Box · Voyage Replay and Captain’s Log</title>
+<link rel="stylesheet" href="voyage.css?v=1"></head>
+<body><main><a class="back-home" href="./#black-box">← Back to Deckfin</a>
+<header><div class="brand flex"><svg viewBox="0 0 48 32"><path d="M0 4h5v5h5v4h5V8h6V4h6V0h6v4h6v4h5v5h4v8h-5v4h-7v4H22v-4h-6v-5h-6v4H5v5H0z"/><path fill="#092c34" d="M34 11h5v5h-5z"/></svg>Deckfin<span>Voyage lab</span></div>
+<nav class="viewtabs" aria-label="Simulator view"><button id="pv" aria-pressed="true">Pocket</button><button id="tv" aria-pressed="false">Traffic plot</button><button id="fv" aria-pressed="false">Device only</button><button id="bv" aria-pressed="false">Black Box</button></nav>
+<div class="flex"><span class="tag" id="status">Browser simulation</span><button id="usb">Connect ESP32</button></div></header>
+<p id="msg" role="status"></p>
+<div class="bar"><div class="flex"><select id="scene" aria-label="Scenario"><option>Crossing traffic</option><option selected>Turning ferry</option><option>Overtaking</option><option>Head-on</option></select><button id="reset">↺ Reset</button></div>
+<div class="flex"><span id="clock" class="mono">00:00</span><select id="rate" aria-label="Simulation speed"><option value="1">1×</option><option value="5">5×</option><option selected value="10">10×</option><option value="30">30×</option></select><button id="step">+5 s</button><button class="hot" id="play">▶ Play</button></div></div>
+<section id="voyage" hidden>
+<div class="vtop"><div><small>SIMULATOR &nbsp; / &nbsp; LOCAL VOYAGE DATA</small><h1>Black Box <span id="flag"></span></h1></div>
+<div class="flex"><button id="rec" class="hot" disabled>Start recording</button><button id="mark" disabled>⚑ Mark incident</button></div></div>
+<p id="pastFrame" hidden>Reviewing an earlier frame. Select Latest to mark an incident or add a log entry at the live time.</p>
+<div class="voygrid">
+<div class="card vreplay">
+<div class="vline"><h2>Voyage replay</h2><select id="historyBox" aria-label="Recorded voyages" disabled><option>New voyage</option></select></div>
+<div id="readout"></div>
+<div class="vline"><button id="replay">▶ Replay</button><input id="scrub" aria-label="Recorded frame" type="range" min="0" max="0" value="0"><button id="latest">Latest</button></div>
+<div class="vline"><h2>Timeline</h2><small id="countMsg"></small></div>
+<div id="events"></div>
+</div>
+<div class="card vform">
+<div class="vline"><h2>Captain’s log</h2><small>UTC · SIM</small></div>
+<form id="writeLog">
+<div class="vfields">
+<label>On watch<input id="watch" maxlength="60" placeholder="Crew member"></label>
+<label>Sails &amp; reefs<input id="sails" maxlength="90" placeholder="Main, reef 1"></label>
+<label>Sea · Douglas (0–9)<input id="sea" type="number" min="0" max="9" placeholder="Observed"></label>
+<label>Wave height · m<input id="waves" type="number" min="0" step="any"></label>
+<label>Cloud cover · %<input id="cover" type="number" min="0" max="100"></label>
+<label>Cloud type<input id="cloud" maxlength="50"></label>
+</div>
+<details><summary>Weather &amp; engine readings</summary>
+<div class="vfields">
+<label>True wind · direction<input id="wd" placeholder="NE" maxlength="12"></label>
+<label>True wind · Beaufort<input id="force" type="number" min="0" max="12"></label>
+<label>Pressure · hPa<input type="number" min="1" step="any" id="pressure"></label>
+<label>Engine meter · h<input id="engine" type="number" min="0" step="any"></label>
+<label>Engine · RPM<input id="rpm" type="number" min="0"></label>
+<label>Fuel used · L (est.)<input id="fuel" type="number" min="0" step="any"></label>
+</div></details>
+<label>Life on board &amp; incidents<textarea id="notes" rows="2" maxlength="800" placeholder="Change of watch, manoeuvre, equipment issue…"></textarea></label>
+<button id="addEntry" disabled>+ Save log entry</button>
+</form>
+<p id="storeMsg" role="status">Opening local storage…</p>
+<div class="flex"><button id="archive">Export JSON</button><button id="paper">Print / PDF</button></div>
+<p class="fine">Recording follows the simulation clock. Press Play or +5 s to advance. Reset ends the current voyage. Recordings stay in this browser. Use fictional notes only. Export before clearing browser data.</p>
+</div></div>
+</section>
+<div class="layout" id="labLayout"><div id="bench" class="card" tabindex="0" aria-label="Deckfin Pocket. Arrow keys rotate the dial. Enter selects. Escape goes back.">
+<span class="hint">SIMULATOR</span>
+<div id="unit">
+<div id="mast"></div>
+<div id="case">
+<i class="screw"></i><i class="screw r"></i><i class="screw b"></i><i class="screw r b"></i>
+<div class="plate"><i id="led"></i>DECKFIN <span>POCKET</span></div>
+<div id="glass"><svg id="lcd" viewBox="0 0 240 320" role="group" aria-label="Simulated device screen"></svg></div>
+<div class="chin"><svg viewBox="0 0 48 32"><path d="M0 4h5v5h5v4h5V8h6V4h6V0h6v4h6v4h5v5h4v8h-5v4h-7v4H22v-4h-6v-5h-6v4H5v5H0z"/><path fill="#202c35" d="M34 11h5v5h-5z"/></svg>
+<button id="knob" aria-label="Push dial. Click to select, hold to go back" title="Drag or scroll to turn · Click to select · Hold to go back"><i></i></button></div>
+</div></div>
+<div><div id="deckKeys"><button data-key="back">Back</button><button data-key="prev" aria-label="Turn left">◀</button><button data-key="ok">Press</button><button data-key="next" aria-label="Turn right">▶</button><button data-key="menu">Menu</button></div>
+<p id="deckTip">Turn the dial by dragging or scrolling. Press to select, hold to go back.</p></div>
+</div>
+<div class="scope card" id="scope" hidden><div class="bar"><small>North up · relative motion</small><select id="scale" aria-label="Plot radius"><option value=".5">0.5 NM</option><option value="1">1 NM</option><option value="2">2 NM</option><option selected value="3">3 NM</option><option value="6">6 NM</option><option value="12">12 NM</option></select></div>
+<svg id="plot" role="img" aria-label="Simulated traffic plot. Click empty space to place a vessel or drag a target." viewBox="-320 -304 640 608"></svg>
+<div id="future" class="flex mono" style="padding:6px 18px;justify-content:space-between;font-size:11px;color:#ffba94"></div><div class="flex legend"><span><i class="line solid"></i>Neural forecast</span><span><i class="line"></i>Straight line</span><span><i class="line dot"></i>Constant turn</span></div></div>
+<div class="card controls"><div class="viewtabs subnav"><button id="monitorTab" aria-pressed="true">RF monitor</button><button id="editTab" aria-pressed="false">Edit vessels</button></div>
+<div class="bar"><h2>Targets</h2><button id="add">+ Add target</button></div>
+<div id="list"></div>
+<section id="monitor">
+<div class="bar"><small id="rxId"></small><select id="quality" aria-label="Reception conditions"><option value="clear">Clean signal</option><option value="weak">Weak signal</option><option value="mute">Signal lost</option></select></div>
+<div class="stats"><div>A · 161.975<b id="chanA"></b></div><div>B · 162.025<b id="chanB"></b></div><div>Rejected<b id="reject"></b></div><div>Missed<b id="lost"></b></div></div>
+<div class="scopeRx">
+<div class="bar"><b id="frameState"></b><span id="rss"></span></div>
+<svg id="bits" viewBox="0 0 360 42" role="img" aria-label="First 96 recovered digital levels"></svg>
+<div class="bar"><span>NRZI · 9,600 bit/s</span><span id="bitcount"></span></div>
+</div>
+<div class="buttonsRx"><button class="hot" id="good">Next report</button><button id="corrupt">Corrupt</button><button id="drop">Drop</button></div>
+<div class="bar"><small>Last valid · Class A / 1</small><span class="mono" id="rxAge"></span></div>
+<code id="vdm"></code>
+<div id="decoded"></div>
+<div class="bar"><small>Course changes · 5 s</small><b id="inference"></b></div>
+<div id="history"></div>
+<div class="note" id="prediction"></div>
+<details><summary>Receiver log &amp; USB input</summary><code id="log"></code><small>Last good payload · 21 bytes</small><code id="octets"></code><small>Model request · example sequence 1</small><code id="request"></code></details>
+</section>
+<div id="editPane" hidden><p class="note">Edit simulated motion here. The receiver sees changes on the next valid report. Moving a vessel starts a new track.</p>
+
+<div class="readouts"><div><small>Range · NM</small><b id="range"></b></div><div><small>CPA · NM</small><b id="cpa"></b></div><div><small>TCPA · min</small><b id="tcpa"></b></div></div>
+<div class="track" id="motion"></div>
+<div class="inputs">
+<label>Bearing · °T<input type="number" id="bearing" min="0" max="359.99" step="1"></label>
+<label>Distance · NM<input type="number" id="distance" min="0" max="12" step=".1"></label>
+<label>Course · °T<input type="number" id="course" min="0" max="359.99" step="1"></label>
+<label>Speed · kn<input type="number" id="speed" min="0" max="40" step=".5"></label>
+</div>
+<label class="turn">Turn rate <output id="turnText"></output><input type="range" min="-90" max="90" value="0" step="3" id="turn"></label>
+<div class="bar"><small>Own boat</small><span class="mono" id="latency"></span></div>
+<div class="inputs"><label>Course · °T<input id="oc" type="number" min="0" max="359.99" step="1" value="0"></label><label>Speed · kn<input id="ov" type="number" min="0" max="40" step=".5" value="6"></label></div>
+<div class="foot"><button class="danger" id="remove">Remove</button><button id="send">Recalculate</button></div>
+</div></div></div>
+<div class="bar"><span class="note" id="plotNote" hidden>Click the plot to add a target. Drag to move it. Orange dots show predicted bearings and ranges at 30, 60 and 120 s.</span><span class="note" id="pocketNote">Synthetic Class A · last accepted positions · includes 30 s of preloaded traffic. Press Play to receive reports.</span><small>Simulation only · Never use for navigation</small></div>
+<details><summary>USB setup and model limits</summary><p>USB is optional and requires a compatible board running the Deckfin firmware. Use desktop Chrome or Edge. Close Arduino Serial Monitor, connect the board running DeckfinForecast, then choose Connect ESP32 and select CP2102. A verified reply switches calculations to the board. Fresh decoded reports trigger calculations automatically. If the board stops responding, the display returns to Browser simulation.</p><p>Each vessel starts with at least 30 seconds of preloaded synthetic Class A reports. Channels alternate. The monitor counts all vessels, including preloaded reports. The scope shows recovered digital levels, with simulated RSSI. AIVDM is generated after decoding. The Pocket holds the last accepted report between updates. A gap over 12 seconds resets history on reacquisition. No output is shown for stale tracks, unavailable history or speeds below 0.5 kn. Weak mode drops every fourth burst and corrupts every fifth unless already dropped. Corrupt and Drop advance to the selected target’s next burst. The simulator advances with the chosen constant turn. The learned path represents a different possibility, trained on synthetic manoeuvres that may end. CPA and TCPA always assume unchanged velocities. A dash means no future approach or no fresh result. Forecast positions are relative to your moving boat. Charts are illustrative. No AIS, radar or NMEA traffic is transmitted.</p></details>
+</main><section id="logPrint"></section><script src="voyage.js?v=1"></script></body></html>

@@ -5,6 +5,8 @@
 
 ## Active
 
+- [finding] Deckfin Black Box lives under /deckfin/voyage.html. Keep the simulated log browser-local and separate from the live /voyage tracker.
+
 - [finding] The public map builds its markers once per mount. Include voyage status in its React key so a scheduled departure removes the Romanian port illustration even when the first offshore fix is still pending.
 
 - [finding] `portfolio-rebrand-ai.eval.yml` targets legacy section files; evaluate against the routed site architecture that `frontend/src/App.tsx` actually renders
@@ -53,6 +55,11 @@
 - [finding] Deckfin hardware is a prototype. The P0 CAD model is for unpowered fit checks only. Keep the Pocket and Link tables in sync with deckfin-bom.csv and run node --test tests/deckfin.test.mjs after changing either.
 
 ## Archive
+
+### FINDING-4: Separate the simulated watch from the real ship’s log
+**Date** 2026-12-19
+
+Deckfin simulations use local IndexedDB and a dedicated static page. Check that viewing an earlier frame disables live log actions and that printing in another simulator view never includes stored notes.
 
 ### FINDING-3: Eval criteria lagged behind the routed-site migration
 **Date:** 2026-04-22
