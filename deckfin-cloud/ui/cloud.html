@@ -1,0 +1,62 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Deckfin Cloud · Voyage analysis</title><link rel="stylesheet" href="cloud.css"></head><body>
+<header><a href="/deckfin/" class="brand"><svg width="32" height="27" viewBox="0 0 34 29" aria-hidden="true"><path fill="#ff854c" d="M1 22 17 2v17zm19-19 11 19-11-3zM0 24h34l-6 4H5z"/></svg>Deckfin <span>Cloud</span></a><nav id="nav" hidden><a href="/deckfin/simulator.html">AIS lab</a><a href="/deckfin/voyage.html">Black Box</a><button id="logout">Sign out</button></nav></header>
+<main><section id="auth" class="auth"><div class="eyebrow">PRIVATE WORKSPACE</div><h1 id="authTitle">Welcome aboard.</h1><p id="authCopy">Sign in to view your tracks, instrument readings and simulator.</p><form id="authForm"><label>Email<input id="email" type="email" autocomplete="email" required></label><label>Password<input id="password" type="password" autocomplete="current-password" minlength="12" maxlength="256" required></label><button class="primary" id="authButton">Sign in</button></form><p id="authError" role="alert"></p><small>New accounts require an invitation from Adrian.</small></section>
+<section id="dashboard" hidden>
+  <div class="head">
+    <div><h1>Your voyages</h1><p id="identity"></p></div>
+    <div class="actions">
+      <button id="demo">Create sample voyage</button>
+      <label class="file" title="Inspect all channels without uploading"><span>Review locally</span><input id="review" type="file" accept=".json,application/json"></label>
+      <label class="file primary">Import Black Box<input id="import" type="file" accept=".json,application/json"></label>
+    </div>
+  </div>
+  <p id="message" role="status"></p>
+  <div class="workspace">
+    <aside>
+      <div class="sidehead"><h2>Activities <span id="count"></span></h2><button id="refresh" aria-label="Refresh" title="Refresh">↻</button></div>
+      <div id="trips"></div>
+      <label class="mobileList">Choose a voyage<select id="choose"></select></label>
+      <p class="hint" id="importHint">Import syncs the GPS track to your account. Review locally opens the full Black Box file on this device.</p>
+    </aside>
+    <article>
+      <div class="sidehead titleRow">
+        <div><div class="eyebrow" id="source"></div><h2 id="tripTitle">Choose a voyage</h2></div>
+        <div class="actions"><button id="gpx" disabled>Export GPX</button><button id="csv" disabled>Export CSV</button></div>
+      </div>
+      <p id="scope" class="hint"></p>
+      <div class="summary" id="totals"></div>
+      <div class="scene">
+        <div id="map">
+          <canvas id="canvas" aria-label="Voyage map"></canvas>
+          <label class="basemap"><input type="checkbox" id="tiles"> Map tiles</label>
+          <div class="tools"><button id="fit">Fit</button><button id="minus" aria-label="Zoom out">−</button><button id="plus" aria-label="Zoom in">+</button></div>
+          <div class="mapkey"><i></i> Travelled <i></i> Ahead</div>
+          <a id="attribution" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" hidden>© OpenStreetMap contributors</a>
+        </div>
+        <div class="snapshot"><div class="eyebrow">At cursor</div><div id="timestamp">—</div>
+          <div id="metrics"></div><div id="fix"></div>
+        </div>
+      </div>
+      <section id="analysis" hidden>
+        <div class="chartHead">
+          <div id="channels"></div>
+          <div class="switch"><button id="time" aria-pressed="true">Time</button><button id="miles" aria-pressed="false">Distance</button></div>
+        </div>
+        <div class="chartRead"><b id="reading"></b><span id="limits"></span></div>
+        <div class="plot"><canvas id="chart" aria-label="Activity chart. Use the playback slider to inspect each point."></canvas><div id="hair"><span></span></div></div>
+        <div class="replay">
+          <button id="play" class="primary">▶ Play</button>
+          <select id="rate" aria-label="Playback speed"><option value="1">1×</option><option value="10">10×</option><option value="60">60×</option><option value="300" selected>300×</option><option value="900">900×</option></select>
+          <input id="scrub" type="range" min="0" max="0" value="0" aria-label="Track playback position">
+          <span id="clock"></span><button id="latest">Latest</button>
+        </div>
+        <p id="guide" class="hint">Drag across the graph to follow the boat. Select a reading to change the graph.</p>
+        <section id="instruments"><div class="sidehead"><h3>Instruments</h3><span class="hint" id="coverage"></span></div><div id="sensors"></div></section>
+        <details id="details" hidden><summary>Black Box events &amp; targets at cursor</summary><pre id="frame"></pre></details>
+      </section>
+      <p class="hint">For review only. Enabling map tiles shares the viewed map area with OpenStreetMap.</p>
+    </article>
+  </div>
+<details class="settings"><summary>Device connections</summary><p>Create a device token for CAN Node or Pocket. Store it securely; it is displayed only once.</p><form id="deviceForm"><label>Device name<input id="deviceName" required maxlength="80"></label><button>Create device token</button></form><pre id="deviceToken"></pre><div id="devices"></div></details>
+<details id="admin" class="settings" hidden><summary>Administration · invitations</summary><p>One-use invitations expire in 24 hours. An account created through an invite can see only its own voyages.</p><button id="invite" class="primary">Create invitation link</button><div id="inviteLink"></div><h3>Members</h3><div id="members"></div><h3>Invitations</h3><div id="invites"></div></details>
+</section></main><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="activity.js"></script><script src="cloud.js"></script></body></html>

@@ -54,6 +54,8 @@
 
 - [finding] Deckfin hardware is a prototype. The P0 CAD model is for unpowered fit checks only. Keep the Pocket and Link tables in sync with deckfin-bom.csv and run node --test tests/deckfin.test.mjs after changing either.
 
+- [finding] Package the Deckfin Cloud activity UI with deckfin-cloud/build.py. Keep raw recordings and GPX files out of the public bundle.
+
 ## Archive
 
 ### FINDING-4: Separate the simulated watch from the real ship’s log
@@ -80,3 +82,8 @@ Deckfin simulations use local IndexedDB and a dedicated static page. Check that 
 **Date:** 2026-04-22
 **Context:** Scaffold installed by mrw-bootstrap.
 **Detail:** Framework scaffold created. Project documentation belongs in root `docs/`.
+
+### FINDING-5: Keep GPS analytics separate from raw recordings
+**Date** 2026-12-19
+
+A GPX can have no speed at its first fix. Pick the default graph from the channels present across the track. The Cloud service exposes only cloud.js and cloud.css beside its HTML, so bundle the analysis module into cloud.js. Keep raw Black Box review local and turn off external map tiles before loading a new private recording.

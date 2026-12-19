@@ -1,0 +1,79 @@
+'use strict';
+const Activity = (() => {
+  // Label, unit, decimals, series colour.
+  const fields = {
+    sog:['Speed','kn',1,'#ff854c'], cog:['Course','°',0,'#83dacd'],
+    hs:['Wave height (est.)','m',2,'#83bafb'], roll:['Roll','°',1,'#c6acff'],
+    stw:['Water speed','kn',1,'#8bddef'], wind:['Wind','kn',1,'#add88b'],
+    depth:['Depth','m',1,'#88bdff'], targets:['AIS targets','',0,'#ffa568'],
+    cpa:['Minimum CPA','NM',2,'#ff827e'], tcpa:['Earliest TCPA','min',1,'#e1acfb'],
+    alarms:['Active alerts','',0,'#ff827e'], rfA:['AIS A','',0,'#a4de99'],
+    rfB:['AIS B','',0,'#7fc5e1'], rfBad:['Rejected','',0,'#ff827e'],
+    rfLost:['Missed','',0,'#ffbe74'], nm:['Log distance','NM',2,'#93ddca'],
+    tripMeterNM:['Trip meter','NM',2,'#ffb86b'], link:['Link state','',0,'#c0d8ef'],
+    lat:['Latitude','°',5,'#83dacd'], lon:['Longitude','°',5,'#90befa']
+  };
+  function label(t) {
+    if(t.source.startsWith('device:'))return {kind:'Device',title:t.trip};
+    if(t.source==='local')return {kind:'Black Box',title:t.trip};
+    const match=t.trip.match(/^GPX \d{4}-\d\d-\d\d \d\d:\d\d UTC (.+) [a-f0-9]{16}$/);
+    if(match)return {kind:'GPX',title:match[1]};
+    if(/^Canary demo \d+$/.test(t.trip))return {kind:'Demo',title:'Canary demo'};
+    return {kind:'Simulation',title:t.trip};
+  }
+  function fromFrame(f) {
+    const minimum=k=>{
+      const values=f.ais?.map(t=>t[k]).filter(Number.isFinite);
+      return values?.length ? Math.min(...values) : undefined;
+    };
+    return {...f,ts:f.utc,targets:f.ais?.length,alarms:f.alerts?.length,
+      cpa:minimum('cpa'),tcpa:minimum('tcpa'),
+      rfA:f.rf?.A,rfB:f.rf?.B,rfLost:f.rf?.lost,rfBad:f.rf?.bad};
+  }
+  const wrap=d=>((d+540)%360)-180;
+  const rad=Math.PI/180;
+  function distanceNM(a,b) {
+    const s=Math.sin((b.lat-a.lat)*rad/2)**2+Math.cos(a.lat*rad)*Math.cos(b.lat*rad)*Math.sin((b.lon-a.lon)*rad/2)**2;
+    return 2*6371008.8/1852*Math.asin(Math.sqrt(Math.min(1,s)));
+  }
+  function analyse(points) {
+    const stats={},time=[],miles=[],breaks=new Set();
+    let distance=0;
+    points.forEach((p,i)=>{
+      if(i){
+        const dt=p.ts-points[i-1].ts;
+        if(dt>300000)breaks.add(i);
+        else distance+=distanceNM(points[i-1],p);
+      }
+      time.push(p.ts-points[0].ts);miles.push(distance);
+      for(const key of Object.keys(fields)){
+        const v=p[key];if(!Number.isFinite(v))continue;
+        const s=stats[key]??={min:v,max:v,count:0};
+        s.min=Math.min(v,s.min);s.max=Math.max(v,s.max);s.count++;
+      }
+    });
+    const elapsed=time.at(-1)||0;
+    return {points,stats,time,miles,elapsed,distance,breaks,gaps:breaks.size,
+      average:elapsed>0&&!breaks.size?distance*3600000/elapsed:null};
+  }
+  function segments(a,key) {
+    const lines=[];let line;
+    a.points.forEach((p,i)=>{
+      if(!Number.isFinite(p[key])){line=null;return}
+      if(!line||a.breaks.has(i)||(key==='cog'&&Math.abs(p[key]-a.points[i-1][key])>180)){
+        line=[];lines.push(line);
+      }
+      line.push(i);
+    });
+    return lines;
+  }
+  function nearest(values,value){
+    let lo=0,hi=values.length-1;
+    if(value>=values[hi])return hi;
+    while(lo<hi){const mid=(lo+hi)>>1;if(values[mid]<value)lo=mid+1;else hi=mid}
+    return lo&&value-values[lo-1]<values[lo]-value?lo-1:lo;
+  }
+  const channels=a=>Object.keys(fields).filter(k=>a.stats[k]);
+  return {fields,analyse,segments,nearest,wrap,label,fromFrame,channels};
+})();
+if(typeof module!=='undefined')module.exports=Activity;
