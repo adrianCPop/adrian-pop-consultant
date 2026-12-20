@@ -6,7 +6,7 @@ const second={...trip,trip:'Leg 2',source:'device:1',latest:trip.latest+86400000
 const key=JSON.stringify([trip.source,trip.trip]),row={boat:'Test',date:'2026-01-01',role:'Crew',notes:'Watch',days:1,miles:1,planned:1};
 const ctx=new Proxy({measureText:()=>({width:10}),createLinearGradient:()=>({addColorStop(){}})},{get:(o,k)=>o[k]??(()=>{})});
 const wait=()=>new Promise(r=>setTimeout(r,45));
-let entries=[],shared=false;
+let entries=[],plans=[],shared=false,hasTracks=true;
 const invited={crewRef:'da476e59-3e5a-4056-85c1-a19f7c09da14',name:'Sailor',status:'pending',expires:Date.now()/1000+3600};
 const another='fbde6d06-4c5d-49b6-bf86-284a7850be32';
 async function page(role,legacy=false,query=''){
@@ -29,14 +29,20 @@ async function page(role,legacy=false,query=''){
     for(const entry of body.entries){
     if(entry.version!==(entries.find(e=>e.key===entry.key)?.version||0))return {ok:false,status:409,json:async()=>({error:'Conflict'})};
     }
+    if(body.plan){
+     const {id,version,row,finish}=body.plan;
+     if((plans.find(p=>p.id===id)?.version||0)!==version)return {ok:false,status:409,json:async()=>({error:'Conflict'})};
+     plans=plans.filter(p=>p.id!==id);
+     if(!finish)plans.push({id,row,version:version+1});
+    }
     const saved=new Map(entries.map(e=>[e.key,e]));
     for(const entry of body.entries)saved.set(entry.key,{...entry,version:entry.version+1});
     entries=[...saved.values()];
    }
    const data={'api/me':{email,role,sharedBy:role==='member'&&shared?[{id:1,email:'admin@example.invalid'}]:[]},
    'api/admin':{users:[{id:2,email:'member@example.invalid',active:1,role:'member',shared}],invites:[invited]},
-   'api/trips':[trip,second,{...trip,trip:'Canary demo 1'}],'api/track':[0,1,2].map(i=>({ts:(path.includes("Leg+2")?second:trip).latest+(i-2)*60000,lat:28+i*.001,lon:-16,sog:4,cog:0})),
-   'api/logbook':{entries},'api/devices':[],'api/invite':{crewRef:another,link:'https://demo.invalid/deckfin/cloud/#invite=example'},'api/share':{ok:true}}[name];
+   'api/trips':hasTracks?[trip,second,{...trip,trip:'Canary demo 1'}]:[],'api/track':[0,1,2].map(i=>({ts:(path.includes("Leg+2")?second:trip).latest+(i-2)*60000,lat:28+i*.001,lon:-16,sog:4,cog:0})),
+   'api/logbook':{entries,plans:path.includes('owner=')?[]:plans},'api/devices':[],'api/invite':{crewRef:another,link:'https://demo.invalid/deckfin/cloud/#invite=example'},'api/share':{ok:true}}[name];
    return {ok:!!data,json:async()=>structuredClone(data)};
   };
  }});
@@ -47,6 +53,9 @@ async function page(role,legacy=false,query=''){
 (async()=>{
  const a=await page('admin',true);
  try{
+  assert.ok(a.$('tiles').checked&&!a.$('attribution').hidden,'Cloud replay starts with tiles');
+  assert.ok(a.$('atlasTiles').checked&&!a.$('atlasCredit').hidden,'Cloud overview starts with tiles');
+  a.$('tiles').click();assert.ok(a.$('attribution').hidden);
   assert.ok(a.$('syncLog')&&!a.$('syncLog').hidden,'Offer explicit migration for matching account entries');
   assert.equal(entries.length,0);
   a.$('syncLog').click();await wait();assert.equal(entries.length,1);
@@ -77,6 +86,7 @@ async function page(role,legacy=false,query=''){
    assert.equal(g.form.elements.boatModel.value,'Oceanis 40');
    assert.equal(g.$('crewRows').querySelector('input').value,'Guest One');
    assert.equal(g.$('addCrew').hidden,true);
+   assert.ok(g.$('newAdventure').hidden&&g.$('planSection').hidden);
    assert.equal(g.$('crewRows').querySelector('.crewInvite'),null);
    assert.doesNotMatch(JSON.stringify(entries),/example.invalid|#invite/);
    assert.match(g.$('aboard').textContent,/Oceanis 40/);
@@ -95,6 +105,7 @@ async function page(role,legacy=false,query=''){
   }finally{b.close()}
   a.$('members').querySelector('[data-share]').click();await wait();assert.equal(shared,false);
   a.$('trips').children[1].click();await wait();
+  assert.equal(a.$('tiles').checked,false);
   assert.equal(a.$('reuseBoat').hidden,false);
   a.$('reuseBoat').selectedIndex=1;a.$('reuseBoat').dispatchEvent(new a.form.ownerDocument.defaultView.Event('change'));
   assert.equal(a.$('crewRows').querySelector('input').value,'Guest One');
@@ -172,6 +183,52 @@ async function page(role,legacy=false,query=''){
   t.$('tripLegs').querySelector('input:not(:disabled)').click();t.form.requestSubmit();await wait();
   assert.ok(entries.every(e=>!e.row.sailingTrip));assert.equal(entries[0].row.notes,'Leg one only');
  }finally{t.close()}
+ entries=[];hasTracks=false;invited.status='pending';
+ const start=await page('admin');
+ try{
+  start.$('newAdventure').click();
+  const f=start.$('planForm');
+  assert.equal(start.$('planDialog').open,true);
+  f.elements.namedItem('name').value='Winter voyage';
+  f.elements.start.value='2027-01-03';f.elements.end.value='2027-01-01';
+  f.requestSubmit();await wait();assert.equal(plans.length,0);
+  f.elements.end.value='2027-01-07';
+  f.elements.boat.value='Little Mia';
+  start.$('planInvited').value=invited.crewRef;start.$('planInvited').onchange();
+  f.requestSubmit();await wait();assert.equal(plans.length,1);
+  assert.equal(entries.length,0);assert.equal(plans[0].row.crew[0].crewRef,invited.crewRef);
+  assert.match(start.$('planList').textContent,/Winter voyage/);
+ }finally{start.close()}
+ hasTracks=true;
+ const edit=await page('admin'),stale=await page('admin');
+ try{
+  edit.$('planList').querySelector('.editPlan').click();
+  const f=edit.$('planForm');
+  assert.equal(f.elements.boat.value,'Little Mia');
+  f.elements.namedItem('name').value='Atlantic week';
+  f.requestSubmit();await wait();assert.equal(plans[0].row.name,'Atlantic week');
+  stale.$('planList').querySelector('.editPlan').click();
+  stale.$('planForm').requestSubmit();await wait();
+  assert.ok(stale.$('planDialog').open);assert.equal(plans[0].row.name,'Atlantic week');
+  edit.$('planList').querySelector('.copyPlan').click();
+  assert.equal(f.elements.start.value,'');assert.equal(f.elements.boat.value,'Little Mia');
+  assert.equal(f.elements.namedItem('name').value,'');
+  edit.$('cancelPlan').click();
+  edit.$('planList').querySelector('.editPlan').click();
+  const id=plans[0].id;
+  assert.equal(edit.$('planTracks').querySelectorAll('input').length,2);
+  edit.$('planTracks').querySelector('input').click();
+  f.requestSubmit();await wait();
+  assert.equal(plans.length,0);assert.equal(entries.length,1);assert.equal(entries[0].row.sailingTrip.id,id);
+  assert.match(edit.$('routes').textContent,/Adventure on Little Mia/);
+  assert.equal(entries[0].row.confirmed,false);
+  edit.$('routes').querySelector('.editAdventure').click();await wait();
+  assert.ok(edit.$('tripEditor').open);edit.form.elements.notes.value='One leg';
+  edit.form.requestSubmit();await wait();assert.equal(entries[0].row.sailingTrip.id,id);assert.equal(entries[0].row.notes,'One leg');
+  edit.$('tripName').value='';edit.form.requestSubmit();await wait();
+  assert.equal(entries[0].row.sailingTrip,null);assert.equal(entries[0].row.notes,'One leg');
+ }finally{edit.close();stale.close()}
+ console.log('PASS: plan before GPS, dates, reuse, sync, conflicts, linking and one-leg updates');
  console.log('PASS: grouped voyages, boat and crew, overview, detaching legs');
  console.log('PASS: migration, independent browsers, concurrent edits, guest scope and revocation');
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -38,6 +38,7 @@ class SharingHTTPTests(unittest.TestCase):
     def setUp(self):
         with self.app.db() as c:
             c.execute('DELETE FROM logbook') if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='logbook'").fetchone() else None
+            c.execute('DELETE FROM plans') if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='plans'").fetchone() else None
             c.execute('DELETE FROM shares') if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='shares'").fetchone() else None
             c.execute('DELETE FROM points')
             c.execute('DELETE FROM invite_crew')
@@ -117,6 +118,29 @@ class SharingHTTPTests(unittest.TestCase):
         self.assertEqual(self.call('GET', 'logbook', self.viewer_cookie, query=f'?owner={self.admin}')[1], snapshot)
         self.assertEqual(self.call('POST', 'logbook', self.viewer_cookie, {'account':'viewer@test.invalid','entries':[entry]}, query=f'?owner={self.admin}')[0], 403)
         self.assertEqual(self.call('POST', 'logbook', self.admin_cookie, {'account':'wrong@test.invalid','entries':[entry]})[0], 403)
+
+    def test_owner_plans_save_share_redaction_and_finish_atomically(self):
+        plan_id='123e4567-e89b-42d3-a456-426614174000'
+        planrow={'name':'  Summer  ','start':'2026-06-01','end':'2026-06-10','boat':'Skiff','boatModel':'Wayfarer','boatLength':4.8,'registration':'AB','crew':[{'name':'Adi','role':'Skipper'}],'from':'A','to':'B'}
+        body={'account':'admin@test.invalid','entries':[],'plan':{'id':plan_id,'version':0,'row':planrow}}
+        status,saved=self.call('POST','logbook',self.admin_cookie,body)
+        self.assertEqual(status,200)
+        self.assertEqual(saved,{'entries':[],'plans':[{'id':plan_id,'version':1,'row':dict(planrow,name='Summer')}]})
+        self.share()
+        self.assertEqual(self.call('GET','logbook',self.viewer_cookie,query=f'?owner={self.admin}')[1]['plans'],[])
+        self.assertEqual(self.call('GET','logbook',self.admin_cookie)[1]['plans'],saved['plans'])
+        stale_entry={'key':'["simulation","Boat A"]','row':{'date':'2026-01-02','boat':'X','from':'A','to':'B','notes':'N','role':'Crew','days':1,'miles':1,'planned':0,'tidal':False,'small':False,'overnight':False,'confirmed':False,'sailingTrip':{'id':plan_id,'name':'Summer'}},'version':0}
+        stale={'account':'admin@test.invalid','entries':[stale_entry],'plan':{'id':plan_id,'version':0,'finish':True}}
+        self.assertEqual(self.call('POST','logbook',self.admin_cookie,stale)[0],409)
+        self.assertEqual(self.call('GET','logbook',self.admin_cookie)[1]['entries'],[])
+        self.assertEqual(self.call('GET','logbook',self.admin_cookie)[1]['plans'][0]['version'],1)
+        row={'date':'2026-06-01','boat':'Skiff','from':'A','to':'B','notes':'N','role':'Crew','days':1,'miles':12,'planned':0,'tidal':False,'small':False,'overnight':False,'confirmed':False,'sailingTrip':{'id':plan_id,'name':'Summer'}}
+        entry={'key':'["simulation","Boat A"]','row':row,'version':0}
+        finish={'account':'admin@test.invalid','entries':[entry],'plan':{'id':plan_id,'version':1,'finish':True}}
+        status,done=self.call('POST','logbook',self.admin_cookie,finish)
+        self.assertEqual(status,200)
+        self.assertEqual(done['plans'],[])
+        self.assertEqual(done['entries'][0]['row']['sailingTrip']['id'],plan_id)
 
     def test_crew_moments_are_per_leg_and_survive_legacy_saves(self):
         row={'date':'2026-01-02','boat':'Skiff','from':'A','to':'B','notes':'N','role':'Crew','days':1,'miles':12,'planned':0,'tidal':False,'small':False,'overnight':False,'confirmed':False}

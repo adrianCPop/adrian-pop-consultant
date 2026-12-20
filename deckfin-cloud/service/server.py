@@ -29,6 +29,7 @@ def init():
   CREATE TABLE IF NOT EXISTS points(uid INTEGER,trip TEXT,ts INTEGER,lat REAL,lon REAL,sog REAL,cog REAL,hs REAL,roll REAL,source TEXT,PRIMARY KEY(uid,trip,source,ts));
   CREATE TABLE IF NOT EXISTS shares(owner INTEGER NOT NULL REFERENCES users(id),member INTEGER NOT NULL REFERENCES users(id),enabled INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(owner,member));
   CREATE TABLE IF NOT EXISTS logbook(uid INTEGER NOT NULL,key TEXT NOT NULL,row TEXT NOT NULL,version INTEGER NOT NULL,PRIMARY KEY(uid,key));
+  CREATE TABLE IF NOT EXISTS plans(uid INTEGER NOT NULL,id TEXT NOT NULL,row TEXT NOT NULL,version INTEGER NOT NULL,PRIMARY KEY(uid,id));
   """)
   admins=c.execute("SELECT id FROM users WHERE role='admin' AND active=1").fetchall()
   if len(admins)==1:
@@ -112,11 +113,12 @@ class H(BaseHTTPRequestHandler):
     owner=self.read_owner(c,u)
     if owner is None:return
     entries=[dict(key=x['key'],row=json.loads(x['row']),version=x['version']) for x in c.execute('SELECT key,row,version FROM logbook WHERE uid=? ORDER BY key',(owner,))]
+    plans=[] if owner!=u['id'] else [dict(id=x['id'],row=json.loads(x['row']),version=x['version']) for x in c.execute('SELECT id,row,version FROM plans WHERE uid=? ORDER BY id',(owner,))]
     if owner!=u['id']:
      for entry in entries:
       for person in entry['row'].get('crew',[]):
        if isinstance(person,dict):person.pop('crewRef',None)
-    self.send(200,{'entries':entries});return
+    self.send(200,{'entries':entries,'plans':plans});return
    if path==BASE+'api/admin' and u['role']=='admin':
     invites=[]
     now=int(time.time())
@@ -182,8 +184,56 @@ class H(BaseHTTPRequestHandler):
     c.execute('INSERT INTO shares(owner,member,enabled) VALUES(?,?,?) ON CONFLICT(owner,member) DO UPDATE SET enabled=excluded.enabled',(u['id'],ident,int(enabled)));c.commit();self.send(200,{'ok':True});return
    elif action=='logbook':
     if data.get('account')!=u['email']:self.err(403,'Account mismatch');return
-    entries=data.get('entries')
+    entries=data.get('entries',[])
+    plan=data.get('plan')
     if not isinstance(entries,list) or len(entries)>10000:raise ValueError()
+    plan_action=None
+    if plan is not None:
+     if not isinstance(plan,dict):raise ValueError()
+     ident=plan.get('id');version=plan.get('version')
+     try:parsed=uuid.UUID(ident) if isinstance(ident,str) else None
+     except (ValueError,AttributeError):parsed=None
+     if not parsed or str(parsed)!=ident or parsed.version!=4 or isinstance(version,bool) or not isinstance(version,int) or version<0:raise ValueError()
+     if plan.get('finish') is True and set(plan)=={'id','version','finish'}:
+      if not entries:raise ValueError()
+      plan_action=('finish',ident,version,None)
+     elif set(plan)=={'id','version','row'} and not entries:
+      row=plan['row']
+      fields={'name','start','end','boat','boatModel','boatLength','registration','crew','from','to'}
+      if not isinstance(row,dict) or set(row)-fields or 'name' not in row:raise ValueError()
+      name=row['name']
+      if not isinstance(name,str) or not name.strip() or len(name.strip())>100:raise ValueError()
+      clean_plan={'name':name.strip()}
+      for field in ('start','end'):
+       value=row.get(field,'')
+       if not isinstance(value,str):raise ValueError()
+       if value:
+        try: __import__('datetime').date.fromisoformat(value)
+        except ValueError: raise ValueError()
+        if not re.fullmatch(r'\d{4}-\d\d-\d\d',value):raise ValueError()
+       clean_plan[field]=value
+      if clean_plan['start'] and clean_plan['end'] and clean_plan['start']>clean_plan['end']:raise ValueError()
+      for field in ('boat','boatModel','registration','from','to'):
+       value=row.get(field,'')
+       if not isinstance(value,str) or len(value)>100:raise ValueError()
+       clean_plan[field]=value.strip()
+      length=row.get('boatLength',0)
+      if isinstance(length,bool) or not isinstance(length,(int,float)) or not math.isfinite(length) or not 0<=length<=200:raise ValueError()
+      clean_plan['boatLength']=length
+      crew=row.get('crew',[])
+      if not isinstance(crew,list) or len(crew)>30:raise ValueError()
+      clean_crew=[]
+      for person in crew:
+       if not isinstance(person,dict) or set(person)-{'name','role','crewRef'} or not {'name','role'}<=set(person) or not isinstance(person['name'],str) or not 1<=len(person['name'].strip())<=100 or person['role'] not in ('Skipper','First mate','Watch leader','Crew','Guest'):raise ValueError()
+       cp={'name':person['name'].strip(),'role':person['role']}
+       if 'crewRef' in person:
+        ref=person['crewRef']
+        if not isinstance(ref,str) or not c.execute('SELECT 1 FROM invite_crew WHERE crew_ref=? AND owner=?',(ref,u['id'])).fetchone():raise ValueError()
+        cp['crewRef']=ref
+       clean_crew.append(cp)
+      clean_plan['crew']=clean_crew
+      plan_action=('save',ident,version,clean_plan)
+     else:raise ValueError()
     cleaned=[];seen=set()
     for item in entries:
      if not isinstance(item,dict) or set(item)!={'key','row','version'}:raise ValueError()
@@ -237,6 +287,29 @@ class H(BaseHTTPRequestHandler):
       clean['sailingTrip']=sailing
      cleaned.append((key,clean,version))
     c.execute('BEGIN IMMEDIATE')
+    if plan_action:
+     kind,ident,pversion,prow=plan_action
+     oldplan=c.execute('SELECT version FROM plans WHERE uid=? AND id=?',(u['id'],ident)).fetchone()
+     if kind=='save':
+      if (oldplan['version'] if oldplan else 0)!=pversion:
+       c.rollback();self.err(409,'Plan changed; reload before saving');return
+      if c.execute("SELECT 1 FROM logbook WHERE uid=? AND json_extract(row,'$.sailingTrip.id')=? LIMIT 1",(u['id'],ident)).fetchone():
+       c.rollback();self.err(409,'Plan already recorded');return
+     else:
+      if not oldplan or oldplan['version']!=pversion:
+       c.rollback();self.err(409,'Plan changed; reload before saving');return
+      if any(not isinstance(row.get('sailingTrip'),dict) or row['sailingTrip'].get('id')!=ident for _,row,_ in cleaned):
+       c.rollback();self.err(400,'Finished entries must belong to this plan');return
+      for key,_,_ in cleaned:
+       previous=c.execute('SELECT row FROM logbook WHERE uid=? AND key=?',(u['id'],key)).fetchone()
+       if previous and json.loads(previous['row']).get('sailingTrip') is not None:
+        c.rollback();self.err(409,'Grouped logbook entries cannot be replaced');return
+      if c.execute("SELECT 1 FROM logbook WHERE uid=? AND json_extract(row,'$.sailingTrip.id')=? LIMIT 1",(u['id'],ident)).fetchone():
+       c.rollback();self.err(409,'Sailing trip already exists');return
+    for _,row,_ in cleaned:
+     trip=row.get('sailingTrip')
+     if trip and c.execute('SELECT 1 FROM plans WHERE uid=? AND id=?',(u['id'],trip['id'])).fetchone() and not (plan_action and plan_action[0]=='finish' and plan_action[1]==trip['id']):
+      c.rollback();self.err(409,'Sailing trip ID is reserved by a plan');return
     for key,row,version in cleaned:
      old=c.execute('SELECT version FROM logbook WHERE uid=? AND key=?',(u['id'],key)).fetchone()
      if (old['version'] if old else 0)!=version:
@@ -265,7 +338,12 @@ class H(BaseHTTPRequestHandler):
       if 'crewRef' in person:
        c.execute("UPDATE invite_crew SET name=? WHERE owner=? AND crew_ref=? AND name=''",(person['name'],u['id'],person['crewRef']))
      c.execute('INSERT INTO logbook(uid,key,row,version) VALUES(?,?,?,?) ON CONFLICT(uid,key) DO UPDATE SET row=excluded.row,version=excluded.version',(u['id'],key,json.dumps(row,allow_nan=False),version+1))
-    c.commit();self.send(200,{'entries':[dict(key=x['key'],row=json.loads(x['row']),version=x['version']) for x in c.execute('SELECT key,row,version FROM logbook WHERE uid=? ORDER BY key',(u['id'],))]});return
+    if plan_action:
+     kind,ident,pversion,prow=plan_action
+     if kind=='save':
+      c.execute('INSERT INTO plans(uid,id,row,version) VALUES(?,?,?,?) ON CONFLICT(uid,id) DO UPDATE SET row=excluded.row,version=excluded.version',(u['id'],ident,json.dumps(prow,allow_nan=False),pversion+1))
+     else:c.execute('DELETE FROM plans WHERE uid=? AND id=?',(u['id'],ident))
+    c.commit();self.send(200,{'entries':[dict(key=x['key'],row=json.loads(x['row']),version=x['version']) for x in c.execute('SELECT key,row,version FROM logbook WHERE uid=? ORDER BY key',(u['id'],))],'plans':[dict(id=x['id'],row=json.loads(x['row']),version=x['version']) for x in c.execute('SELECT id,row,version FROM plans WHERE uid=? ORDER BY id',(u['id'],))]});return
    elif action=='logout':
     c.execute('DELETE FROM sessions WHERE hash=?',(digest(self.cookie()),));c.commit();self.send(200,{'ok':True},headers=[('Set-Cookie','df_session=; Path=/deckfin/; HttpOnly; SameSite=Strict; Max-Age=0'+('; Secure' if SECURE else ''))]);return
    elif action=='device':

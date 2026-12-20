@@ -13,7 +13,7 @@ tag=${PWD##*.}
 tag=${tag,,}
 previous="deckfin-previous-$tag"
 image="deckfin-sharing:$tag"
-docker exec "$old" sha256sum /app/server.py | grep -q '^02285dbd0a422aa218d5ba003524ba5b221941514d4935be20d35510b7c4d038 '
+docker exec "$old" sha256sum /app/server.py | grep -q '^3767554a428f63205379859afce86a7c19747cfa8f306692cb45053f43f6aa5c '
 docker exec "$front" nginx -t
 docker exec -i "$front" sh -c 'cd /opt/deckfin-ui && sha256sum -c -' <activity.sha
 # Refuse to replace an unknown runtime. No environment values are logged.

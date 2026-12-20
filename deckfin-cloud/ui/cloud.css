@@ -258,3 +258,30 @@ input{accent-color:var(--teal)}
 #logForm #invitedCrew{flex:1 1 200px;min-width:0;width:auto}
 #inviteName{color:inherit;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px;max-width:100%;margin-bottom:8px}
 .crewRow .crewInvite{white-space:normal;overflow-wrap:anywhere;max-width:180px}
+#planDialog{width:min(630px,94vw);max-height:90dvh;overflow-y:auto;overscroll-behavior:contain;color:var(--text);background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:24px}
+#planDialog::backdrop{background:#020d15bb}
+#planDialog .eyebrow{font-size:10px;color:var(--teal);margin-bottom:5px}
+#planDialog h2{font-size:26px;letter-spacing:-.6px}
+#planForm{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;align-items:end}
+#planForm .full{grid-column:1/-1;min-width:0}
+#planForm h3{margin:0}
+#planForm label{font-size:13px;display:grid;gap:4px;min-width:0}
+#planForm input:not([type=checkbox]),#planForm select{width:100%;max-width:100%;min-width:0;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:10px;font:inherit}
+#planForm #planTemplate,#planForm #planInvited{width:auto;max-width:100%;font-size:13px}
+#planAttach{border-top:1px solid var(--border);padding-top:12px}
+#planAttach summary{color:var(--teal);font-weight:600;cursor:pointer}
+#planTracks{max-height:185px;overflow:auto}
+#planTracks label{display:flex;align-items:center;gap:8px;padding:8px 0;overflow-wrap:anywhere}
+.planFooter{border-top:1px solid var(--border)}
+#planError{color:#ffb48b;font-size:14px}
+#planError:empty{display:none}
+#savePlan{width:100%}
+#planSection{margin:18px 0}
+#planList{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(302px,100%),1fr));gap:12px;margin:12px 0}
+.planCard{background:linear-gradient(125deg,#183b40,var(--panel));border:1px solid var(--border);border-radius:14px;padding:16px;overflow-wrap:anywhere}
+.planCard small{color:var(--teal);font-weight:600}
+.planCard h3{margin:6px 0 0;font-size:20px}
+.planCard p{font-size:14px;margin:4px 0 14px}
+.editPlan,.copyPlan{color:var(--teal);font-size:13px;padding:7px 10px}
+.adventure .actions{margin-top:12px}.editAdventure{padding:7px 10px;font-size:13px}
+@media(max-width:550px){#planDialog{padding:16px}#planForm{gap:10px}#planForm .crewRow{grid-template-columns:1fr 1fr}#planForm .crewRow select,#planForm .crewRow input{grid-column:1/-1}#planForm input[type=date]{font-size:12px}}

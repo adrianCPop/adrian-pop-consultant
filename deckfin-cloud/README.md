@@ -1,6 +1,6 @@
 # Deckfin Cloud activity analysis
 
-Build the UI and matching account service with `python3 -B deckfin-cloud/build_sharing.py /tmp/DeckfinAdventure`. The standalone UI builder is for tests and previews only. Run `node --test tests/deckfin*.mjs`, `python3 deckfin-cloud/check.py`, `python3 -B deckfin-cloud/test_routes.py` and `python3 deckfin-cloud/test_release.py` from the repository root. Keep private recordings outside the source and deployment directories.
+Build the UI and matching account service with `python3 -B deckfin-cloud/build_sharing.py /tmp/DeckfinPlanner`. The standalone UI builder is for tests and previews only. Run `node --test tests/deckfin*.mjs`, `python3 deckfin-cloud/check.py`, `python3 -B deckfin-cloud/test_routes.py` and `python3 deckfin-cloud/test_release.py` from the repository root. Keep private recordings outside the source and deployment directories.
 
 ## Reading data
 
@@ -36,6 +36,12 @@ An admin can select Add someone already invited before the person registers, ent
 
 The upgrade associates still-valid, unused invitations with the sole active administrator. Previous links with unknown recipients appear under their expiry date. An invitation sent before the upgrade and already redeemed cannot be linked retrospectively from the old database.
 
+## Planning an adventure
+
+Choose New adventure to save a private plan. Only the name is required. Add dates, ports, vessel details, pending invitees or a crew list. Plan another copies only the boat and crew. From Overview use Edit / attach voyages to select ungrouped GPX and device recordings. Saving the selection replaces the plan with a recorded adventure in a single transaction. Dates and distance now come from the tracks. Only recorded adventures are visible to existing account viewers. New logbook entries start with unconfirmed GPS mileage and zero qualifying days. Use Edit adventure on a recorded card to adjust the boat, crew or selected legs.
+
+Cloud replay and overview start with OpenStreetMap tiles enabled. Each map has its own switch. Local-only Black Box and offline archive views keep tiles off by default. When enabled the map provider receives requests for the viewed area.
+
 ## Adventure overview
 
 Each sailing trip has one card named for the boat. The crew roster is common to the whole trip. Overview shows names and initials, with no role labels. The roster editor offers Crew and Skipper / Instructor. Legacy crew labels remain intact on ordinary saves. The separate personal role field still controls logbook progress.
@@ -48,8 +54,8 @@ Create a one-use invitation in Administration. After the friend registers, refre
 
 ## Deployment
 
-Run `python3 -B deckfin-cloud/service/test_sharing.py`, `python3 -B deckfin-cloud/test_package.py` and `node deckfin-cloud/test_sharing.cjs` with jsdom 26 on NODE_PATH. Use DeployDeckfinAdventure.command from the generated archive. It requires the existing SSH host configuration, the Crew release of both the UI and standalone Deckfin Cloud container. It stops before migration if the expected configuration differs.
+Run `python3 -B deckfin-cloud/service/test_sharing.py`, `python3 -B deckfin-cloud/test_package.py` and `node deckfin-cloud/test_sharing.cjs` with jsdom 26 on NODE_PATH. Use DeployDeckfinPlanner.command from the generated archive. It requires the existing SSH host configuration, the Adventure release of both the UI and standalone Deckfin Cloud container. It stops before migration if the expected configuration differs.
 
 The launcher verifies the running Cloud software, builds a replacement from the deployed image and tests schema initialization on a temporary database. It saves an integrity-checked SQLite backup in the private VPS release directory and retains the old stopped container. The new service reuses the same volume. Only the dedicated Deckfin service restarts. A graceful frontend nginx reload refreshes its upstream address. The static release checks the existing UI, nginx configuration, tagged image and public routes before and after the swap.
 
-Run the printed service/restore.sh command on the VPS to revert both parts of the release. The original Cloud application ignores the additional crew moment fields, preserving later data. Do not copy the backup into the live database while running. Keep backups private because they contain session and account data.
+Run the printed service/restore.sh command on the VPS to revert both parts of the release. The original Cloud application ignores the private plans table, preserving later data. Do not copy the backup into the live database while running. Keep backups private because they contain session and account data.

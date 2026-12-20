@@ -40,6 +40,7 @@ async function start(){
     await Passage.sync();
     await loadTrips();await loadDevices();
     if(!$('admin').hidden)await admin();
+    if(!trips.length)showOverview(true);
   }catch(e){msg(e)}
 }
 async function checkView(){
@@ -67,8 +68,8 @@ function shareAction(u,done){
       share.type='button';
       return share;
 }
-function inviteCrew(person,attach){
-  if(viewing||archive||user?.role!=='admin'||current?.source==='local')return;
+function inviteCrew(person,attach,planning=false){
+  if(viewing||archive||user?.role!=='admin'||(current?.source==='local'&&!planning))return;
   const dialog=$('crewDialog'),email=$('crewEmail'),result=$('crewResult'),form=$('crewLookup');
   let generation=0;
   const reset=()=>{generation++;result.replaceChildren()};
@@ -182,9 +183,9 @@ async function select(t,preserve=false){
   const previous=points[+$('scrub').value]?.ts;
   const atEnd=+$('scrub').value===points.length-1;
   if(!preserve)stop();
-  if(!preserve && (archive || t.source==='local')){
-    $('tiles').checked=false;
-    $('attribution').hidden=true;
+  if(!preserve){
+    $('tiles').checked=!archive&&t.source!=='local'&&cloudTiles;
+    $('attribution').hidden=!$('tiles').checked;
   }
   current=t;points=result;profile=analyse(points);
   const {kind,title}=label(t);
@@ -424,6 +425,8 @@ chart.onpointermove=e=>{if(chart.hasPointerCapture(e.pointerId))pick(e)};
 new ResizeObserver(drawChart).observe(chart);
 
 const c=$('canvas'),cache=new Map();
+let cloudTiles=!archive;
+$('atlasTiles').checked=cloudTiles;$('atlasCredit').hidden=!cloudTiles;
 let zoom=10,center=[.45,.42],drag=null,coords=[],followFit=true;
 const proj=(lat,lon)=>[(lon+180)/360,(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2];
 function setupMap(refit){
@@ -463,7 +466,7 @@ function basemap(g,w,h,ox,oy,level=zoom,enabled=$('tiles').checked){
 function drawMap(){
   const {pen:g,w,h}=surface(c);if(!w||!h)return;
   const scale=256*2**zoom,ox=center[0]*scale-w/2,oy=center[1]*scale-h/2;
-  basemap(g,w,h,ox,oy);
+  basemap(g,w,h,ox,oy,zoom,!!points.length&&$('tiles').checked);
   if(!points.length)return;
   const idx=+$('scrub').value,X=i=>coords[i][0]*scale-ox,Y=i=>coords[i][1]*scale-oy;
   g.lineJoin='round';g.lineCap='round';
@@ -482,7 +485,10 @@ function drawMap(){
 }
 $('fit').onclick=()=>{fit();drawMap()};
 for(const [id,d] of [['plus',1],['minus',-1]])$(id).onclick=()=>{followFit=false;zoom=Math.max(1,Math.min(18,zoom+d));drawMap()};
-$('tiles').onchange=()=>{$('attribution').hidden=!$('tiles').checked;drawMap()};
+$('tiles').onchange=()=>{
+  if(!archive&&current?.source!=='local')cloudTiles=$('tiles').checked;
+  $('attribution').hidden=!$('tiles').checked;drawMap();
+};
 c.onpointerdown=e=>{drag=[e.clientX,e.clientY,...center];c.setPointerCapture(e.pointerId)};
 c.onpointermove=e=>{
   if(!drag)return;
@@ -723,6 +729,7 @@ if($('gpxFile')){
 }
 
 if($('passage'))Passage.mount();
+if($('planDialog'))Planner.mount();
 if(archive){
   $('auth').hidden=true;$('dashboard').hidden=false;
   for(const selector of ['.settings','#refresh','#demo','#importHint','#import'])document.querySelectorAll(selector).forEach(n=>(n.id==='import'?n.parentElement:n).hidden=true);

@@ -5,7 +5,8 @@
   <div class="head">
     <div><h1 id="workspaceTitle">Your voyages</h1><p id="identity"></p><label hidden id="workspaceLabel">Viewing <select id="workspace"></select></label></div>
     <div class="actions" id="imports">
-      <label class="file primary"><span id="gpxAction">Import GPX</span><input id="gpxFile" type="file" accept=".gpx,application/gpx+xml"></label>
+      <button class="primary" id="newAdventure" hidden>+ New adventure</button>
+      <label class="file"><span id="gpxAction">Import GPX</span><input id="gpxFile" type="file" accept=".gpx,application/gpx+xml"></label>
       <button id="demo">Create sample voyage</button>
       <label class="file" title="Inspect all channels without uploading"><span>Review locally</span><input id="review" type="file" accept=".json,application/json"></label>
       <label class="file">Import Black Box<input id="import" type="file" accept=".json,application/json"></label>
@@ -17,6 +18,10 @@
     <button id="replayTab" aria-pressed="true">Voyage replay</button>
   </div>
   <section id="overview" hidden>
+    <section id="planSection" hidden>
+      <div class="sidehead"><h2>Planned adventures</h2><small>Private · Excluded from sailing totals</small></div>
+      <div id="planList"></div>
+    </section>
     <div class="sidehead overviewHead"><label id="tripFilterLabel" hidden>Sailing trip <select id="tripFilter"></select></label><button id="reloadAtlas">Refresh</button></div>
     <div id="overviewStats" class="summary"></div>
     <div class="atlasGrid">
@@ -193,10 +198,36 @@
 <details class="settings"><summary>Device connections</summary><p id="deviceHint">Create a device token for CAN Node or Pocket. Store it securely; it is displayed only once.</p><form id="deviceForm"><label>Device name<input id="deviceName" required maxlength="80"></label><button>Create device token</button></form><pre id="deviceToken"></pre><div id="devices"></div></details>
 <details id="admin" class="settings" hidden><summary>Administration · invitations</summary><p>One-use invitations expire in 24 hours. New accounts start private. After your friend registers, refresh Members and verify their email with them before sharing. Viewers can read and export all your current and future voyages and private notes, and see device status. They cannot edit your data or manage accounts. Revoking access cannot recall downloads.</p><label>Crew name (optional) <input id="inviteName" maxlength="100" placeholder="Name on the crew list"></label> <button id="invite" class="primary">Create invitation link</button><div id="inviteLink"></div><div class="sidehead"><h3>Members</h3><button id="reloadMembers">Refresh members</button></div><div id="members"></div><h3>Invitations</h3><div id="invites"></div></details>
 </section></main>
+<dialog id="planDialog" aria-labelledby="planTitle">
+  <form id="planForm">
+    <div class="sidehead full"><div><div class="eyebrow">DECKFIN · TRIP PLANNER</div><h2 id="planTitle">New adventure</h2></div><button id="cancelPlan" type="button" aria-label="Close planner">✕</button></div>
+    <label class="full">Adventure name<input name="name" required maxlength="100" placeholder="Winter in the Canaries"></label>
+    <label>Start date<input type="date" name="start"></label><label>End date<input type="date" name="end"></label>
+    <label>Departure<input name="from" maxlength="100" placeholder="Tenerife"></label>
+    <label>Destination<input name="to" maxlength="100" placeholder="La Gomera"></label>
+    <div class="sidehead full"><h3>Boat &amp; crew</h3><select id="planTemplate" aria-label="Reuse boat and crew" hidden></select></div>
+    <label>Boat name<input name="boat" maxlength="100" placeholder="Boat to be decided"></label>
+    <label>Make and model<input name="boatModel" maxlength="100"></label>
+    <label>Length overall (m)<input name="boatLength" type="number" step=".01" min="0" max="200"></label>
+    <label>Registration<input name="registration" maxlength="100"></label>
+    <div class="full">
+      <div class="actions"><button id="planAdd" type="button">+ Add crew</button><select id="planInvited" aria-label="Choose an invited crew member" hidden></select></div>
+      <div id="planCrew"></div>
+    </div>
+    <details class="full" id="planAttach"><summary>Attach recorded voyages <span id="planCount"></span></summary>
+      <p class="hint">Only ungrouped GPX and device tracks are available. Import a GPX from the dashboard after saving your plan.</p>
+      <div id="planTracks"></div>
+    </details>
+    <div class="full planFooter">
+      <p id="planPrivacy" class="hint"></p><p id="planError" role="alert"></p>
+      <button type="submit" class="primary" id="savePlan">Save plan</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="crewDialog" aria-labelledby="crewTitle">
   <div class="sidehead"><h3 id="crewTitle">Invite crew</h3><button id="closeCrew" type="button" aria-label="Close">✕</button></div>
   <p class="hint">Check for an existing account or create a one-use link. The email is used here only and stays out of the log.</p>
   <form id="crewLookup"><label>Email address<input id="crewEmail" type="email" placeholder="Optional for a new link" autocomplete="off" maxlength="240"></label><button class="primary">Continue</button></form>
   <div id="crewResult" aria-live="polite"></div>
   <p class="hint">Invitations expire in 24 hours. Anyone with the link can register once. Verify the account with your friend before sharing your private log.</p>
-</dialog><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="adventures.js"></script><script src="cloud.js"></script></body></html>
+</dialog><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="adventures.js"></script><script src="planner.js"></script><script src="cloud.js"></script></body></html>

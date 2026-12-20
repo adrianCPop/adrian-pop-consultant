@@ -166,6 +166,7 @@ const Passage=(()=>{
       rows.set(key,DeckLog.clean(row));rev.set(key,version);
     }
     cloudBook=rows;versions=rev;
+    Planner.accept(snapshot.plans);
     if(current&&!isLocal())book=cloudBook;
   }
   async function sync(){
@@ -178,14 +179,15 @@ const Passage=(()=>{
     const keys=new Set(trips.map(t=>JSON.stringify([t.source,t.trip])));
     return [...rows].filter(([key])=>keys.has(key)&&!cloudBook.has(key));
   }
-  async function store(rows){
+  async function store(rows,plan){
     if(viewing||writing)throw Error('Log unavailable for editing.');
     const entries=rows.map(([key,row])=>({key,row,version:versions.get(key)||0}));
-    if(!entries.length)return;
+    if(!entries.length&&!plan)return;
     writing=true;
     try{
-      const data=await api('logbook',{account:user.email,entries});
-      accept(data);
+      const data=await api('logbook',{account:user.email,entries,plan});
+      if(!entries.length)Planner.accept(data.plans);
+      else accept(data);
     }finally{writing=false}
   }
   let invitations=new Map();
@@ -195,6 +197,7 @@ const Passage=(()=>{
       const users=new Map(data.users.map(u=>[u.id,u]));
       invitations=new Map(data.invites.filter(i=>i.crewRef).map(i=>[i.crewRef,{...i,account:users.get(i.memberId)}]));
     }
+    Planner.invites(invitations);
     const show=current&&!viewing&&!isLocal()&&user?.role==='admin';
     $('invitePicker').hidden=!show;
     if(!show)return;
@@ -258,13 +261,14 @@ const Passage=(()=>{
     if(!editor)return;
     const active=row?.sailingTrip,legs=$('tripLegs'),title=$('tripName');
     const eligible=trips.filter(t=>['GPX','Device'].includes(label(t).kind));
-    editor.hidden=!!isLocal()||!eligible.some(t=>same(t,current))||(viewing?!active:eligible.length<2);
+    editor.hidden=!!isLocal()||!eligible.some(t=>same(t,current))||(!active&&(!!viewing||eligible.length<2));
     legs.replaceChildren();title.value=active?.name||'';
     if(editor.hidden)return;
     const update=()=>{
       const count=legs.querySelectorAll('input:checked').length;
       $('legCount').textContent=' · '+count+' selected';
-      $('tripHelp').textContent=viewing?'Read only':count>1?'Save entry updates the boat and crew on all selected voyages. Unchecked legs keep their own records.':active?'Saving will dissolve the group and keep every log entry.':'Choose at least one more voyage to create a trip.';
+      const one=active&&[...cloudBook.values()].filter(r=>r.sailingTrip?.id===active.id).length===1;
+      $('tripHelp').textContent=viewing?'Read only':one&&count===1?'To detach this leg, clear the trip name and save. Your log entry will stay intact.':count>1?'Save entry updates the boat and crew on all selected voyages. Unchecked legs keep their own records.':active?'Saving will dissolve the group and keep every log entry.':'Choose at least one more voyage to create a trip.';
       $('logForm').querySelector('[type=submit]').textContent=count>1?'Save trip · '+count+' legs':'Save entry';
     };
     for(const t of eligible){
@@ -286,7 +290,9 @@ const Passage=(()=>{
     const title=$('tripName')?.value.trim();
     if(selected.length>1&&!title){$('tripEditor').open=true;$('tripName').focus();throw Error('Name this sailing trip.')}
     if(selected.length===1&&title&&!active&&!$('tripEditor').hidden){$('tripEditor').open=true;throw Error('Select another voyage or clear the trip name.')}
-    const group=selected.length>1?{id:active?.id||crypto.randomUUID(),name:title}:null;
+    const singleton=active&&[...cloudBook.values()].filter(r=>r.sailingTrip?.id===active.id).length===1;
+    if(singleton&&!title&&!confirm('Detach this leg and remove the adventure? The track and its log entry will remain.'))return;
+    const group=selected.length>1||(singleton&&title)?{id:active?.id||crypto.randomUUID(),name:title}:null;
     const shared=boatFields(row),unchanged=old=>JSON.stringify(boatFields(old))===JSON.stringify(shared);
     const previous=active?[...cloudBook].filter(([,r])=>r.sailingTrip?.id===active.id):[];
     const removed=previous.filter(([k])=>!selected.includes(k));
@@ -310,8 +316,9 @@ const Passage=(()=>{
     if(key!==logKey())throw Error('Voyage changed. Reopen the log before saving.');
     await store(updates);
     if(key===logKey()){
+      delete $('logForm').dataset.dirty;
       setupTrip(cloudBook.get(key));
-      $('logMsg').textContent=group?'Saved '+selected.length+' legs to '+title+'.':'Saved to your account.';
+      $('logMsg').textContent=group?'Saved '+selected.length+(selected.length===1?' leg to ':' legs to ')+title+'.':'Saved to your account.';
       $('syncLog').hidden=!candidates(legacy).length;
     }
   }
@@ -327,7 +334,7 @@ const Passage=(()=>{
     }
     book=isLocal()?localBook:cloudBook;
     const form=$('logForm'),row=book.get(logKey());
-    form.reset();
+    form.reset();delete form.dataset.dirty;
     const reuse=$('reuseBoat');
     reuse.replaceChildren(new Option('Copy boat and crew from another voyage…',''));
     if(!viewing)for(const [key,r] of [...book].sort((a,b)=>b[1].date.localeCompare(a[1].date))){
@@ -375,6 +382,10 @@ const Passage=(()=>{
       el('p',[r.date,r.boat,r.role,[r.from,r.to].filter(Boolean).join(' → '),r.miles+' NM'].filter(Boolean).join(' · '),'hint')));
   }
   function bindLog(){
+    const markChanged=()=>{$('logForm').dataset.dirty='1'};
+    $('logForm').addEventListener('input',markChanged);
+    $('logForm').addEventListener('change',markChanged);
+    $('logForm').addEventListener('click',e=>{if(e.target.id==='addCrew'||e.target.textContent==='Remove')markChanged()});
     const mood=$('logForm').elements.crewMood;
     if(mood)for(const option of DeckLog.moods)mood.add(new Option(option,option));
     if($('invitedCrew')){
@@ -447,5 +458,5 @@ const Passage=(()=>{
       }catch(err){$('logMsg').textContent=err.message}finally{e.target.value=''}
     };
   }
-  return {mount,open,tick,sync,groupOf,logOf,updateInvites};
+  return {mount,open,tick,sync,groupOf,logOf,updateInvites,store,tripKey,boatFields,loadLog,showProgress};
 })();

@@ -104,6 +104,16 @@ const Adventures=(()=>{
     details.append(summary,...legs.map(legButton));
     details.ontoggle=()=>{if(!details.open)focusRoute(-1)};
     card.append(band,details);
+    if(!archive&&!viewing&&Planner.available()){
+      const again=button('Plan another',()=>Planner.open(null,log));
+      const edit=button('Edit adventure',async()=>{
+        const t=legs[0].trip;
+        await replay(t);
+        if(same(current,t))$('boatCrew').click();
+      });
+      const actions=el('div','','actions');
+      edit.className='editAdventure';again.className='copyPlan';actions.append(edit,again);card.append(actions);
+    }
     if(allowFocus){
       const zoom=button('Show on map',()=>{$('tripFilter').value=group.id;return loadOverview()});
       zoom.className='focusAdventure';card.append(zoom);
