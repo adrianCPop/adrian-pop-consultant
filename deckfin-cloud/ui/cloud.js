@@ -519,16 +519,15 @@ function basemap(g,w,h,ox,oy,level=zoom,enabled=$('tiles').checked,marine=false)
     }
   }
 }
-// A small yacht seen from above, bow along the course over ground. Without a course it points north.
+// The Deckfin sailboat from the logo, upright, its bow (the jib side) turned east or west with the course.
+const LOGO_BOAT=typeof Path2D==='undefined'?null:new Path2D('M1 22 17 2v17zm19-19 11 19-11-3zM0 24h34l-6 4H5z');
 function drawBoat(g,x,y,course,size=1){
-  g.save();g.translate(x,y);g.scale(size,size);
-  g.fillStyle='#ff844b40';g.beginPath();g.arc(0,0,19,0,Math.PI*2);g.fill();
-  g.rotate((Number.isFinite(course)?course:0)*Math.PI/180);
-  g.beginPath();g.moveTo(0,-16);g.bezierCurveTo(7,-9,7.5,4,5.5,12);g.quadraticCurveTo(0,14.5,-5.5,12);g.bezierCurveTo(-7.5,4,-7,-9,0,-16);g.closePath();
-  g.lineJoin='round';g.lineWidth=2.6;g.strokeStyle='#0b222d';g.stroke();g.fillStyle='#ff864a';g.fill();
-  g.beginPath();g.moveTo(0,-7);g.quadraticCurveTo(4.5,1,1.2,10);g.lineTo(0,-7);g.closePath();g.fillStyle='#ffffff';g.fill();
-  g.lineWidth=1;g.strokeStyle='#0b222d';g.stroke();
-  g.beginPath();g.arc(0,-7,1.6,0,Math.PI*2);g.fillStyle='#0b222d';g.fill();
+  g.save();g.translate(x,y);
+  g.fillStyle='#ff844b40';g.beginPath();g.arc(0,0,21*size,0,Math.PI*2);g.fill();
+  if(!LOGO_BOAT){g.restore();return}
+  const west=Number.isFinite(course)&&((course%360)+360)%360>180;
+  g.scale((west?-1:1)*.95*size,.95*size);g.translate(-17,-17);
+  g.lineJoin='round';g.lineWidth=3;g.strokeStyle='#0b222d';g.stroke(LOGO_BOAT);g.fillStyle='#ff864a';g.fill(LOGO_BOAT);
   g.restore();
 }
 function drawMap(){
