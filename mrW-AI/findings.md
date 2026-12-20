@@ -186,3 +186,8 @@ A passage can already be included in a longer log entry, even outside its record
 ### FINDING-20: Cloud image sources have two policies
 
 The local Cloud service and the deployed nginx exact locations each supply a CSP. Check both when adding map layers. Updating only the JS leaves the new map provider blocked in production. Test fresh installation, static upgrades with and without policy changes, and rollback.
+
+### FINDING-21: One list, one total
+**Date** 2026-12-20
+
+The app had two things called Logbook and a headline of GPS miles only, so 2,000 logged miles looked missing. Show a person's trips in one place, with one figure that says what it is made of. Put details such as passages and duplicate lines inside the trip they describe, and offer the decision next to the problem.

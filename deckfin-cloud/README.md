@@ -74,6 +74,14 @@ Only me hides a photo from everyone else, including the owner. Crew can react an
 
 The rules live in `service/adventures.py` and `service/photos.py`. Run `python3 -B deckfin-cloud/seed_test_server.py 8791` for a local preview with synthetic accounts.
 
+## Logbook
+
+Logbook is the list of every trip, newest first and grouped by year. An adventure, a paper entry and a single recording are each one trip. Recorded legs, legs without GPS and passages sit inside their trip. A paper line covering days of a recorded trip is shown inside it and never added again until the person chooses No, count both. All miles is the sum of every trip: the person's own figure where there is one, otherwise GPS. `ui/logbook.js` builds trips and totals, `tests/deckfin-logbook.test.mjs` checks them. Adventures shows the same lifetime total under All voyages.
+
+To check lists what keeps the record incomplete: overlapping lines, unconfirmed voyages, missing sea days, boat lengths and people. Each item has the buttons that settle it.
+
+Past voyages can name the people aboard as Instructor, Skipper or Crew. The names are private and match the same person on recorded voyages. A CSV can carry them in Instructor, Skipper name and Crew names, separated by semicolons. Importing the same file again with names only fills in entries that had none. Passport is the summary of the Logbook: map, records, people, boats, places, targets and the CV. The form of one recorded voyage is Voyage details in its replay.
+
 ## Sailing Passport
 
 Passport belongs to the signed-in person. It collects their own GPX and device voyages and the legs of every adventure they joined as crew. Guests get no miles. Demos, simulations and Black Box imports never count. The service computes it in `service/passport.py` with the rules the replay uses, checked by `tests/deckfin-passport.test.mjs`.

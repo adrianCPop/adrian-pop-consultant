@@ -58,13 +58,13 @@ run('import, mark, share and keep',async({base,page})=>{
     ana.$('claimForm').requestSubmit();await until('saved',()=>!ana.$('claimDialog').open&&ana.text('myLog')==='In my logbook ✓');
   }
   assert.equal((await (await fetch(new URL('api/trips',base),{headers:{Cookie:ana.jar.cookie}})).json()).length,before,'The track is not copied');
-  ana.$('passportTab').click();await until('passport',()=>/PRIVATE: I froze/.test(ana.text('history')));
+  ana.$('logbookTab').click();await until('logbook',()=>/PRIVATE: I froze/.test(ana.text('history')));
   assert.equal([...ana.$('history').querySelectorAll('.historyRow')].filter(n=>/Training sail/.test(n.textContent)).length,1);
 
   // The skipper cannot read it, a third account reaches nothing.
   const id='123e4567-e89b-42d3-a456-426614174000',get=(jar,path)=>fetch(new URL('api/'+path,base),{headers:{Cookie:jar.cookie}}).then(async r=>[r.status,await r.text()]);
   for(const path of ['adventure?id='+id,'passport','logbook','admin'])assert.doesNotMatch((await get(skipper.jar,path))[1],/froze/,path);
-  skipper.$('passportTab').click();await until('skipper passport',()=>/Training sail/.test(skipper.text('history')));assert.doesNotMatch(skipper.text('passport'),/froze/);
+  skipper.$('passportTab').click();skipper.$('logbookTab').click();await until('skipper logbook',()=>/Training sail/.test(skipper.text('history')));assert.doesNotMatch(skipper.text('passport'),/froze/);
   const bob=await page();await until('sign in',()=>!bob.$('auth').hidden);await bob.auth('bob');
   await until('bob',()=>!bob.$('dashboard').hidden&&bob.text('workspaceTitle')==='Your voyages');
   const leg=JSON.parse((await get(ana.jar,'adventure?owner=1&id='+id))[1]).legs[0].leg;
@@ -84,7 +84,7 @@ run('import, mark, share and keep',async({base,page})=>{
   skipper.$('claimForm').requestSubmit();await until('logged',()=>!skipper.$('claimDialog').open&&button(skipper,'itineraryList','In my logbook ✓'));
   assert.equal(skipper.text('itineraryTotal'),(gps+25).toFixed(2)+' NM · '+gps.toFixed(2)+' GPS + 25 logbook');
   assert.match(skipper.text('itineraryList'),/Masca – Las Galletas.*25 NM.*From logbook · no GPS/);assert.match(skipper.text('roomFacts'),/4 passages/);
-  assert.equal(skipper.$('routes').querySelectorAll('.adventure .legLink').length,3,'No track is invented');
+  await until('No track is invented',()=>skipper.$('routes').querySelectorAll('.adventure .legLink').length===3);
   ana.$('overviewTab').click();ana.$('room').ownerDocument.dispatchEvent(new (win(ana).Event)('visibilitychange'));
   await until('crew sees it',()=>/Masca – Las Galletas/.test(ana.text('itineraryList')));
   assert.ok(ana.$('addManual').hidden&&!button(ana,'itineraryList','Edit'));
@@ -100,7 +100,7 @@ run('import, mark, share and keep',async({base,page})=>{
   ana.$('memoryList').querySelector('.photoOpen').click();const when=ana.$('photoForm').elements;when.taken.value='2026-12-06T17:56:00';when.place.value='track';ana.$('photoForm').requestSubmit();
   await until('tied to the leg',()=>/Masca – Las Galletas \(same day\)/.test(ana.text('viewMeta'))&&/No location/.test(ana.text('viewMeta')));
   ana.$('photoView').close();assert.equal(ana.$('itineraryList').querySelectorAll('.typed .legShots button').length,1);
-  ana.$('passportTab').click();await until('in the passport',()=>/Masca – Las Galletas.*25.00 NM.*Confirmed/.test(ana.text('history')));
+  ana.$('logbookTab').click();await until('in the logbook',()=>/Masca – Las Galletas.*25.00 NM.*Confirmed/.test(ana.text('history')));
 
   // Past experience: by hand, from CSV, and a private page.
   ana.$('importPast').click();ana.$('csvPrompt').click();await until('prompt',()=>/Prompt copied/.test(ana.text('csvSummary')));assert.match(win(ana).copied,/Never invent/);
@@ -112,21 +112,34 @@ run('import, mark, share and keep',async({base,page})=>{
   }
   assert.match(ana.text('history'),/Split – Vis.*Logged by you/);
   const W=win(ana),photo=new W.File([new W.Uint8Array(tiny)],'page.jpg',{type:'image/jpeg'});
-  assert.match(ana.text('passportTides'),/145 NM need/);
-  ana.$('confirmLengths').click();
-  await until('bulk lengths',()=>ana.$('confirmLengths').hidden);
-  assert.match(ana.text('passportTides'),/145 NM under/);
-  assert.equal(ana.text('history').match(/Wild Rose/g).length,1);
+  const review=text=>[...ana.$('reviewList').querySelectorAll('button')].find(b=>b.textContent===text);
+  ana.$('passportTab').click();await until('tides',()=>/145 NM need/.test(ana.text('passportTides')));ana.$('logbookTab').click();await until('back',()=>review('All under 24 m'));
+  review('All under 24 m').click();await until('bulk lengths',()=>!review('All under 24 m'));
+  ana.$('passportTab').click();await until('tides',()=>/145 NM under/.test(ana.text('passportTides')));ana.$('logbookTab').click();
+  // Who was aboard, with their roles. Private, and filled in again from a later CSV.
+  assert.match(ana.text('logbookTotals'),/All miles.*NM · 145 from logbook \+|All miles/);
+  review('Add people').click();assert.equal(ana.$('peopleDialog').open,true);
+  const people=ana.$('peopleRows'),row=()=>people.lastElementChild;
+  row().querySelector('input').value='John Smith';row().querySelector('select').value='Instructor';
+  ana.$('addPerson').click();row().querySelector('input').value='Adrian';row().querySelector('select').value='Skipper';
+  ana.$('peopleForm').requestSubmit();
+  await until('people saved',()=>!ana.$('peopleDialog').open&&/John Smith \(instructor\), Adrian \(skipper\)/.test(ana.text('history')));
+  ana.$('passportTab').click();await until('sailed together',()=>/John Smith Instructor.*1 trip/.test(ana.text('mates')));
+  assert.equal(ana.text('mates').match(/Adrian/g).length,1,'The same Adrian as on the shared adventure');assert.match(ana.text('cv'),/John Smith \(Instructor\)/);
+  for(const path of ['passport','logbook','adventure?id='+id])assert.doesNotMatch((await get(skipper.jar,path))[1],/John Smith/);
+  ana.$('logbookTab').click();
   await pick(ana,'pageFiles',photo);await until('page',()=>ana.$('pageGrid').children.length===1&&/1 page added/.test(ana.text('pastStatus')));
   ana.$('pageGrid').firstElementChild.click();ana.$('pageEntry').click();assert.ok(ana.$('pastDialog').open&&!ana.$('pastPage').hidden);
   const p=ana.$('pastForm').elements;p.start.value=p.end.value='2018-05-01';p.namedItem('boat').value='Dinghy';p.days.value='1';p.miles.value='6';ana.$('pastForm').requestSubmit();
   await until('past entry',()=>!ana.$('pastDialog').open&&/Dinghy/.test(ana.text('history')));
-  const totals=ana.text('passportTotals');
+  const totals=ana.text('logbookTotals');
   ana.$('addPassage').click();p.start.value=p.end.value='2019-07-07';
   p.namedItem('boat').value='Wild Rose';p.miles.value='71';p.planned.value='67';p.overnight.checked=true;p.role.value='Skipper';
   p.from.value='Port A';p.to.value='Port B';ana.$('pastForm').requestSubmit();
   await until('passage only',()=>/Passage only/.test(ana.text('history')));
-  assert.equal(ana.text('passportTotals'),totals);
-  assert.match(ana.text('longPassages'),/1 passage/);
+  assert.equal(ana.text('logbookTotals'),totals);
+  const trip=[...ana.$('history').querySelectorAll('.tripCard')].find(n=>/Split – Vis/.test(n.textContent));assert.match(trip.textContent,/Port A.*Passage only/,'A passage sits inside its trip');
+  ana.$('passportTab').click();await until('long passages',()=>/1 passage/.test(ana.text('longPassages')));
   assert.match(ana.text('cv'),/Split – Vis/);
+  await new Promise(r=>setTimeout(r,600));
 });

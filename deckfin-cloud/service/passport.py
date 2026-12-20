@@ -239,17 +239,28 @@ def people(c, u, legs, own_name):
                 continue
             if account is not None:
                 accounts.setdefault((leg['owner'], name), account)
-            group.append((person['name'], name, account))
+            group.append((person['name'], name, account, person.get('role') if leg['own'] else None))
         found.append((leg['owner'], group))
     result = []
     for owner, group in found:
         listed = {}
-        for shown, name, account in group:
+        for shown, name, account, role in group:
             account = accounts.get((owner, name)) if account is None else account
             ref = leg_id(u['id'], f'person:{account}' if account is not None else 'name:' + name)
-            listed.setdefault(ref, {'id': ref, 'name': shown})
+            listed.setdefault(ref, {'id': ref, 'name': shown, 'role': role})
         result.append(list(listed.values()))
-    return result
+    mates = {}
+    for leg, group in zip(legs, result):
+        for p in group:
+            # People I sailed with on my own voyages come before namesakes elsewhere.
+            if leg['own'] or p['name'].casefold() not in mates:
+                mates[p['name'].casefold()] = p['id']
+
+    def person(p):
+        """The same identity for someone on a past voyage."""
+        name = p['name'].casefold()
+        return None if name in me else {'id': mates.get(name) or leg_id(u['id'], 'name:' + name), 'name': p['name'], 'role': p['role']}
+    return result, person
 
 
 def view(c, u):
@@ -257,7 +268,7 @@ def view(c, u):
     saved = {x['leg']: x for x in c.execute('SELECT * FROM passport_legs WHERE uid=?', (u['id'],))}
     profile = c.execute('SELECT name FROM passports WHERE uid=?', (u['id'],)).fetchone()
     name = profile['name'] if profile else ''
-    crews = people(c, u, legs, name)
+    crews, person = people(c, u, legs, name)
     result = []
     for leg, crew in zip(legs, crews):
         ref, row, s = ref_of(leg), leg['row'], leg['stats']
@@ -290,7 +301,7 @@ def view(c, u):
         item.pop('share', None)
         for k in ('stats', 'owner', 'key', 'count', 'latest'):
             item.pop(k)
-    result += journal.past(c, u, result)
+    result += journal.past(c, u, result, person)
     result.sort(key=lambda x: x['start'])
     covers = {}
     for item in result:

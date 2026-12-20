@@ -73,15 +73,28 @@
     </section>
     <p class="hint">GPS totals exclude manual legs. Map tiles share the viewed area with OpenStreetMap. Marine adds OpenSeaMap seamarks where available, for review only.</p>
   </section>
-  <section id="passport" aria-labelledby="passportName" hidden>
+  <section id="passport" aria-label="Logbook and passport" hidden>
+    <p id="passportMsg" class="hint" role="status"></p>
+    <div id="logbookPage" hidden>
+      <div class="sidehead"><h2 class="pageTitle">Logbook</h2><div class="actions">
+        <button id="addPast" class="primary">+ Add voyage</button>
+        <details class="menu" id="logMenu"><summary>Bring in more</summary><div>
+          <button id="importPast">Import CSV</button><label class="file" id="addPages">Logbook photos<input id="pageFiles" type="file" accept="image/jpeg,image/png,image/webp" multiple></label><button id="addPassage">Passage inside a trip</button></div></details></div></div>
+      <div id="logbookTotals" class="tiles"></div>
+      <p id="pastStatus" class="hint" role="status"></p>
+      <details id="logbookReview" hidden open><summary>To check<span id="reviewCount"></span></summary><div id="reviewList"></div></details>
+      <div id="history"></div>
+      <section id="pageSection" hidden><h3>Photos of logbook pages</h3><p class="hint">Private to you. Open one to copy its voyages.</p><div id="pageGrid"></div></section>
+      <datalist id="knownPeople"></datalist>
+    </div>
+    <div id="passportPage" hidden>
     <div class="passportHead">
       <div><div class="eyebrow">Sailing Passport</div><h2 id="passportName"></h2><button id="renamePassport" class="plain">Name on my CV</button>
         <form id="nameForm" hidden><input name="holder" maxlength="100" aria-label="Name on my CV" autocomplete="name"><button>Save</button></form></div>
       <div id="stamps"></div>
     </div>
-    <p id="passportMsg" class="hint" role="status"></p>
     <div id="passportTotals" class="tiles"></div>
-    <p class="hint">GPS miles are automatic estimates from your recordings and the adventures you sailed as crew. Every recorded hour counts once, even with several recordings. Only voyages you confirm count as experience.</p>
+    <p class="hint">Everything in your Logbook, counted once. GPS miles are estimates until you confirm a voyage.</p>
     <div id="passportWorld"><canvas id="passportMap" aria-label="Map of all your voyages, north up"></canvas>
       <div class="basemap"><label><input type="checkbox" id="passportTiles"> Map tiles</label>
           <label title="Show seamarks. Shares the viewed area with OpenSeaMap. For review only."><input type="checkbox" id="passportTilesMarine"> Marine</label></div>
@@ -93,14 +106,13 @@
       <section><h3>Boats</h3><div id="fleet"></div></section>
       <section><h3>Ports and places</h3><div id="visited"></div><div id="placeList"></div><p class="hint">Places are where voyages start and end. Name each one once.</p></section>
     </div>
-    <section><h3>Yachtmaster Offshore · Sail</h3><div id="passportGoals"></div><p class="hint" id="passportTides"></p>
+    <section><h3>Yachtmaster Offshore · Sail</h3><div id="ymMileage"></div><p class="hint">Every trip in your Logbook, as you would list it for the RYA. Targets below use only voyages you confirmed in the past 10 years.</p><div id="passportGoals"></div><p class="hint" id="passportTides"></p>
       <button id="confirmLengths" hidden>Confirm boats under 24 m</button>
       <details class="passageSummary"><summary id="longPassages"></summary><div id="passageReview"></div>
         <p class="hint">Logged distance is separate from the shortest navigable route used for RYA planning. Only planned distances over 60 NM advance the target above.</p>
       </details><p class="hint">Personal targets from your confirmed voyages in the past 10 years, after overlap checks. Tidal waters are marked by you. A known LOA takes precedence over the checkbox. Verify eligibility against the RYA requirements.</p></section>
-    <section><div class="sidehead"><h3>Past experience</h3><div class="actions"><button id="addPassage">+ Passage only</button><button id="addPast">+ Past voyage</button><button id="importPast">Import CSV</button><label class="file" id="addPages">+ Logbook photos<input id="pageFiles" type="file" accept="image/jpeg,image/png,image/webp" multiple></label></div></div>
-      <p class="hint">Bring in voyages from your RYA or paper logbook. Photos of pages stay private and help you copy the entries. Deckfin does not read handwriting.</p><p id="pastStatus" class="hint" role="status"></p><div id="pageGrid"></div></section>
-    <section><div class="sidehead"><h3>Sailing history</h3><div class="actions"><button id="printCv" class="primary" disabled>Sailing CV · PDF</button><button id="logCsv" disabled>Logbook CSV</button></div></div><div id="history"></div></section>
+    <div class="actions cvActions"><button id="printCv" class="primary" disabled>Sailing CV · PDF</button><button id="logCsv" disabled>Logbook CSV</button></div>
+    </div>
   </section>
   <div class="workspace" id="replayView">
     <aside>
@@ -188,7 +200,7 @@
           <div class="switch" id="passageTabs">
             <button data-panel="timeline" aria-pressed="true">Manoeuvres</button>
             <button data-panel="performance" aria-pressed="false">Polar &amp; sea</button>
-            <button data-panel="seaLog" aria-pressed="false">Logbook</button>
+            <button data-panel="seaLog" aria-pressed="false">Voyage details</button>
             <button data-panel="pastWeather" aria-pressed="false">Weather</button>
           </div>
           <section id="timeline">
@@ -203,7 +215,7 @@
             <p class="hint">Wave height and period are medians of recorded estimates. Current is the GPS velocity minus the water velocity along the bow. Leeway and sensor errors affect this estimate.</p>
           </section>
           <section id="seaLog" hidden>
-            <div class="sidehead"><h3>Passage log</h3><div class="actions"><button id="syncLog" hidden>Sync local entries</button><button id="backupLog">Export JSON</button><label class="file">Restore JSON<input id="restoreLog" type="file" accept=".json,application/json"></label></div></div>
+            <div class="sidehead"><h3>Details of this voyage</h3><div class="actions"><button id="syncLog" hidden>Sync local entries</button><button id="backupLog">Export JSON</button><label class="file">Restore JSON<input id="restoreLog" type="file" accept=".json,application/json"></label></div></div>
             <p class="hint" id="logScope">Offline entries stay in this browser. Export a copy for safekeeping.</p>
             <form id="logForm">
               <details id="tripEditor" class="wide crewBox" hidden>
@@ -248,10 +260,10 @@
               <button class="primary" type="submit">Save entry</button>
             </form>
             <p id="logMsg" class="hint" role="status"></p>
-            <h3>Yachtmaster Offshore · Sail</h3>
+            <div id="localGoals"><h3>Yachtmaster Offshore · Sail</h3>
             <div id="progressLog"></div><p class="hint" id="logTides"></p>
             <p class="hint">Recorded log entries only, before overlap checks. See Passport for personal totals including past voyages and shared trips. Verify sea days, tidal experience, vessel and passage eligibility against the <a href="https://www.rya.org.uk/training/certificates-of-competence/yachtmaster-offshore-exam/" target="_blank" rel="noopener noreferrer">RYA requirements</a>. GPS track length and night hours alone do not qualify a passage.</p>
-            <div id="logList"></div>
+            <div id="logList"></div></div>
           </section>
           <section id="pastWeather" hidden>
             <h3>Historical weather · hourly</h3>
@@ -331,8 +343,16 @@
     <label>Planned NM of the passage<input name="planned" type="number" step="any" min="0" max="50000"></label><label>Night hours<input name="night" type="number" step="any" min="0" max="8784"></label>
     <label class="check"><input name="tidal" type="checkbox"> Tidal waters</label><label class="check"><input name="small" type="checkbox"> Under 24 m LOA</label><label class="check"><input name="overnight" type="checkbox"> Overnight passage</label>
     <label class="full">Private notes<textarea name="notes" rows="2" maxlength="1500"></textarea></label>
+    <div class="full aboardEdit"><div class="sidehead"><h3>People aboard</h3><button type="button" id="pastPerson">+ Add person</button></div><div id="pastCrew"></div></div>
     <p id="pastMsg" class="full" role="alert"></p>
     <div class="actions full"><button class="primary">Save voyage</button><button id="nextPast" type="submit">Save and add another</button><button id="cancelPast" type="button">Cancel</button></div></form>
+</dialog>
+<dialog id="peopleDialog" class="sheet" aria-labelledby="peopleTitle">
+  <form id="peopleForm"><div class="full"><div class="eyebrow">People aboard</div><h2 id="peopleTitle"></h2><p id="peopleWhen" class="hint"></p></div>
+    <div id="peopleRows" class="full"></div><div class="full"><button type="button" id="addPerson">+ Add person</button></div>
+    <div id="peopleKnown" class="full chips" aria-label="People you sailed with before"></div>
+    <p class="hint full">Only you see these names. Your own role is set in the voyage itself.</p><p id="peopleMsg" class="full" role="alert"></p>
+    <div class="actions full"><button class="primary">Save</button><button id="nextPeople" type="submit">Save and next trip</button><button id="cancelPeople" type="button">Cancel</button></div></form>
 </dialog>
 <dialog id="csvDialog" class="sheet" aria-labelledby="csvTitle"><h2 id="csvTitle">Import past experience</h2>
   <p>Type your RYA logbook into a spreadsheet, save it as CSV and choose it here. Dates are read day first.</p>
@@ -421,4 +441,4 @@
   <form id="crewLookup"><label>Email address<input id="crewEmail" type="email" placeholder="Optional for a new link" autocomplete="off" maxlength="240"></label><button class="primary">Continue</button></form>
   <div id="crewResult" aria-live="polite"></div>
   <p class="hint">Invitations expire in 24 hours. Anyone with the link can register once. Verify the account with your friend before sharing your private log.</p>
-</dialog><article id="cv" aria-hidden="true"></article><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="theme.js"></script><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="adventures.js"></script><script src="planner.js"></script><script src="exif.js"></script><script src="gallery.js"></script><script src="crew.js"></script><script src="debrief.js"></script><script src="itinerary.js"></script><script src="pastlog.js"></script><script src="passport.js"></script><script src="cloud.js"></script></body></html>
+</dialog><article id="cv" aria-hidden="true"></article><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="theme.js"></script><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="adventures.js"></script><script src="planner.js"></script><script src="exif.js"></script><script src="gallery.js"></script><script src="crew.js"></script><script src="debrief.js"></script><script src="itinerary.js"></script><script src="pastlog.js"></script><script src="passport.js"></script><script src="logbook.js"></script><script src="cloud.js"></script></body></html>

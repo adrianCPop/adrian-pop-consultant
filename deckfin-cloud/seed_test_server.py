@@ -42,6 +42,16 @@ if '--demo' in sys.argv:
   leg=server.adventures.leg_id(1,json.dumps(['simulation',LEGS[0][0]],separators=(',',':')))
   for n,(minute,title,note) in enumerate(((22,'We took a reef here','Gusts came round the headland. Would we reef earlier next time?'),(58,'Crew change at the helm','Who called the course, and did everyone hear it?'))):
    c.execute('INSERT INTO markers VALUES(?,1,?,?,?,?,?,1)',(f'{n+3}23e4567-e89b-42d3-a456-426614174000',ADVENTURE,leg,LEGS[0][1]+minute*60000,title,note))
+  import uuid
+  def past(start,end,frm,to,role,days,miles,crew=(),**more):
+   row={'start':start,'end':end,'boat':'Demo Breeze','boatModel':'Bavaria 40','boatLength':12.2,'from':frm,'to':to,'role':role,'days':days,'miles':miles,'planned':0,'night':4,'tidal':True,'small':True,'overnight':False,'separate':False,'notes':'Demo entry','page':None,'crew':[{'name':a,'role':b} for a,b in crew],**more}
+   c.execute('INSERT INTO experience VALUES(?,1,?,?,?,1)',(str(uuid.uuid4()),server.journal.same(row),server.journal.same(row),json.dumps(row)))
+  past('2022-06-04','2022-06-10','Split','Vis','Crew',6,270,[('John Demo','Instructor'),('Ana Test','Crew')])
+  past('2022-06-08','2022-06-09','Vis','Lastovo','Crew',0,62,passageOnly=True)
+  past('2024-03-10','2024-03-15','Lagos','Cascais','Skipper',6,309)
+  past('2025-10-19','2025-10-24','Varna','Varna','Skipper',6,264)
+  past('2026-10-24','2026-10-31','Athens','Hydra','Crew',0,50,boatLength=0,small=False)
+  past('2026-12-05','2026-12-12','Tenerife','La Gomera','Crew',0,47,boat='Little Mia')
   c.execute('INSERT INTO manual_legs VALUES(?,1,?,?,1)',('523e4567-e89b-42d3-a456-426614174000',ADVENTURE,json.dumps({'date':'2026-12-06','end':'2026-12-06','from':'Masca','to':'Las Galletas','miles':25,'hours':None,'night':None,'note':'Demo: typed from the paper logbook, nobody recorded it.'})))
 httpd=ThreadingHTTPServer(('127.0.0.1',port),Preview)
 server.ORIGIN=f'http://localhost:{httpd.server_port}'

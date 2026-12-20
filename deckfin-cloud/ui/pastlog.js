@@ -7,10 +7,10 @@ const PastLog=(()=>{
     boatLength:['loa','loam','length','lengthm','lengthmetres','lengthoverall'],from:['from','departure','departureport','startport','portfrom'],to:['to','arrival','arrivalport','destination','endport','portto'],
     voyage:['voyage','passage','route','detailsofvoyage','voyagedetails','area','detailsofpassage'],role:['role','capacity','rank','position','roleonboard'],
     days:['days','seadays','daysonboard','daysaboard','noofdays','numberofdays','daysatsea'],miles:['miles','nm','distance','distancenm','nauticalmiles','logged','distancelogged','distancesailed','milesonboard','loggednm','confirmednm'],
-    planned:['planned','plannednm','passagelength'],night:['night','nighthours','hoursatnight','nighthrs'],tidal:['tidal','tidalwaters'],overnight:['overnight','overnightpassage'],passageOnly:['passageonly'],passageNM:['passagenm'],small:['under24m','small'],notes:['notes','remarks','comments','reflections']
+    planned:['planned','plannednm','passagelength'],night:['night','nighthours','hoursatnight','nighthrs'],tidal:['tidal','tidalwaters'],overnight:['overnight','overnightpassage'],passageOnly:['passageonly'],passageNM:['passagenm'],small:['under24m','small'],instructor:['instructor','instructors','instructorname','nameofinstructor'],skipperName:['skipper','skippername','skippersname','nameofskipper'],crewNames:['crewnames','crewmembers','namesofcrew'],notes:['notes','remarks','comments','reflections']
   };
-  const columns=['Start date','End date','Boat','Model','LOA m','From','To','Role','Days','Miles','Planned NM','Night hours','Tidal','Overnight','Notes'];
-  const template=columns.join(',')+'\r\n2019-07-06,2019-07-13,Example boat,Bavaria 40,12.2,Split,Vis,Crew,7,145,0,4,no,no,Delete this example row\r\n';
+  const columns=['Start date','End date','Boat','Model','LOA m','From','To','Role','Days','Miles','Planned NM','Night hours','Tidal','Overnight','Notes','Instructor','Skipper name','Crew names'];
+  const template=columns.join(',')+'\r\n2019-07-06,2019-07-13,Example boat,Bavaria 40,12.2,Split,Vis,Crew,7,145,0,4,no,no,Delete this example row,,Example Skipper,First Person; Second Person\r\n';
   const prompt=`Convert my sailing logbook into one CSV file. I will give you photos, scans or text of the pages.
 
 Return only the CSV in a code block, with exactly this header row:
@@ -25,12 +25,13 @@ One row per voyage or logbook line. Rules:
 - Planned NM: only if the page gives the length of a single passage, otherwise 0.
 - Night hours: number, 0 if not stated. Tidal, Overnight: yes or no. Use no when it is not stated.
 - Notes: anything else worth keeping, up to 1500 characters.
+- Instructor, Skipper name, Crew names: other people on board as written, without me. Separate several names with a semicolon. Leave empty when they are not named.
 - Put a value in double quotes if it contains a comma, a quote or a line break. Double any quote inside it.
 - Never invent or estimate a value. Leave text cells empty and use 0 for numbers that are missing.
 - Skip totals, page headings and lines carried forward. Keep every other line, in date order, at most 500 rows.
 
 Example row:
-2019-07-06,2019-07-13,Example boat,Bavaria 40,12.2,Split,Vis,Crew,7,145,0,4,no,no,"Stops at Hvar, Korcula"
+2019-07-06,2019-07-13,Example boat,Bavaria 40,12.2,Split,Vis,Crew,7,145,0,4,no,no,"Stops at Hvar, Korcula",,John Example,Ana Example; Mihai Example
 
 After the CSV, list every value you could not read with certainty, with its date, so I can check it.`;
   function table(text){
@@ -99,12 +100,15 @@ After the CSV, list every value you could not read with certainty, with its date
         if(v('passageNM'))row.miles=amount(v('passageNM'));
         if(!(row.miles>=0&&row.miles<=50000)||!(row.miles||row.planned))bad.push('passage distance');
       }
+      for(const k of ['instructor','skipperName','crewNames'])if(flag(v(k))!==null&&v(k))bad.push(k==='skipperName'?'the Skipper column holds yes/no. Put your role in Role, names in Skipper name':k+' holds yes/no instead of names');
+      row.crew=[['instructor','Instructor'],['skipperName','Skipper'],['crewNames','Crew']].flatMap(([k,role])=>v(k).split(/[;\n]/).map(n=>n.trim()).filter(Boolean).map(name=>({name,role}))).filter((p,i,all)=>all.findIndex(x=>x.name.toLowerCase()===p.name.toLowerCase())===i);
+      if(row.crew.length>30||row.crew.some(p=>p.name.length>100))bad.push('the people aboard');
       for(const k of ['boat','boatModel','from','to'])if(row[k].length>100)bad.push(k+' is too long');
       for(const k of ['tidal','overnight'])if(row[k]===null)bad.push(k+' "'+v(k)+'"');
       if(notes.length>1500)bad.push('notes are too long');
       if(bad.length)errors.push('Row '+(i+2)+': check '+bad.join(', '));else entries.push(row);
     });
-    return {entries,errors,noDays:entries.filter(e=>!e.days).length,noMiles:entries.filter(e=>!e.miles).length,ignored};
+    return {entries,errors,noDays:entries.filter(e=>!e.days).length,noMiles:entries.filter(e=>!e.miles).length,named:entries.filter(e=>e.crew.length).length,ignored};
   }
   return {read,table,day,template,prompt,columns};
 })();

@@ -13,9 +13,12 @@ from datetime import date
 from pathlib import Path
 
 import photos
-from adventures import Refused, identifier, whole
+from adventures import Refused, identifier, whole, words
 
 ROLES = ('Crew', 'Watch leader', 'Skipper')
+ABOARD = ('Instructor', 'Skipper', 'Crew')
+# Added after the first release. Entries without them stay valid.
+LATER = {'passageOnly', 'crew', 'included'}
 TEXT = {'boat': 100, 'boatModel': 100, 'from': 100, 'to': 100, 'notes': 1500}
 FIELDS = {'start', 'end', *TEXT, 'boatLength', 'role', 'days', 'miles', 'planned', 'night', 'tidal', 'small', 'overnight', 'separate', 'page'}
 
@@ -35,7 +38,7 @@ def number(value, limit):
 
 
 def entry(c, u, row):
-    if not isinstance(row, dict) or (set(row) - {'passageOnly'}) != FIELDS or row['role'] not in ROLES:
+    if not isinstance(row, dict) or (set(row) - LATER) != FIELDS or row['role'] not in ROLES:
         raise ValueError()
     out = {}
     for k in ('start', 'end'):
@@ -59,6 +62,24 @@ def entry(c, u, row):
         if not (out['planned'] or out['miles']):
             raise ValueError()
         out.update(passageOnly=True, separate=False)
+    if not isinstance(row.get('included', False), bool):
+        raise ValueError()
+    # New keys are stored only when used, so older releases still read and save every other entry.
+    if row.get('included') and not row['separate']:
+        out['included'] = True
+    crew, names = row.get('crew', []), set()
+    if not isinstance(crew, list) or len(crew) > 30:
+        raise ValueError()
+    people = []
+    for person in crew:
+        if not isinstance(person, dict) or set(person) != {'name', 'role'} or person['role'] not in ABOARD:
+            raise ValueError()
+        name = words(person['name'], 100)
+        if name.casefold() not in names:
+            names.add(name.casefold())
+            people.append({'name': name, 'role': person['role']})
+    if people:
+        out['crew'] = people
     out['page'] = row['page']
     if row['page'] is not None and not c.execute('SELECT 1 FROM log_pages WHERE id=? AND uid=?', (identifier(row['page']), u['id'])).fetchone():
         raise ValueError()
@@ -75,11 +96,11 @@ def same(row):
 
 def save(app, c, u, data):
     """One edit, or a batch of new entries. A batch is all or nothing."""
-    if set(data) - {'account', 'entries'} or not isinstance(data['entries'], list) or not 1 <= len(data['entries']) <= 500:
+    if set(data) - {'account', 'entries', 'fill'} or not isinstance(data.get('fill', False), bool) or not isinstance(data['entries'], list) or not 1 <= len(data['entries']) <= 500:
         raise ValueError()
     if c.execute('SELECT count(*) FROM experience WHERE uid=?', (u['id'],)).fetchone()[0] + sum(isinstance(x, dict) and x.get('id') is None for x in data['entries']) > 5000:
         raise Refused(409, 'Up to 5,000 past voyages fit in a logbook')
-    skipped = 0
+    skipped = updated = 0
     for item in data['entries']:
         if not isinstance(item, dict) or set(item) != {'id', 'version', 'row'}:
             raise ValueError()
@@ -87,23 +108,30 @@ def save(app, c, u, data):
         twin = c.execute('SELECT id FROM experience WHERE uid=? AND digest=?', (u['id'], same(row))).fetchone()
         if item['id'] is None:
             # A row corrected after its import is still the same row of the same file.
-            if twin or c.execute('SELECT 1 FROM experience WHERE uid=? AND origin=? UNION SELECT 1 FROM experience_moved WHERE uid=? AND digest=?', (u['id'], same(row)) * 2).fetchone():
-                skipped += 1
+            known = c.execute('SELECT * FROM experience WHERE uid=? AND (digest=? OR origin=?)', (u['id'], same(row), same(row))).fetchone()
+            if known or c.execute('SELECT 1 FROM experience_moved WHERE uid=? AND digest=?', (u['id'], same(row))).fetchone():
+                stored = json.loads(known['row']) if known else None
+                if data.get('fill') and stored and row.get('crew') and not stored.get('crew'):
+                    # The same file again, now with the people. Nothing else is touched.
+                    c.execute('UPDATE experience SET row=?,version=version+1 WHERE id=?', (json.dumps({**stored, 'crew': row['crew']}, allow_nan=False), known['id']))
+                    updated += 1
+                else:
+                    skipped += 1
                 continue
             c.execute('INSERT INTO experience VALUES(?,?,?,?,?,1)', (str(uuid.uuid4()), u['id'], same(row), same(row), json.dumps(row, allow_nan=False)))
             continue
         old = c.execute('SELECT version,row FROM experience WHERE id=? AND uid=?', (identifier(item['id']), u['id'])).fetchone()
         if not old:
             raise Refused(404, 'Entry not found')
-        if 'passageOnly' not in item['row'] and json.loads(old['row']).get('passageOnly'):
-            raise Refused(409, 'Reload to edit passage-only records')
+        if any(json.loads(old['row']).get(k) and k not in item['row'] for k in LATER):
+            raise Refused(409, 'This page is out of date. Reload before saving.')
         if old['version'] != version:
             raise Refused(409, 'This entry changed. Reload before saving.')
         if twin and twin['id'] != item['id']:
             raise Refused(409, 'Another entry already describes this voyage')
         c.execute('UPDATE experience SET digest=?,row=?,version=version+1 WHERE id=?', (same(row), json.dumps(row, allow_nan=False), item['id']))
     import passport
-    return lambda: {**passport.view(c, u), 'skipped': skipped}
+    return lambda: {**passport.view(c, u), 'skipped': skipped, 'updated': updated}
 
 
 def delete(app, c, u, data):
@@ -127,13 +155,13 @@ def into_adventure(app, c, u, data):
     if not found:
         raise Refused(404, 'Entry not found')
     row = json.loads(found['row'])
-    if row.get('passageOnly'):
-        raise Refused(409, 'Passage miles are already included in a voyage')
+    if row.get('passageOnly') or row.get('included'):
+        raise Refused(409, 'These miles are already part of a recorded trip')
     if not row['from'] or not row['to']:
         raise Refused(409, 'Add where this voyage started and ended first')
     leg = adventures.add_manual(c, u['id'], ident, {'date': row['start'], 'end': row['end'], 'from': row['from'], 'to': row['to'], 'miles': row['miles'], 'hours': None, 'night': row['night'] or None, 'note': ''})
     log = {k: row[k] for k in ('role', 'days', 'miles', 'planned', 'tidal', 'small', 'overnight')}
-    c.execute('INSERT INTO passport_legs VALUES(?,?,1,?,NULL,?,1)', (u['id'], leg, json.dumps(log), json.dumps({'night': row['night'] or None, 'notes': row['notes']})))
+    c.execute('INSERT INTO passport_legs VALUES(?,?,1,?,NULL,?,1)', (u['id'], leg, json.dumps(log), json.dumps({'night': row['night'] or None, 'notes': '\n\n'.join(t for t in (row['notes'], 'Aboard: ' + ', '.join(f"{p['name']} ({p['role']})" for p in row['crew']) if row.get('crew') else '') if t)})))
     passport.keep(c, u, leg)
     if row['page']:
         c.execute('UPDATE log_pages SET leg=? WHERE id=? AND uid=?', (leg, row['page'], u['id']))
@@ -143,7 +171,7 @@ def into_adventure(app, c, u, data):
     return passport.after(c, u)
 
 
-def past(c, u, legs):
+def past(c, u, legs, person):
     """Past voyages as passport items. Days that a recording already covers wait for a decision."""
     # A typed leg only stands in the way when it looks like the same passage.
     recorded = {d for x in legs if x['counts'] and not x['manual'] for d in covered_days(x)}
@@ -157,7 +185,7 @@ def past(c, u, legs):
         counts = not row.get('passageOnly') and (row['separate'] or not clash)
         at = (first.toordinal() - 719163) * 86400000
         result.append({'leg': x['id'], 'own': False, 'kept': False, 'past': True, 'manual': False, 'typed': None, 'title': ' – '.join(v for v in (row['from'], row['to']) if v) or row['boat'] or 'Past voyage', 'adventure': None, 'date': row['start'], 'endDate': row['end'],
-                       **{k: row[k] for k in ('boat', 'boatModel', 'boatLength', 'from', 'to', 'role')}, 'crew': [], 'aboard': True, 'version': x['version'], 'row': row, 'sameDays': clash,
+                       **{k: row[k] for k in ('boat', 'boatModel', 'boatLength', 'from', 'to', 'role')}, 'crew': [x for x in (person(p) for p in row.get('crew', [])) if x], 'aboard': True, 'version': x['version'], 'row': row, 'sameDays': clash,
                        'log': {k: row[k] for k in ('role', 'days', 'miles', 'planned', 'tidal', 'small', 'overnight')}, 'journal': None, 'start': at, 'end': at + (last - first).days * 86400000, 'gps': 0, 'gpsDays': 0, 'overlap': None, 'counts': counts,
                        'distance': 0, 'elapsed': 0, 'gpsNight': 0, 'nightMs': row['night'] * 3600000 if counts else 0, 'peak': None, 'days': {}, 'line': [], 'startAt': None, 'endAt': None, 'confirmed': row['miles'] if counts else 0})
     return result

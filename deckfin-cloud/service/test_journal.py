@@ -236,6 +236,51 @@ class JournalTests(Sailed):
         self.post('adventure-revoke', 'admin', id=ADV, ref=ref)
         self.assertEqual(self.total(self.passport('member'), 'confirmed'), 25)
 
+    def test_people_and_roles_on_past_voyages(self):
+        people = [{'name': 'John Smith', 'role': 'Instructor'}, {'name': ' Ana ', 'role': 'Skipper'}, {'name': 'ana', 'role': 'Crew'}, {'name': 'Adi', 'role': 'Crew'}]
+        self.post('passport-name', 'admin', name='Adi')
+        data = self.add(self.past(crew=people))[1]
+        item = next(x for x in data['legs'] if x['past'])
+        self.assertEqual([(p['name'], p['role']) for p in item['crew']], [('John Smith', 'Instructor'), ('Ana', 'Skipper')])
+        on_gps = next(p['id'] for x in data['legs'] if not x['past'] for p in x['crew'] if p['name'] == 'Ana')
+        self.assertEqual(item['crew'][1]['id'], on_gps, 'One person across paper and GPS')
+        for who, path, query in (('member', 'passport', {}), ('viewer', 'passport', {})):
+            self.assertNotIn('John Smith', json.dumps(self.get(path, who, **query)))
+        for bad in ([{'name': 'x', 'role': 'Captain'}], [{'name': ' ', 'role': 'Crew'}], [{'name': 'x'}], 'x', [{'name': 'x', 'role': 'Crew', 'a': 1}], [{'name': str(n), 'role': 'Crew'} for n in range(31)]):
+            self.assertEqual(self.add(self.past(miles=1, crew=bad))[0], 400, bad)
+        old_page = {'id': item['leg'], 'version': 1, 'row': self.past(miles=150)}
+        self.assertEqual(self.post('experience-save', 'admin', entries=[old_page])[0], 409, 'A stale page must not erase people')
+        self.assertEqual(self.post('experience-save', 'admin', entries=[{**old_page, 'row': self.past(crew=[])}])[0], 200)
+
+    def test_importing_again_with_names_fills_them_in_once(self):
+        self.add(self.past())
+        people = [{'name': 'John', 'role': 'Skipper'}]
+        self.assertEqual(self.add(self.past(crew=people, notes='TYPED AGAIN'))[1]['skipped'], 1, 'Only a CSV import fills in')
+        data = self.post('experience-save', 'admin', entries=[{'id': None, 'version': 0, 'row': self.past(crew=people)}], fill=True)[1]
+        self.assertEqual((data['skipped'], data['updated']), (0, 1))
+        item = next(x for x in data['legs'] if x['past'])
+        self.assertEqual((item['version'], item['row']['notes'], len(item['crew'])), (2, 'First week aboard', 1))
+        data = self.post('experience-save', 'admin', entries=[{'id': None, 'version': 0, 'row': self.past(crew=[{'name': 'Other', 'role': 'Skipper'}])}], fill=True)[1]
+        self.assertEqual((data['skipped'], data['updated'], [p['name'] for x in data['legs'] if x['past'] for p in x['crew']]), (1, 0, ['John']))
+
+    def test_an_entry_can_be_marked_as_part_of_a_recorded_trip(self):
+        row = self.past(start='2026-12-04', end='2026-12-06', miles=40, included=True)
+        item = next(x for x in self.add(row)[1]['legs'] if x['past'])
+        self.assertEqual((item['row']['included'], item['counts'], item['confirmed']), (True, False, 0))
+        self.assertEqual(self.post('experience-move', 'admin', id=item['leg'], adventure=ADV)[0], 409)
+        data = self.post('experience-save', 'admin', entries=[{'id': item['leg'], 'version': 1, 'row': {**row, 'separate': True}}])[1]
+        item = next(x for x in data['legs'] if x['past'])
+        self.assertEqual((item['row'].get('included'), item['confirmed']), (None, 40))
+
+    def test_entries_without_new_fields_stay_as_the_previous_release_wrote_them(self):
+        item = next(x for x in self.add(self.past())[1]['legs'] if x['past'])
+        self.assertEqual(set(item['row']) - journal_fields(), set())
+
+    def test_people_move_with_a_voyage(self):
+        item = next(x for x in self.add(self.past(crew=[{'name': 'John', 'role': 'Instructor'}]))[1]['legs'] if x['past'])
+        data = self.post('experience-move', 'admin', id=item['leg'], adventure=ADV)[1]
+        self.assertIn('Aboard: John (Instructor)', next(x for x in data['legs'] if x['manual'])['journal']['notes'])
+
     def test_invalid_typed_legs(self):
         for bad in ({'miles': None}, {'miles': -1}, {'date': '2026-02-30'}, {'end': '2026-12-01'}, {'from': ' '}, {'hours': 'x'}, {'note': 'x' * 1001}, {'extra': 1}):
             self.assertEqual(self.leg(**bad)[0], 400, bad)
@@ -259,6 +304,11 @@ class JournalTests(Sailed):
         leg = self.passport('member')['legs'][0]['leg']
         self.assertEqual(self.page('member', leg=leg)[0], 200)
         self.assertEqual(self.page('stranger', leg=leg)[0], 404)
+
+
+def journal_fields():
+    import journal
+    return journal.FIELDS
 
 
 del Sailed

@@ -89,10 +89,10 @@ const {until,open,tiny,assert}=require('./ui_harness.cjs');
       theme.value=value;theme.onchange();assert.equal(root.dataset.theme,attr);assert.equal(store.getItem('deckfin.theme'),saved);
     }
     assert.equal(owner.$('routes').querySelectorAll('.adventure').length,1,'Repainting keeps one card');
-    owner.$('logbookTab').click();assert.ok(!owner.$('replayView').hidden&&!owner.$('seaLog').hidden);
+    owner.$('logbookTab').click();assert.ok(!owner.$('logbookPage').hidden&&owner.$('passportPage').hidden&&owner.$('replayView').hidden);
     assert.equal(owner.$('logbookTab').getAttribute('aria-pressed'),'true');
     owner.$('memoriesTab').click();await until('memories tab',()=>!owner.$('overview').hidden&&!owner.$('room').hidden&&owner.$('memoriesTab').getAttribute('aria-pressed')==='true');
-    assert.equal(ana.$('crewTab').hidden&&ana.$('logbookTab').hidden,true,'Members get no owner tabs');
+    assert.equal(ana.$('crewTab').hidden&&!ana.$('logbookTab').hidden,true,'Members have their own logbook but do not manage the crew');
 
     // An existing account uses a second link. A guest gets no composer.
     owner.$('reloadAtlas').click();
@@ -131,25 +131,32 @@ const {until,open,tiny,assert}=require('./ui_harness.cjs');
     // Unsaved log edits survive access changes.
     owner.$('logForm').elements.notes.value='Unsaved';owner.$('logForm').dataset.dirty='1';
     // Passport: the same legs count for owner and crew, each confirms their own, guests have none.
-    ana.$('passportTab').click();
+    const pages=async p=>{p.$('passportTab').click();await until('passport page',()=>!p.$('passportPage').hidden&&p.$('passportTotals').querySelector('b'));p.$('logbookTab').click();await until('logbook page',()=>!p.$('logbookPage').hidden&&p.$('history').children.length)};
+    await pages(ana);
     await until('crew passport',()=>!ana.$('passport').hidden&&ana.$('history').querySelectorAll('.historyRow').length===2);
-    const miles=p=>p.$('passportTotals').querySelector('b').textContent;
+    const miles=p=>p.$('logbookTotals').querySelector('b').textContent;
     assert.ok(+miles(ana)>20);assert.equal(ana.$('overview').hidden&&ana.$('replayView').hidden,true);
     assert.doesNotMatch(ana.text('passport'),/SECRET|Private outing|adrian@example/);assert.match(ana.text('mates'),/Adrian/);assert.doesNotMatch(ana.text('mates'),/Ana Test/);
     assert.equal(ana.$('stamps').querySelectorAll('.stamp').length,1);assert.match(ana.text('fleet'),/Little Mia/);
     const act=(p,name)=>[...p.$('passport').querySelectorAll('button')].find(b=>b.textContent===name);
     act(ana,'Confirm').click();assert.equal(ana.$('claimDialog').open,true);ana.$('claimForm').elements.miles.value='10.5';ana.$('claimForm').requestSubmit();
-    await until('confirmed',()=>!ana.$('claimDialog').open&&/10\.50/.test(ana.text('passportTotals')));assert.match(ana.text('history'),/Confirmed/);
+    await until('confirmed',()=>!ana.$('claimDialog').open&&/10\.50 NM/.test(ana.text('history')));assert.match(ana.text('history'),/Confirmed/);
+    ana.$('passportTab').click();await until('passport again',()=>!ana.$('passportPage').hidden);
     act(ana,'Name it').click();ana.$('placeForm').elements.namedItem('name').value='Los Cristianos';ana.$('placeForm').elements.country.value='ES';ana.$('placeForm').requestSubmit();
     await until('place',()=>!ana.$('placeDialog').open&&/Spain/.test(ana.text('visited')));
     assert.match(ana.text('cv'),/Los|Logbook/);assert.match(ana.text('cv'),/GPS estimate/);
+    ana.$('logbookTab').click();await until('logbook again',()=>!ana.$('logbookPage').hidden);
     act(ana,'I was not aboard').click();await until('left out',()=>/Not aboard/.test(ana.text('history')));
     act(ana,'I was aboard').click();await until('back in',()=>!/Not aboard/.test(ana.text('history')));
-    const before=miles(ana);guest.$('passportTab').click();
-    await until('guest passport',()=>!guest.$('passport').hidden&&/Import a GPX or join/.test(guest.text('history')));
-    owner.$('passportTab').click();await until('owner passport',()=>owner.$('history').querySelectorAll('.historyRow').length===3);
+    const before=miles(ana);guest.$('logbookTab').click();
+    await until('guest logbook',()=>!guest.$('passport').hidden&&/import a GPX or join/.test(guest.text('history')));
+    owner.$('logbookTab').click();await until('owner logbook',()=>owner.$('history').querySelectorAll('.historyRow').length===3);
     assert.ok(+miles(owner)>+before);assert.doesNotMatch(owner.text('history'),/10\.50/);
-    act(owner,'Review').click();await until('own voyage opens in the logbook',()=>!owner.$('replayView').hidden&&!owner.$('seaLog').hidden&&owner.$('passport').hidden);
+    assert.equal(owner.$('history').querySelectorAll('.tripCard').length,2,'One card for the adventure, one for the other voyage');
+    const w=owner.$('room').ownerDocument.defaultView,here=owner.text('tripTitle'),rows=()=>[...owner.$('history').querySelectorAll('.historyRow')],open=mine=>[...rows().find(n=>(n.querySelector('strong').textContent===here)===mine).querySelectorAll('button')].find(b=>b.textContent==='Review').click();
+    w.confirm=()=>false;open(false);await new Promise(r=>setTimeout(r,100));
+    assert.equal(owner.$('logForm').elements.notes.value,'Unsaved','Another voyage does not replace unsaved details unasked');assert.equal(owner.$('logbookPage').hidden,false);
+    w.confirm=()=>true;open(true);await until('own voyage opens in the logbook',()=>!owner.$('replayView').hidden&&!owner.$('seaLog').hidden&&owner.$('passport').hidden);
     ana.$('overviewTab').click();guest.$('overviewTab').click();owner.$('overviewTab').click();
     await until('overviews',()=>[ana,guest,owner].every(p=>!p.$('overview').hidden&&p.$('passport').hidden&&!p.$('room').hidden));
 

@@ -52,7 +52,7 @@ async function start(){
   }
   if(viewing?.adventure){
     $('workspaceTitle').textContent=viewing.name;
-    $('devices').closest('.settings').hidden=$('boatCrew').hidden=$('logbookTab').hidden=true;
+    $('devices').closest('.settings').hidden=$('boatCrew').hidden=true;
     document.querySelector('[data-panel="seaLog"]').hidden=true;
   }
   Passport.restore();
@@ -510,7 +510,7 @@ function basemap(g,w,h,ox,oy,level=zoom,enabled=$('tiles').checked,marine=false)
         if(!img){
           if(cache.size>=Math.max(360,4*(2+w/256)*(2+h/256)))cache.delete(cache.keys().next().value);
           img=new Image();img.referrerPolicy='origin';
-          img.onload=()=>{if($('passport')&&Passport.visible())Passport.map();else if(views&&!views.hidden)drawAtlas();else drawMap()};
+          img.onload=()=>{if($('passport')&&Passport.onMap())Passport.map();else if(views&&!views.hidden)drawAtlas();else drawMap()};
           img.src=(sea?'https://t1.openseamap.org/seamark/':'https://tile.openstreetmap.org/')+key.slice(4)+'.png';
           cache.set(key,img);
         }
@@ -578,6 +578,12 @@ function statRow(target,items){
   }));
 }
 let wantedTrip=null,lastRows=[];
+// The form of one recorded voyage, inside its replay.
+function openDetails(){
+  showOverview(false);
+  if(!points.length){msg('Import or record a voyage first.');return}
+  document.querySelector('[data-panel="seaLog"]').click();$('seaLog').scrollIntoView({block:'start'});
+}
 function setTab(id){for(const tab of ['overviewTab','memoriesTab','replayTab','logbookTab','passportTab'])$(tab)?.setAttribute('aria-pressed',tab===id)}
 function showOverview(show){
   if(!views)return Promise.resolve();
@@ -629,6 +635,16 @@ async function loadOverview(){
   list.replaceChildren();Adventures.render(list,rows,filter?.value);
   drawAtlas();
   await Together.show(filter?.value||(groups.size===1?[...groups.keys()][0]:null),rows);
+  if(id!==atlasRequest||archive)return;
+  const room=Together.room(),stats=$('overviewStats');
+  if((filter?.value||viewing?.adventure)&&room?.manual.length){
+    const n=Itinerary.totals();
+    if('gps' in n)statRow(stats,[['Passages',room.legs.length+room.manual.length],['Total distance',(n.gps+n.log).toFixed(2),'NM'],['Of which by GPS',n.gps.toFixed(2),'NM'],['Peak GPS speed',number(total.peak,'sog'),'kn']]);
+  }else if(!viewing&&!filter?.value){
+    // All voyages means all of them, not only the recorded ones.
+    const h=await Logbook.lifetime();
+    if(id===atlasRequest)statRow(stats,[['All miles',Math.round(h.total).toLocaleString('en-US'),'NM'],['Trips',h.trips],['Sailing days',h.days],['Of which by GPS',h.recorded.toFixed(2),'NM']]);
+  }
 }
 function drawAtlas(){
   if(!atlasCanvas||views.hidden)return;
@@ -663,9 +679,7 @@ if(views){
   $('overviewTab').onclick=()=>showOverview(true);
   $('replayTab').onclick=()=>{if($('passage')&&!$('seaLog').hidden)document.querySelector('[data-panel="timeline"]').click();showOverview(false);scrollTo?.({top:0})};
   $('logbookTab').onclick=()=>{
-    showOverview(false);
-    if(!points.length){msg('Import or record a voyage to open its logbook.');return}
-    document.querySelector('[data-panel="seaLog"]').click();setTab('logbookTab');$('seaLog').scrollIntoView({block:'start'});
+    if(archive||viewing&&!viewing.adventure)openDetails();else Passport.show('logbook').catch(err=>{$('passportMsg').textContent=err.message});
   };
   $('reloadAtlas').onclick=async()=>{try{await loadTrips();if(!views.hidden)await loadOverview()}catch(e){msg(e)}};
   $('atlasTiles').onchange=()=>{$('atlasCredit').hidden=!$('atlasTiles').checked;drawAtlas()};
@@ -844,7 +858,8 @@ document.addEventListener('click',e=>{if(!$('importMenu').contains(e.target))$('
 if($('passage'))Passage.mount();
 if($('planDialog'))Planner.mount();
 if($('room')){Together.mount();Debrief.mount();Itinerary.mount();Gallery.mount()}
-if(archive)$('passportTab').hidden=true;else Passport.mount();
+if(archive)$('passportTab').hidden=true;else{Passport.mount();Logbook.mount()}
+$('localGoals').hidden=!archive;
 if(archive){
   $('auth').hidden=true;$('dashboard').hidden=false;
   for(const selector of ['.settings','#refresh','#demo','#importHint','#import'])document.querySelectorAll(selector).forEach(n=>(n.id==='import'?n.parentElement:n).hidden=true);
