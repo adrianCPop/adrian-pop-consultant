@@ -162,6 +162,8 @@ async function open(base,jar={},suffix=''){
     await until('open page is cleared',()=>!ana.$('dashboard'));
     guest.$('room').ownerDocument.dispatchEvent(new (guest.$('room').ownerDocument.defaultView.Event)('visibilitychange'));
     await new Promise(r=>setTimeout(r,200));assert.ok(guest.$('dashboard'),'Others keep their access');
+    const groups=guest.$('room').ownerDocument.defaultView.eval("JSON.stringify(Gallery.group([{x:10,y:10,id:'a'},{x:30,y:20,id:'b'},{x:200,y:10,id:'c'}]))");
+    assert.deepEqual(JSON.parse(groups),[{x:10,y:10,ids:['a','b']},{x:200,y:10,ids:['c']}]);
     // Two adventures: replay keeps its own photos, Memories follows the open voyage, drafts stay put.
     const post=(name,body)=>fetch(new URL('api/'+name,base),{method:'POST',headers:{'Content-Type':'application/json','X-Deckfin':'1',Origin:new URL(base).origin,Cookie:owner.jar.cookie},body:JSON.stringify({account:'adrian@example.invalid',...body})}).then(r=>r.json());
     const log=await fetch(new URL('api/logbook',base),{headers:{Cookie:owner.jar.cookie}}).then(r=>r.json()),B='223e4567-e89b-42d3-a456-426614174000';

@@ -66,13 +66,47 @@ const Gallery=(()=>{
       const [x,y]=place(p.lat,p.lon);
       if(x<0||y<0||x>w||y>h)continue;
       spots.push({x,y,id:p.id});
-      g.beginPath();g.arc(x,y,8,0,Math.PI*2);g.fillStyle='#fff';g.fill();g.lineWidth=2;g.strokeStyle='#081921';g.stroke();
-      g.beginPath();g.arc(x,y,3.5,0,Math.PI*2);g.fillStyle='#ff854c';g.fill();
     }
+    spots=pins(g,spots,w,h);
+  }
+  // Small photos standing on their point. Close ones share a pin with a count.
+  const SIZE=42,thumbs=new Map();
+  function thumb(id){
+    let img=thumbs.get(id);
+    if(!img){
+      img=new Image();img.onload=()=>{if(views.hidden)drawMap();else drawAtlas()};
+      img.src=src({id},'thumb');thumbs.set(id,img);
+    }
+    return img.complete&&img.naturalWidth?img:null;
+  }
+  function group(list){
+    const groups=[];
+    for(const s of list){
+      const near=groups.find(g=>Math.hypot(g.x-s.x,g.y-s.y)<SIZE);
+      if(near)near.ids.push(s.id);else groups.push({x:s.x,y:s.y,ids:[s.id]});
+    }
+    return groups;
+  }
+  function pins(g,list,w,h){
+    return group(list).map(({x,y,ids})=>{
+      const up=y>SIZE+16,half=SIZE/2,cx=Math.max(half+3,Math.min(w-half-3,x)),cy=y+(up?-1:1)*(half+11),img=thumb(ids[0]);
+      if(!img){dot(g,x,y);return {x,y,id:ids[0]}}
+      const edge=cy+(up?half:-half);
+      g.fillStyle='#fff';g.strokeStyle='#081921';g.lineWidth=1;
+      g.beginPath();g.moveTo(x,y);g.lineTo(cx-7,edge);g.lineTo(cx+7,edge);g.closePath();g.fill();g.stroke();
+      g.fillRect(cx-half-2,cy-half-2,SIZE+4,SIZE+4);g.strokeRect(cx-half-2,cy-half-2,SIZE+4,SIZE+4);
+      const side=Math.min(img.naturalWidth,img.naturalHeight);
+      g.drawImage(img,(img.naturalWidth-side)/2,(img.naturalHeight-side)/2,side,side,cx-half,cy-half,SIZE,SIZE);
+      if(ids.length>1){
+        g.beginPath();g.arc(cx+half,cy-half,10,0,Math.PI*2);g.fillStyle='#ff854c';g.fill();
+        g.fillStyle='#14282c';g.font='700 11px system-ui';g.textAlign='center';g.textBaseline='middle';g.fillText(String(ids.length),cx+half,cy-half);
+      }
+      return {x:cx,y:cy,id:ids[0]};
+    });
   }
   function hit(e,canvas=$('atlas'),spots_=spots){
     const r=canvas.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
-    let best=null,limit=22;
+    let best=null,limit=28;
     for(const s of spots_){const d=Math.hypot(s.x-x,s.y-y);if(d<limit){limit=d;best=s.id}}
     return best;
   }
@@ -96,8 +130,9 @@ const Gallery=(()=>{
       const [tx,ty]=track(index),[x,y]=p.place==='set'?place(p.lat,p.lon,index):[tx,ty];
       if(Math.hypot(x-tx,y-ty)>10){g.beginPath();g.moveTo(tx,ty);g.lineTo(x,y);g.setLineDash([3,4]);g.lineWidth=2;g.strokeStyle='#081921';g.stroke();g.setLineDash([])}
       if(x<0||y<0||x>w||y>h)continue;
-      dot(g,x,y);replaySpots.push({x,y,id:p.id});
+      replaySpots.push({x,y,id:p.id});
     }
+    replaySpots=pins(g,replaySpots,w,h);
   }
   function chartMarkers(g,x,y){for(const {index} of onLeg())dot(g,x(index),y)}
   function strip(){
@@ -298,5 +333,5 @@ const Gallery=(()=>{
     $('atlas').addEventListener('pointermove',e=>{$('atlas').style.cursor=hit(e)?'pointer':''});
   }
   const busy=()=>sending||$('photoDialog').open||$('photoView').open;
-  return {mount,busy,timeline,markers,replayMarkers,chartMarkers,strip,cover,clear(){room=null;spots=replaySpots=[];strip();if($('photoView').open)$('photoView').close()}};
+  return {mount,group,busy,timeline,markers,replayMarkers,chartMarkers,strip,cover,clear(){room=null;thumbs.clear();spots=replaySpots=[];strip();if($('photoView').open)$('photoView').close()}};
 })();

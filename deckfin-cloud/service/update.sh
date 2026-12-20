@@ -16,7 +16,7 @@ image="deckfin-sharing:$tag"
 docker exec -i "$old" sh -c 'cd /app && sha256sum -c -' <<'SUMS'
 1167f63b95347a487ef57c18140210df8f0406e49f635a424aa507f47a6709e7  server.py
 ed0286cd373789d1ae058662cf50c53da3ae58a192c06d552ad236c8af20c0ca  adventures.py
-ee97904220be85a8210b708f0c7f3d9f3498db9dd2b7e91a3d0f0a03e821b78d  photos.py
+e0ba268efb4b38e5cdfb23cb59d84e0b75ac5e2b5fe60c443759235d49b28682  photos.py
 SUMS
 docker exec "$front" nginx -t
 docker exec -i "$front" sh -c 'cd /opt/deckfin-ui && sha256sum -c -' <activity.sha
