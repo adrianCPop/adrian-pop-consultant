@@ -113,6 +113,10 @@ class Release(unittest.TestCase):
                 assets=root/'opt/deckfin-ui'
                 assets.mkdir()
                 for f in ('cloud.html','cloud.css','cloud.js'):(assets/f).write_text('v3-'+f)
+                if mode in ('upgrade-js','upgrade-none'):
+                    for f in ('cloud.html','cloud.css')+(('cloud.js',) if mode=='upgrade-none' else ()):
+                        (assets/f).write_bytes((out/'ui'/f).read_bytes())
+                before={f:(assets/f).read_bytes() for f in ('cloud.html','cloud.css','cloud.js')}
             config.write_text(original)
             (root/'tag').write_text('previous')
             for script in ('rollback.sh','publish.sh'):
@@ -128,7 +132,11 @@ class Release(unittest.TestCase):
                 return subprocess.run(['bash',script],cwd=out,env=dict(os.environ,box=str(root),mode=mode),capture_output=True,text=True)
             result=run('publish.sh')
             if mode.startswith('upgrade'):
-                if mode=='upgrade':
+                if mode=='upgrade-none':
+                    self.assertNotEqual(result.returncode,0)
+                    self.assertIn('Already updated',result.stdout)
+                    self.assertFalse((out/'backup.ref').exists())
+                elif mode in ('upgrade','upgrade-js'):
                     self.assertEqual(result.returncode,0,result.stdout+result.stderr)
                     self.assertEqual((root/'tag').read_text().strip(),'new')
                     for f in ('cloud.html','cloud.css','cloud.js'):
@@ -139,7 +147,7 @@ class Release(unittest.TestCase):
                     self.assertNotEqual(result.returncode,0)
                     self.assertIn('Previous frontend restored',result.stdout,result.stderr)
                 for f in ('cloud.html','cloud.css','cloud.js'):
-                    self.assertEqual((assets/f).read_text(),'v3-'+f)
+                    self.assertEqual((assets/f).read_bytes(),before[f])
                 self.assertNotIn('nginx -s reload',(root/'calls').read_text())
             elif mode in ('ok','stuck'):
                 self.assertEqual(result.returncode,0,result.stdout+result.stderr)
@@ -156,7 +164,7 @@ class Release(unittest.TestCase):
                 self.assertIn('Previous frontend restored',result.stdout,result.stderr)
             self.assertEqual(config.read_text(),original)
             self.assertEqual(stock.read_text(),'server { listen 80; }')
-            self.assertIn('COPY nginx.conf /etc/nginx/nginx.conf',(out/'build/Dockerfile').read_text())
+            if mode!='upgrade-none':self.assertIn('COPY nginx.conf /etc/nginx/nginx.conf',(out/'build/Dockerfile').read_text())
             self.assertFalse((root/'reloaded').exists())
             self.assertEqual((root/'tag').read_text().strip(),'previous')
             calls=(root/'calls').read_text()
@@ -164,6 +172,8 @@ class Release(unittest.TestCase):
             self.assertNotIn('network connect',calls)
             self.assertNotIn('network disconnect',calls)
     def test_update_installed_ui(self): self.exercise('upgrade')
+    def test_update_with_unchanged_files(self): self.exercise('upgrade-js')
+    def test_same_release_is_refused(self): self.exercise('upgrade-none')
     def test_update_public_failure(self): self.exercise('upgrade-fail')
     def test_multiple_networks_and_rollback(self): self.exercise('ok')
     def test_slow_reload_keeps_assets(self): self.exercise('stuck')

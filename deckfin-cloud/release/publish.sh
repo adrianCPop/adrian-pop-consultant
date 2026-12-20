@@ -30,12 +30,15 @@ check_auth() {
 cloud_id=$(docker inspect -f '{{.Id}}' deckfin-cloud)
 check_auth
 mkdir original
+same=0
 for f in cloud.html cloud.js cloud.css;do
   route=$f
   [[ $f != cloud.html ]] || route=''
   curl -fsS --max-time 20 "$base/cloud/$route" > "original/$f"
-  if cmp -s "ui/$f" "original/$f";then echo 'Already updated or partial release. Stopping.'; exit 1;fi
+  if cmp -s "ui/$f" "original/$f";then same=$((same+1));fi
 done
+if (( same==3 ));then echo 'Already updated. Stopping.'; exit 1;fi
+# A release may leave some files unchanged. A partial one fails the baseline check below.
 if (cd original && sha256sum -c ../activity.sha >/dev/null 2>&1); then
   echo 'Verified existing Activity UI. Updating static files only.'
   touch upgrade
