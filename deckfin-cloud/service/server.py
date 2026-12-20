@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 from http.cookies import SimpleCookie
 from contextlib import contextmanager
-import adventures
+import adventures, photos
 ROOT=Path(__file__).parent
 DB=os.getenv('DECKFIN_DB','/data/deckfin.sqlite3')
 ORIGIN=os.getenv('DECKFIN_ORIGIN','https://adrianpop.tech')
@@ -32,7 +32,7 @@ def init():
   CREATE TABLE IF NOT EXISTS logbook(uid INTEGER NOT NULL,key TEXT NOT NULL,row TEXT NOT NULL,version INTEGER NOT NULL,PRIMARY KEY(uid,key));
   CREATE TABLE IF NOT EXISTS plans(uid INTEGER NOT NULL,id TEXT NOT NULL,row TEXT NOT NULL,version INTEGER NOT NULL,PRIMARY KEY(uid,id));
   """)
-  adventures.init(c)
+  adventures.init(c);photos.init(c)
   admins=c.execute("SELECT id FROM users WHERE role='admin' AND active=1").fetchall()
   if len(admins)==1:
    for row in c.execute("SELECT hash FROM invites WHERE role='member' AND used=0 AND expires>?",(int(time.time()),)).fetchall():
@@ -63,9 +63,11 @@ def rate(key,n,seconds):
 class H(BaseHTTPRequestHandler):
  def log_message(self,*a): pass
  def setup(self):super().setup();self.connection.settimeout(20)
- def send(self,status,data=b'',kind='application/json',headers=()):
+ def send(self,status,data=b'',kind='application/json',headers=(),cache='no-store'):
   if not isinstance(data,bytes):data=json.dumps(data,allow_nan=False).encode()
-  self.send_response(status);self.send_header('Content-Type',kind);self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('X-Frame-Options','DENY');self.send_header('Referrer-Policy','no-referrer')
+  self.send_response(status)
+  if status!=304:self.send_header('Content-Type',kind);self.send_header('Content-Length',str(len(data)))
+  self.send_header('Cache-Control',cache);self.send_header('X-Content-Type-Options','nosniff');self.send_header('X-Frame-Options','DENY');self.send_header('Referrer-Policy','no-referrer')
   self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
   for k,v in headers:self.send_header(k,v)
   self.end_headers();self.wfile.write(data)
@@ -106,6 +108,12 @@ class H(BaseHTTPRequestHandler):
     try:self.send(200,adventures.get(c,u,name,parse_qs(urlsplit(self.path).query,keep_blank_values=True)))
     except adventures.Refused as e:self.err(e.status,str(e))
     return
+   if name=='photo':
+    try:f,tag=photos.image(sys.modules[__name__],c,u,parse_qs(urlsplit(self.path).query,keep_blank_values=True))
+    except adventures.Refused as e:self.err(e.status,str(e));return
+    # Browsers may keep the image but must ask again, so access is checked on every view.
+    if self.headers.get('If-None-Match')==tag:self.send(304,headers=[('ETag',tag)],cache='private, no-cache');return
+    self.send(200,f.read_bytes(),'image/jpeg',[('ETag',tag)],'private, no-cache');return
    if path==BASE+'api/trips':
     owner=self.read_owner(c,u)
     if owner is None:return
@@ -148,6 +156,19 @@ class H(BaseHTTPRequestHandler):
   if not path.startswith(BASE+'api/'):self.err(404,'Not found');return
   action=path[len(BASE+'api/'):]
   if action!='ingest' and (self.headers.get('Origin')!=ORIGIN or self.headers.get('X-Deckfin')!='1'):self.err(403,'Invalid origin');return
+  if action=='photo-upload' and self.headers.get_content_type()=='application/x-deckfin-photo':
+   size=int(self.headers.get('Content-Length',0))
+   if not 0<size<=photos.MAX_BODY:self.err(413,'Invalid request size');return
+   with db() as c:
+    u=self.user(c)
+    if not u:self.err(401,'Sign in required');return
+   body=self.rfile.read(size)
+   with db() as c:
+    u=self.user(c)
+    if not u:self.err(401,'Sign in required');return
+    try:self.send(200,photos.upload(sys.modules[__name__],c,u,body))
+    except adventures.Refused as e:self.err(e.status,str(e))
+   return
   if self.headers.get_content_type()!='application/json':self.err(415,'JSON required');return
   size=int(self.headers.get('Content-Length',0))
   if not 0<size<=2_000_000:self.err(413,'Invalid request size');return

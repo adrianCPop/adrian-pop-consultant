@@ -32,11 +32,13 @@ const Together=(()=>{
     const leg=room.legs.find(l=>l.leg===id);
     return leg?label(leg).title:'';
   }
+  // Until the owner picks the name their crew sees, address them directly.
+  const nameOf=x=>x.mine&&room.access==='owner'&&!room.named?'You':x.author;
   function memory(m){
-    const item=el('article','','memory'),head=el('div','','memoryHead'),face=el('span',initials(m.author),'crewFace');
+    const item=el('article','','memory'),head=el('div','','memoryHead'),face=el('span',initials(nameOf(m)),'crewFace');
     face.setAttribute('aria-hidden','true');
     const who=el('div','');
-    who.append(el('strong',m.author),el('small',[day.format(m.created*1000),legName(m.leg),m.edited?'edited':''].filter(Boolean).join(' · ')));
+    who.append(el('strong',nameOf(m)),el('small',[day.format(m.created*1000),legName(m.leg),m.edited?'edited':''].filter(Boolean).join(' · ')));
     head.append(face,who);
     const actions=el('div','','actions');
     if(m.mine&&room.access!=='guest')actions.append(button('Edit',()=>compose(m)));
@@ -77,20 +79,36 @@ const Together=(()=>{
     $('memoryForm').hidden=guest;
     select.replaceChildren(new Option('The whole adventure',''),...room.legs.map(l=>new Option(label(l).title,l.leg)));
     select.value=[...select.options].some(o=>o.value===picked)?picked:'';
-    $('memoryList').replaceChildren(...room.memories.map(memory));
-    if(!room.memories.length)$('memoryList').append(el('p',guest?'No memories shared yet.':'Be the first to share a memory.','hint'));
+    $('memoryList').replaceChildren(...Gallery.timeline(room,memory));
+    if(!room.memories.length&&!room.photos.length)$('memoryList').append(el('p',guest?'Nothing shared yet.':'Be the first to share a memory or a photo.','hint'));
+    const first=room.legs[0],last=room.legs.at(-1),a=first?.start,b=last?.end;
+    $('roomDates').textContent=a?(date(a)===date(b)?day.format(a):day.formatRange(a,b)):'';
+    const mine=(atlasData&&rowsOf(room))||[],total=Activity.overview(mine);
+    $('roomFacts').textContent=[room.boat,room.legs.length+(room.legs.length===1?' passage':' passages'),mine.length?total.distance.toFixed(2)+' NM · '+duration(total.elapsed)+' at sea':''].filter(Boolean).join(' · ');
+    Gallery.cover();drawAtlas();
   }
-  async function show(id){
+  let overviewRows=[];
+  const loadedTrips=()=>overviewRows.map(r=>r.trip);
+  const rowsOf=r=>{
+    const keys=new Set(r.legs.map(l=>JSON.stringify([l.source,l.trip])));
+    return overviewRows.filter(x=>keys.has(JSON.stringify([x.trip.source,x.trip.trip])));
+  };
+  async function act(name,data){
+    try{room=await send(name,{...target(room),...data});draw()}
+    catch(err){if($('photoView').open)$('viewMsg').textContent=err.message;throw err}
+  }
+  async function show(id,rows){
+    if(rows){overviewRows=rows;shown=''}
     const a=guestView();
     if(a){draw();restoreDraft();return}
-    if(!id||archive||viewing){room=null;shown='';draw();return}
-    if(room?.id!==id){room=null;shown='';draw();compose(null)}
+    if(!id||archive||viewing){room=null;shown='';Gallery.clear();draw();drawAtlas();return}
+    if(room?.id!==id){room=null;shown='';Gallery.clear();draw();compose(null)}
     const data=await api(query('adventure',{id}));
     if(views.hidden||$('tripFilter').value&&$('tripFilter').value!==id)return;
     room=data;draw();
   }
-  async function refresh(){
-    if(guestView()){draw();return}
+  async function refresh(fetchNow=false){
+    if(guestView()){if(fetchNow)await Passage.sync();draw();return}
     if(room&&!views.hidden&&!busyRoom)await show(room.id);
   }
   async function save(e){
@@ -137,6 +155,14 @@ const Together=(()=>{
       actions.append(remove);row.append(who,level,actions);return row;
     }));
     if(!managing.members.length)$('accessList').append(el('p','Nobody else has access yet.','hint'));
+    if(managing.leftovers){
+      const line=el('p',managing.leftovers+' hidden '+(managing.leftovers===1?'photo':'photos')+' from people who lost access. ','hint'),clear=el('button','Remove');
+      clear.type='button';clear.onclick=guard(async()=>{
+        if(!confirm('Permanently remove these hidden photos? You cannot view them first.'))return;
+        await send('photo-purge',{id:managing.id});await reload();
+      });
+      line.append(clear);$('accessList').append(line);
+    }
     const who=$('accessForm').elements.who;
     who.replaceChildren(new Option('Someone new…',''));
     managing.people.forEach((p,i)=>{if(!p.joined&&!(managing.named&&p.name===managing.ownerName))who.add(new Option(p.name+(p.email?' · '+p.email:''),i))});
@@ -235,11 +261,16 @@ const Together=(()=>{
   }
   function mount(){
     $('memoryForm').onsubmit=save;$('cancelMemory').onclick=()=>compose(null);
+    $('relive').onclick=async()=>{
+      const first=room.legs[0],t=first&&loadedTrips().find(x=>x.trip===first.trip&&x.source===first.source);
+      if(!t)return;
+      showOverview(false);await select(t);seek(0);$('map').scrollIntoView({block:'center'});$('play').click();
+    };
     $('roomAccess').onclick=()=>manage(room.id).catch(msg);
     $('accessForm').onsubmit=submit;$('accessForm').elements.who.onchange=pick;
     $('accessForm').elements.relink.onchange=$('accessForm').elements.account.onchange=actionLabel;
     $('closeAccess').onclick=()=>$('accessDialog').close();
     $('accessDialog').onclose=()=>closed().catch(msg);
   }
-  return {mount,keepDraft,snapshot,trips,track,show,refresh,manage,join,offer,viewKey};
+  return {mount,busy:()=>busyRoom||!!draft,act,nameOf,target:()=>target(room),keepDraft,snapshot,trips,track,show,refresh,manage,join,offer,viewKey};
 })();

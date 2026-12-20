@@ -58,7 +58,15 @@ A member sees one adventure: name, boat, crew names, routes, crew moments and me
 
 Contributors edit and remove only their own memories. The owner can remove any memory but cannot rewrite it. Revoking access takes effect on the next request and keeps the memories until the owner removes them. Account viewing below is independent: neither kind of access grants the other.
 
-The rules live in `service/adventures.py`. Run `python3 -B deckfin-cloud/seed_test_server.py 8791` for a local preview with synthetic accounts.
+### Photos and timeline
+
+Add photos in the shared adventure, several at once. The browser resizes each one to at most 2560 px, creates a thumbnail and uploads both. Originals stay on your device, so keep them. The server drops all remaining camera metadata. Files live in `photos/` next to the database on the Cloud volume and are served only after checking access to the adventure. The database backup made by a release does not include them.
+
+Capture time comes from the photo with its recorded zone, or from its GPS clock. Cameras that record neither need the camera clock setting, prefilled with the offset that puts most photos on the voyage. A photo without any date goes under Date unknown until its author sets one. By default a photo is placed at the recorded position closest in time, within 15 minutes of a current leg. Its own GPS location is used only when the uploader ticks the box. Authors can correct time, position and caption.
+
+Only me hides a photo from everyone else, including the owner. Crew can react and comment, guests can look. The owner chooses the cover and can remove any shared photo, memory or comment. Authors can always remove their own photos while they can open the adventure. Hidden photos left by people without access can be cleared in Crew access. Adding the same file twice is skipped. Limits: 1,000 photos per adventure and 2 GB per person. Uploads stop when the server has less than 5 GB free.
+
+The rules live in `service/adventures.py` and `service/photos.py`. Run `python3 -B deckfin-cloud/seed_test_server.py 8791` for a local preview with synthetic accounts.
 
 ## Account viewing
 
@@ -66,7 +74,7 @@ Create a one-use invitation in Administration. After the friend registers, refre
 
 ## Deployment
 
-Run `python3 -B deckfin-cloud/service/test_sharing.py`, `python3 -B deckfin-cloud/service/test_adventures.py`, `python3 -B deckfin-cloud/test_package.py` and `node deckfin-cloud/test_sharing.cjs` and `node deckfin-cloud/test_crew.cjs` with jsdom 26 on NODE_PATH. Use DeployDeckfinTogether.command from the generated archive. It requires the existing SSH host configuration, the Planner release of both the UI and standalone Deckfin Cloud container. It stops before migration if the expected configuration differs.
+Run `python3 -B deckfin-cloud/service/test_sharing.py`, `python3 -B deckfin-cloud/service/test_adventures.py`, `python3 -B deckfin-cloud/service/test_photos.py`, `python3 -B deckfin-cloud/test_package.py` and `node deckfin-cloud/test_sharing.cjs` and `node deckfin-cloud/test_crew.cjs` with jsdom 26 on NODE_PATH. Use DeployDeckfinTogether.command from the generated archive. It requires the existing SSH host configuration, the Planner release of both the UI and standalone Deckfin Cloud container. It stops before migration if the expected configuration differs.
 
 The launcher verifies the running Cloud software, builds a replacement from the deployed image and tests schema initialization on a temporary database, then rehearses the migration on a copy of the live data. It saves an integrity-checked SQLite backup in the private VPS release directory and retains the old stopped container. The new service reuses the same volume. Only the dedicated Deckfin service restarts. A graceful frontend nginx reload refreshes its upstream address. The static release checks the existing UI, nginx configuration, tagged image and public routes before and after the swap.
 

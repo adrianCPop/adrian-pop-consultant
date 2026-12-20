@@ -157,6 +157,7 @@ def view(c, u, owner, ident):
     result = {'id': ident, 'owner': owner, 'name': first['sailingTrip']['name'], 'access': level, 'ownerName': names[owner],
               'boat': first.get('boat', ''), 'boatModel': first.get('boatModel', ''), 'boatLength': first.get('boatLength', 0),
               'crew': [p['name'] for p in first.get('crew', [])], 'legs': legs, 'memories': memories}
+    photos.attach(c, u, owner, ident, rows, names, result)
     if level == 'owner':
         result['members'] = member_list(c, owner, ident)
         result['people'] = []
@@ -397,6 +398,7 @@ def delete_memory(c, u, data):
     if not found or (level != 'owner' and found['author'] != u['id']):
         raise Refused(404, 'Memory not found')
     c.execute('DELETE FROM memories WHERE id=?', (data['memory'],))
+    photos.forget(c, data['memory'])
     return view(c, u, owner, ident)
 
 
@@ -410,6 +412,11 @@ WRITES = {
     'memory-save': save_memory,
     'memory-delete': lambda app, c, u, data: delete_memory(c, u, data),
 }
+
+
+# Photos build on this module, so they register after it is complete.
+import photos  # noqa: E402
+WRITES.update(photos.WRITES)
 
 
 def get(c, u, name, query):

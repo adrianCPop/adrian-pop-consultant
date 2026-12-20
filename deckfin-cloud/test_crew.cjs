@@ -2,6 +2,10 @@
 const {JSDOM}=require('jsdom'),fs=require('node:fs'),assert=require('node:assert/strict'),{spawn}=require('node:child_process');
 const html=fs.readFileSync(__dirname+'/ui/cloud.html','utf8').replace(/<script src="([^"]+)"><\/script>/g,(_,name)=>'<script>'+fs.readFileSync(__dirname+'/ui/'+name,'utf8')+'</script>');
 const ctx=new Proxy({measureText:()=>({width:10}),createLinearGradient:()=>({addColorStop(){}})},{get:(o,k)=>o[k]??(()=>{})});
+const {webcrypto}=require('node:crypto');
+const part=(marker,...bytes)=>[0xFF,marker,0,bytes.length+2,...bytes];
+const tiny=[0xFF,0xD8,...part(0xDB,...Array(65).fill(1)),...part(0xC0,8,0,30,0,40,1,1,17,0),...part(0xDA,1,1,0,0,63,0),18,52,0xFF,0xD9];
+const read=(w,blob)=>new Promise((ok,no)=>{const r=new w.FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsArrayBuffer(blob)});
 const PASSWORD='synthetic password';
 async function until(what,test){
   for(let i=0;i<200;i++){let v;try{v=test()}catch{}if(v)return v;await new Promise(r=>setTimeout(r,20))}
@@ -14,9 +18,15 @@ async function open(base,jar={},suffix=''){
     w.HTMLCanvasElement.prototype.getContext=()=>ctx;w.confirm=()=>true;
     w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
     w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'))};
+    // jsdom has no codecs. The service still receives and checks a real JPEG structure.
+    w.createImageBitmap=async()=>({width:400,height:300,close(){}});
+    w.HTMLCanvasElement.prototype.toBlob=function(done){done(new w.Blob([new w.Uint8Array(tiny)],{type:'image/jpeg'}))};
+    w.TextEncoder=TextEncoder;w.Blob.prototype.arrayBuffer=function(){return read(w,this)};
+    Object.defineProperty(w.crypto,'subtle',{value:{digest:(_,b)=>webcrypto.subtle.digest('SHA-256',Buffer.from(new Uint8Array(b)))}});
     w.fetch=async(path,opt)=>{
       calls.push(path);
-      const r=await fetch(new URL(path,base),{method:opt.method,body:opt.body,headers:{...opt.headers,Origin:new URL(base).origin,Cookie:jar.cookie||''}});
+      const body=opt.body instanceof w.Blob?Buffer.from(new Uint8Array(await read(w,opt.body))):opt.body;
+      const r=await fetch(new URL(path,base),{method:opt.method,body,headers:{...opt.headers,Origin:new URL(base).origin,Cookie:jar.cookie||''}});
       const set=r.headers.get('set-cookie');if(set)jar.cookie=set.split(';')[0];
       return r;
     };
@@ -65,6 +75,30 @@ async function open(base,jar={},suffix=''){
     await until('memory',()=>ana.$('memoryList').querySelector('.memory'));
     assert.match(ana.text('memoryList'),/Ana Test/);assert.match(ana.text('memoryList'),/Morning Sail/);
     assert.equal(ana.$('memoryList').querySelector('b'),null,'Memories are text, never markup');
+    // Photos: two files, one added twice, then a reaction, a comment and a manual time.
+    const win=ana.$('room').ownerDocument.defaultView,photo=n=>new win.File([new win.Uint8Array([...tiny,n])],'IMG_'+n+'.jpg',{type:'image/jpeg'});
+    const pick=async(...files)=>{
+      Object.defineProperty(ana.$('photoFiles'),'files',{value:files,configurable:true});
+      ana.$('photoFiles').onchange({target:ana.$('photoFiles')});
+      await until('photos read',()=>ana.$('photoDialog').open&&!ana.$('sendPhotos').disabled);
+      assert.match(ana.text('photoStatus'),/without a date/);ana.$('photoPick').requestSubmit();
+      await until('photos sent',()=>!ana.$('photoDialog').open);
+    };
+    Object.defineProperty(ana.$('photoFiles'),'value',{value:'',writable:true});
+    await pick(photo(1),photo(2));
+    assert.match(ana.text('roomMsg'),/2 photos added/);assert.equal(ana.$('memoryList').querySelectorAll('.photoCard').length,2);
+    await pick(photo(1));assert.match(ana.text('roomMsg'),/0 photos added. 1 already here/);
+    assert.match(ana.text('memoryList'),/Date unknown/);
+    ana.$('memoryList').querySelector('.photoOpen').click();assert.equal(ana.$('photoView').open,true);
+    const edit=ana.$('photoForm').elements;
+    edit.taken.value='2026-12-05T09:30:00';edit.caption.value='Dolphins';ana.$('photoForm').requestSubmit();
+    await until('photo placed',()=>/from the track/.test(ana.text('viewMeta')));
+    assert.match(ana.text('viewMeta'),/Morning Sail/);
+    ana.$('commentForm').elements.body.value='So close!';ana.$('commentForm').requestSubmit();
+    await until('comment',()=>/So close!/.test(ana.text('commentList')));
+    ana.$('viewSocial').querySelector('.face').click();
+    await until('reaction',()=>/❤️ 1/.test(ana.text('viewSocial')));
+    ana.$('photoView').close();
     ana.$('routes').querySelector('.legLink').click();
     await until('replay',()=>!ana.$('replayView').hidden&&!ana.$('gpx').disabled);
 
@@ -73,7 +107,10 @@ async function open(base,jar={},suffix=''){
     await until('owner sees the memory',()=>/Coffee at/.test(owner.text('memoryList')));
     assert.match(owner.text('roomMeta'),/1 with access/);
     owner.$('memoryForm').elements.body.value='Welcome aboard';owner.$('memoryForm').requestSubmit();
-    await until('two contributors',()=>owner.$('memoryList').children.length===2);
+    await until('two contributors',()=>owner.$('memoryList').querySelectorAll('.memory').length===2);
+    [...owner.$('memoryList').querySelectorAll('.photoCard')].find(n=>/Dolphins/.test(n.textContent)).querySelector('.photoOpen').click();
+    assert.equal(owner.$('photoEdit').hidden,true,'Only the author edits');owner.$('useCover').click();
+    await until('cover',()=>!owner.$('roomCover').hidden&&/api\/photo/.test(owner.$('roomCover').src));owner.$('photoView').close();
     owner.$('roomAccess').click();await until('dialog again',()=>owner.$('accessDialog').open&&form.who.options.length===1);
     form.who.value='';form.who.onchange();
     assert.equal(form.ownerName.value,'Adrian');
@@ -85,16 +122,16 @@ async function open(base,jar={},suffix=''){
     await until('joined',()=>bob.calls.includes('api/adventure-join'));
     await new Promise(r=>setTimeout(r,100));
     const guest=await page(bob.jar);
-    await until('guest view',()=>!guest.$('room').hidden&&guest.$('memoryList').children.length===2);
+    await until('guest view',()=>!guest.$('room').hidden&&guest.$('memoryList').querySelectorAll('.memory').length===2);
     assert.equal(guest.$('memoryForm').hidden,true);assert.match(guest.text('roomMeta'),/View only/);
-    assert.equal(guest.$('memoryList').querySelector('button'),null);
+    assert.equal(guest.$('memoryList').querySelector('.memoryHead button,[aria-pressed]'),null);guest.$('memoryList').querySelector('.photoOpen').click();assert.ok(guest.$('commentForm').hidden&&guest.$('photoEdit').hidden&&guest.$('removePhoto').hidden&&guest.$('useCover').hidden);guest.$('photoView').close();
     assert.match(guest.text('routes'),/Ana Test/);assert.doesNotMatch(guest.text('routes'),/Bob Guest/);
 
     // Unsaved log edits survive access changes.
     owner.$('logForm').elements.notes.value='Unsaved';owner.$('logForm').dataset.dirty='1';
     // Moderation and revocation.
-    const theirs=()=>[...owner.$('memoryList').children].find(n=>/Coffee/.test(n.textContent));
-    assert.deepEqual([...theirs().querySelectorAll('button')].map(b=>b.textContent),['Remove']);
+    const theirs=()=>[...owner.$('memoryList').querySelectorAll('.memory')].find(n=>/Coffee/.test(n.textContent));
+    assert.deepEqual([...theirs().querySelectorAll('.memoryHead button')].map(b=>b.textContent),['Remove']);
     const row=()=>[...owner.$('accessList').children].find(n=>/Ana Test/.test(n.textContent));
     owner.$('accessDialog').close();owner.$('roomAccess').click();
     await until('members',()=>owner.$('accessList').children.length===2);

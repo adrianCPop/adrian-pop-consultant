@@ -147,3 +147,11 @@ Default to tiles on each authenticated map and keep the attribution visible. A l
 Adventure members never use the account-level endpoints. `service/adventures.py` builds an allowlisted view from the owner's current legs on each request, so regrouping legs cannot leave stale access. Keep new member-visible fields in that allowlist and add them to the secrets check in `test_adventures.py`. Both invitation tables share one link hash: revoking in Administration must close the adventure link too.
 
 jsdom reports `document.hidden` as true unless `pretendToBeVisual` is set, which silently skips every visibility-driven refresh in UI tests.
+
+### FINDING-14: Photo positions are derived, and metadata is stripped twice
+**Date** 2026-12-20
+
+A photo stores its time and, only if its author chose one, an exact position. The position on the track is computed on each read from the legs currently in the adventure, so a removed leg takes its positions along. The browser re-encodes photos and the server also drops APP1, IPTC and comment segments. Nginx limits Cloud requests to 2 MB, so full-size originals would need a chunked upload.
+
+Pillow 9 silently drops EXIF sub-directories set on a new `Exif()` object. Build the EXIF bytes by hand when a test photo needs capture data, and check that the file has it before blaming the parser.
+

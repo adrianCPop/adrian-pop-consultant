@@ -1,0 +1,249 @@
+'use strict';
+// Photos, reactions and comments of the open adventure, in one chronological timeline.
+const Gallery=(()=>{
+  const faces=['❤️','😂','🐋','⛵','👏'];
+  const day=new Intl.DateTimeFormat('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
+  let room=null,open=null,pending=[],sending=false,spots=[];
+  const src=(p,size='full')=>'api/photo?'+new URLSearchParams({id:p.id,size});
+  const canWrite=()=>room.access!=='guest';
+  const legOf=id=>room.legs.find(l=>l.leg===id);
+  const photoTime=p=>p.taken!==null?date(p.taken)+' · '+utc(p.taken).slice(0,5)+' UTC':'Date unknown';
+  const find=id=>room?.photos.find(p=>p.id===id)||room?.memories.find(m=>m.id===id);
+
+  // Timeline --------------------------------------------------------------------
+  function social(item){
+    const bar=el('div','','social');
+    for(const face of faces){
+      const n=item.reactions[face]||0;
+      if(!canWrite()){if(n)bar.append(el('span',face+' '+n,'face'));continue}
+      const b=button(face+(n?' '+n:''),()=>Together.act('reaction',{target:item.id,emoji:item.reacted===face?null:face}));
+      b.className='face';b.setAttribute('aria-pressed',item.reacted===face);
+      b.setAttribute('aria-label','React with '+face+(n?', '+n+' so far':''));bar.append(b);
+    }
+    const talk=button(item.comments.length?'💬 '+item.comments.length:'💬',()=>view(item.id));
+    talk.className='face talk';talk.setAttribute('aria-label',item.comments.length?item.comments.length+' comments':canWrite()?'Write a comment':'No comments');
+    if(item.comments.length||canWrite())bar.append(talk);
+    return bar;
+  }
+  function photoCard(p){
+    const item=el('article','','photoCard'),show=button('',()=>view(p.id)),img=el('img','');
+    show.className='photoOpen';show.setAttribute('aria-label','Open photo by '+p.author+(p.caption?': '+p.caption:''));
+    img.src=src(p,'thumb');img.alt=p.caption||'Photo by '+p.author;img.loading='lazy';img.width=p.width;img.height=p.height;
+    show.append(img);
+    if(p.private)show.append(el('span','Only you','badge'));
+    const text=el('div','','photoText');
+    text.append(el('strong',Together.nameOf(p)),el('small',[p.taken!==null?utc(p.taken).slice(0,5)+' UTC':'',legOf(p.leg)?label(legOf(p.leg)).title:''].filter(Boolean).join(' · ')));
+    if(p.caption)text.append(el('p',p.caption));
+    text.append(social(p));item.append(show,text);return item;
+  }
+  function timeline(data,memoryCard){
+    room=data;
+    const rows=[...room.photos.map(p=>({at:p.taken,node:()=>photoCard(p)})),
+      ...room.memories.map(m=>({at:legOf(m.leg)?.start??m.created*1000,node:()=>{const card=memoryCard(m);card.append(social(m));return card}}))]
+      .sort((a,b)=>(a.at??Infinity)-(b.at??Infinity));
+    const groups=new Map();
+    for(const r of rows){const k=r.at===null?'Date unknown':day.format(r.at);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r)}
+    if(open){if(find(open))drawView();else $('photoView').close()}
+    return [...groups].map(([name,items])=>{
+      const part=el('section','','day'),grid=el('div','','dayGrid');
+      grid.append(...items.map(r=>r.node()));part.append(el('h3',name),grid);return part;
+    });
+  }
+  function cover(){
+    const p=room?.cover&&find(room.cover);
+    $('roomCover').hidden=!p;
+    if(p&&$('roomCover').dataset.id!==p.id){$('roomCover').src=src(p);$('roomCover').alt=p.caption||'Cover photo';$('roomCover').dataset.id=p.id}
+  }
+
+  // Map -------------------------------------------------------------------------
+  function markers(g,place,w,h){
+    spots=[];
+    if(!room||$('room').hidden)return;
+    for(const p of room.photos){
+      if(p.lat===null)continue;
+      const [x,y]=place(p.lat,p.lon);
+      if(x<0||y<0||x>w||y>h)continue;
+      spots.push({x,y,id:p.id});
+      g.beginPath();g.arc(x,y,8,0,Math.PI*2);g.fillStyle='#fff';g.fill();g.lineWidth=2;g.strokeStyle='#081921';g.stroke();
+      g.beginPath();g.arc(x,y,3.5,0,Math.PI*2);g.fillStyle='#ff854c';g.fill();
+    }
+  }
+  function hit(e){
+    const r=$('atlas').getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+    let best=null,limit=22;
+    for(const s of spots){const d=Math.hypot(s.x-x,s.y-y);if(d<limit){limit=d;best=s.id}}
+    return best;
+  }
+
+  // Viewer ----------------------------------------------------------------------
+  const isPhoto=item=>'width' in item;
+  function view(id){
+    open=id;$('commentForm').reset();$('viewMsg').textContent='';
+    const item=find(id);
+    if(isPhoto(item)&&item.mine)fillEdit(item);
+    $('photoEdit').open=false;
+    drawView();
+    if(!$('photoView').open)$('photoView').showModal();
+  }
+  function step(by){
+    const list=room.photos,i=list.findIndex(p=>p.id===open);
+    if(i>=0&&list.length>1)view(list[(i+by+list.length)%list.length].id);
+  }
+  function drawView(){
+    const item=find(open),photo=isPhoto(item),img=$('viewImage');
+    $('viewStage').hidden=!photo;
+    if(photo&&img.dataset.id!==item.id){img.src=src(item);img.dataset.id=item.id}
+    if(photo)img.alt=item.caption||'Photo by '+item.author;
+    $('viewPrev').hidden=$('viewNext').hidden=!photo||room.photos.length<2;
+    $('viewTitle').textContent=Together.nameOf(item);
+    const leg=legOf(item.leg),where=photo?(item.lat===null?'No location':item.lat.toFixed(4)+'°, '+item.lon.toFixed(4)+'°'+(item.place==='track'?' · from the track':'')):'';
+    $('viewMeta').textContent=[photo?photoTime(item):date(item.created*1000),leg?label(leg).title:'',where,item.private?'Only you can see this':''].filter(Boolean).join(' · ');
+    $('viewText').textContent=photo?item.caption:item.body;
+    $('viewSocial').replaceChildren(social(item));
+    $('viewSocial').querySelector('.talk')?.remove();
+    $('commentList').replaceChildren(...item.comments.map(c=>{
+      const row=el('div','','comment'),text=el('div','');
+      text.append(el('strong',Together.nameOf(c)),el('p',c.body));row.append(text);
+      if(room.access==='owner'||c.mine&&canWrite())row.append(button('Remove',()=>Together.act('comment-delete',{comment:c.id})));
+      return row;
+    }));
+    $('commentForm').hidden=!canWrite();
+    $('photoEdit').hidden=!photo||!item.mine||!canWrite();
+    $('useCover').hidden=!photo||room.access!=='owner'||item.private;
+    $('useCover').textContent=room.cover===item.id?'Remove cover':'Use as cover';
+    $('removePhoto').hidden=!photo||!(room.access==='owner'||item.mine);
+  }
+  function fillEdit(p){
+    const f=$('photoForm').elements;
+    $('photoForm').dataset.version=p.version;
+    f.caption.value=p.caption;f.taken.value=p.taken===null?'':new Date(p.taken).toISOString().slice(0,19);
+    f.place.value=p.place;f.lat.value=p.lat??'';f.lon.value=p.lon??'';f.private.checked=p.private;placeFields();
+  }
+  function placeFields(){
+    const f=$('photoForm').elements,off=f.place.value!=='set';
+    $('spotFields').hidden=f.lat.disabled=f.lon.disabled=off; // A hidden field must not block saving.
+  }
+  const guarded=(form,fn)=>async e=>{
+    e.preventDefault();$('viewMsg').textContent='';form.inert=true;
+    try{await fn(form.elements)}catch(err){$('viewMsg').textContent=err.message}finally{form.inert=false}
+  };
+  async function saveDetails(f){
+    const taken=f.taken.value?Date.parse(f.taken.value+'Z'):null,set=f.place.value==='set';
+    if(Number.isNaN(taken))throw Error('Check the date and time.');
+    if(set&&(f.lat.value===''||f.lon.value===''))throw Error('Enter latitude and longitude.');
+    await Together.act('photo-save',{photo:{id:open,version:+$('photoForm').dataset.version,taken,place:f.place.value,lat:set?+f.lat.value:null,lon:set?+f.lon.value:null,caption:f.caption.value,private:f.private.checked}});
+    fillEdit(find(open));$('viewMsg').textContent='Photo updated.';
+  }
+
+  // Upload ----------------------------------------------------------------------
+  const hex=buffer=>[...new Uint8Array(buffer)].map(b=>b.toString(16).padStart(2,'0')).join('');
+  async function shrink(bitmap,longest,limit){
+    let scale=Math.min(1,longest/Math.max(bitmap.width,bitmap.height));
+    for(;;){
+      const canvas=document.createElement('canvas');
+      canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+      const pen=canvas.getContext('2d');pen.fillStyle='#fff';pen.fillRect(0,0,canvas.width,canvas.height);
+      pen.drawImage(bitmap,0,0,canvas.width,canvas.height);
+      for(const quality of [.86,.76,.64]){
+        const blob=await new Promise(done=>canvas.toBlob(done,'image/jpeg',quality));
+        if(!blob)throw Error('could not be converted');
+        if(blob.size<=limit)return blob;
+      }
+      scale*=.75;
+    }
+  }
+  function frame(data,thumb,full){
+    const size=n=>{const b=new Uint8Array(4);new DataView(b.buffer).setUint32(0,n);return b};
+    const head=new TextEncoder().encode(JSON.stringify(data));
+    return new Blob([size(head.length),head,size(thumb.size),thumb,full]);
+  }
+  async function choose(files){
+    pending=[];
+    $('photoStatus').textContent='Reading photo details…';$('sendPhotos').disabled=true;
+    $('photoPick').reset();$('photoDialog').showModal();
+    for(const file of files){
+      // Capture data sits at the start of the file.
+      let meta=PhotoMeta.parse(new ArrayBuffer(0));
+      try{meta=PhotoMeta.parse(await file.slice(0,262144).arrayBuffer())}catch{}
+      pending.push({file,meta});
+    }
+    const floating=pending.filter(p=>p.meta.utc===null&&p.meta.local!==null),undated=pending.filter(p=>p.meta.utc===null&&p.meta.local===null);
+    const f=$('photoPick').elements;
+    $('zoneLabel').hidden=!floating.length;
+    if(floating.length){
+      const own=-new Date(floating[0].meta.local).getTimezoneOffset();
+      const best=PhotoMeta.guessOffset(floating.map(p=>p.meta.local),room.legs,own),list=new Set([own,best]);
+      for(let m=-720;m<=840;m+=60)list.add(m);
+      f.zone.replaceChildren(...[...list].sort((a,b)=>a-b).map(m=>new Option(PhotoMeta.zoneName(m),m)));f.zone.value=best;
+    }
+    $('gpsLabel').hidden=!pending.some(p=>p.meta.lat!==null);
+    $('photoStatus').textContent=[pending.length+(pending.length===1?' photo selected.':' photos selected.'),
+      floating.length?floating.length+' without a time zone: check the camera clock below.':'',
+      undated.length?undated.length+' without a date: set it after uploading.':''].filter(Boolean).join(' ');
+    $('sendPhotos').disabled=false;
+  }
+  async function send(e){
+    e.preventDefault();
+    if(sending||!pending.length)return;
+    sending=true;
+    const f=$('photoPick').elements,zone=+f.zone.value||0,gps=f.gps.checked,onlyMe=f.private.checked,where=Together.target(),total=pending.length,failed=[];
+    $('photoPick').inert=true;
+    let added=0,known=0;
+    for(const item of pending){
+      const {file,meta}=item;
+      $('photoStatus').textContent='Adding photo '+(added+known+failed.length+1)+' of '+total+'…';
+      try{
+        if(file.size>60*1024*1024)throw Error('is larger than 60 MB');
+        const digest=hex(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()));
+        let bitmap;
+        try{bitmap=await createImageBitmap(file)}catch{throw Error('cannot be read by this browser. Export it as JPEG')}
+        const full=await shrink(bitmap,2560,1600000),thumb=await shrink(bitmap,560,180000);
+        bitmap.close();
+        const at=meta.utc??(meta.local===null?null:meta.local-zone*60000),taken=at>=946684800000&&at<=4102444800000?at:null,set=gps&&meta.lat!==null;
+        const body=frame({account:user.email,...where,digest,photo:{taken,place:set?'set':'track',lat:set?meta.lat:null,lon:set?meta.lon:null,caption:'',private:onlyMe}},thumb,full);
+        const r=await fetch('api/photo-upload',{method:'POST',headers:{'Content-Type':'application/x-deckfin-photo','X-Deckfin':'1'},body});
+        if(!r.ok){
+          const {error}=await r.json().catch(()=>({}));
+          if(error==='Already added'){known++;continue}
+          throw Error(error||'could not be uploaded');
+        }
+        added++;
+      }catch(err){failed.push({item,text:file.name+': '+err.message})}
+    }
+    pending=failed.map(x=>x.item);sending=false;$('photoPick').inert=false;
+    await Together.refresh(true).catch(msg);
+    const result=[added+(added===1?' photo added.':' photos added.'),known?known+' already here.':''].filter(Boolean).join(' ');
+    if(failed.length)$('photoStatus').textContent=result+' Not added: '+failed.map(x=>x.text).join('; ')+'. Choose Add photos to try these again.';
+    else{$('photoDialog').close();$('roomMsg').textContent=result}
+  }
+  function mount(){
+    $('photoFiles').onchange=e=>{
+      const files=[...e.target.files];e.target.value='';
+      if(files.length)choose(files).catch(msg);
+    };
+    $('photoPick').onsubmit=send;
+    $('cancelPhotos').onclick=()=>{if(!sending)$('photoDialog').close()};
+    $('photoDialog').oncancel=e=>{if(sending)e.preventDefault()};
+    $('closeView').onclick=()=>$('photoView').close();
+    $('photoView').onclose=()=>{open=null;$('viewImage').removeAttribute('src');delete $('viewImage').dataset.id};
+    $('viewPrev').onclick=()=>step(-1);$('viewNext').onclick=()=>step(1);
+    $('photoView').onkeydown=e=>{
+      if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
+      if(e.key==='ArrowLeft')step(-1);else if(e.key==='ArrowRight')step(1);
+    };
+    $('photoForm').onsubmit=guarded($('photoForm'),saveDetails);
+    $('photoForm').elements.place.onchange=placeFields;
+    $('commentForm').onsubmit=guarded($('commentForm'),async f=>{
+      await Together.act('comment-save',{target:open,body:f.body.value});f.body.value='';
+    });
+    $('useCover').onclick=()=>Together.act('adventure-cover',{photo:room.cover===open?null:open}).catch(err=>{$('viewMsg').textContent=err.message});
+    $('removePhoto').onclick=async()=>{
+      if(!confirm('Remove this photo for everyone? This cannot be undone.'))return;
+      try{await Together.act('photo-delete',{photo:open})}catch(err){$('viewMsg').textContent=err.message}
+    };
+    $('atlas').addEventListener('click',e=>{const id=hit(e);if(id)view(id)});
+    $('atlas').addEventListener('pointermove',e=>{$('atlas').style.cursor=hit(e)?'pointer':''});
+  }
+  const busy=()=>sending||$('photoDialog').open||$('photoView').open;
+  return {mount,busy,timeline,markers,cover,clear(){room=null;spots=[];if($('photoView').open)$('photoView').close()}};
+})();

@@ -47,6 +47,7 @@ class Base(unittest.TestCase):
 
     def setUp(self):
         self.app.rates.clear()
+        self.app.photos.KEEP_FREE = 0
         with self.app.db() as c:
             for (name,) in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name<>'service_keys'").fetchall():
                 c.execute(f'DELETE FROM {name}')
@@ -87,7 +88,7 @@ class Base(unittest.TestCase):
                 return res.status, content if raw else json.loads(content)
         except HTTPError as e:
             with e:
-                return e.code, json.loads(e.read())
+                return e.code, json.loads(e.read() or b'null')
 
     def get(self, path, who=None, **query):
         return self.call('GET', path, who, **query)

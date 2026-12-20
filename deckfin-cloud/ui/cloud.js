@@ -62,6 +62,7 @@ async function start(){
     if(!trips.length||viewing?.adventure)showOverview(true);
   }catch(e){msg(e)}
 }
+let legsChanged=false;
 async function checkView(){
   if(!viewing)return;
   try{
@@ -72,7 +73,9 @@ async function checkView(){
       const legs=()=>viewing.adventure?Together.trips().map(t=>t.leg).sort().join():'';
       const before=legs();
       await Passage.sync();
-      if(legs()!==before){Together.keepDraft();location.reload()}
+      if(legs()!==before)legsChanged=true;
+      // Never interrupt an upload or an open editor. The next check catches up.
+      if(legsChanged&&!Gallery.busy()&&!Together.busy()){Together.keepDraft();location.reload()}
       else await Together.refresh();
     }
   }catch(e){msg(e)}
@@ -588,7 +591,7 @@ async function loadOverview(){
   status.textContent=notes.join(' ');
   Adventures.render(list,rows,filter?.value);
   drawAtlas();
-  await Together.show(filter?.value||(groups.size===1?[...groups.keys()][0]:null));
+  await Together.show(filter?.value||(groups.size===1?[...groups.keys()][0]:null),rows);
 }
 function drawAtlas(){
   if(!atlasCanvas||views.hidden)return;
@@ -614,6 +617,10 @@ function drawAtlas(){
     }
   });
   g.globalAlpha=1;
+  if($('room'))Gallery.markers(g,(lat,lon)=>{
+    let [x,y]=proj(lat,lon);const middle=(a.left+a.right)/2;
+    x+=Math.round(middle-x);return [x*units-ox,y*units-oy];
+  },w,h);
 }
 if(views){
   $('overviewTab').onclick=()=>showOverview(true);
@@ -757,7 +764,7 @@ if($('gpxFile')){
 
 if($('passage'))Passage.mount();
 if($('planDialog'))Planner.mount();
-if($('room'))Together.mount();
+if($('room')){Together.mount();Gallery.mount()}
 if(archive){
   $('auth').hidden=true;$('dashboard').hidden=false;
   for(const selector of ['.settings','#refresh','#demo','#importHint','#import'])document.querySelectorAll(selector).forEach(n=>(n.id==='import'?n.parentElement:n).hidden=true);

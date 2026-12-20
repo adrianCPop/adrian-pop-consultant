@@ -35,14 +35,15 @@
     </div>
     <p id="atlasStatus" class="hint" role="status"></p>
     <section id="room" aria-labelledby="roomTitle" hidden>
-      <div class="sidehead">
-        <div><div class="eyebrow">Crew memories</div><h2 id="roomTitle"></h2><p class="hint" id="roomMeta"></p></div>
-        <button id="roomAccess">Invite crew</button>
+      <div class="sidehead roomHero">
+        <img id="roomCover" alt="" hidden>
+        <div><div class="eyebrow" id="roomDates"></div><h2 id="roomTitle"></h2><p id="roomFacts"></p><p class="hint" id="roomMeta"></p></div>
+        <div class="actions"><button id="relive" class="primary">▶ Relive the trip</button><button id="roomAccess">Invite crew</button></div>
       </div>
       <form id="memoryForm">
         <label class="memoryText">Your memory<textarea name="body" rows="3" maxlength="2000" required placeholder="The night watch under the stars, the first whale, coffee at sunrise…"></textarea></label>
         <label>About<select name="leg"></select></label>
-        <div class="actions"><button id="saveMemory" class="primary">Share memory</button><button id="cancelMemory" type="button" hidden>Cancel</button></div>
+        <div class="actions"><label class="file" id="addPhotos">+ Add photos<input id="photoFiles" type="file" accept="image/jpeg,image/png,image/webp" multiple></label><button id="saveMemory" class="primary">Share memory</button><button id="cancelMemory" type="button" hidden>Cancel</button></div>
       </form>
       <p id="roomMsg" class="hint" role="status"></p>
       <div id="memoryList"></div>
@@ -238,6 +239,39 @@
     </div>
   </form>
 </dialog>
+<dialog id="photoDialog" aria-labelledby="photoTitle">
+  <form id="photoPick">
+    <h2 id="photoTitle">Add photos</h2>
+    <p id="photoStatus" role="status"></p>
+    <label id="zoneLabel">Camera clock<select name="zone"></select><small>Used for photos that do not record their time zone.</small></label>
+    <label id="gpsLabel" class="check"><input type="checkbox" name="gps"> Use the GPS location stored in the photos. Otherwise they are placed on the track by time.</label>
+    <label class="check"><input type="checkbox" name="private"> Only me. The crew and the owner cannot see them.</label>
+    <p class="hint">Photos are resized on this device and other camera data is removed. Keep your originals.</p>
+    <div class="actions"><button id="sendPhotos" class="primary">Add photos</button><button id="cancelPhotos" type="button">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="photoView" aria-labelledby="viewTitle">
+  <div id="viewStage"><img id="viewImage" alt=""><button id="viewPrev" type="button" aria-label="Previous photo">‹</button><button id="viewNext" type="button" aria-label="Next photo">›</button></div>
+  <div id="viewSide">
+    <div class="sidehead"><h2 id="viewTitle"></h2><button id="closeView" type="button" aria-label="Close">✕</button></div>
+    <p id="viewMeta" class="hint"></p><p id="viewText"></p>
+    <div id="viewSocial"></div>
+    <div id="commentList"></div>
+    <form id="commentForm"><input name="body" maxlength="500" required placeholder="Write a comment" aria-label="Comment" autocomplete="off"><button>Send</button></form>
+    <p id="viewMsg" role="alert"></p>
+    <details id="photoEdit"><summary>Edit details</summary>
+      <form id="photoForm">
+        <label>Caption<textarea name="caption" rows="2" maxlength="500"></textarea></label>
+        <label>Taken (UTC)<input name="taken" type="datetime-local" step="1"></label>
+        <label>Location<select name="place"><option value="track">On the track at that time</option><option value="set">Exact position</option><option value="none">No location</option></select></label>
+        <div id="spotFields"><label>Latitude<input name="lat" type="number" step="any" min="-85" max="85"></label><label>Longitude<input name="lon" type="number" step="any" min="-180" max="180"></label></div>
+        <label class="check"><input name="private" type="checkbox"> Only me</label>
+        <button class="primary">Save details</button>
+      </form>
+    </details>
+    <div class="actions"><button id="useCover" type="button"></button><button id="removePhoto" type="button">Remove photo</button></div>
+  </div>
+</dialog>
 <dialog id="accessDialog" aria-labelledby="accessTitle">
   <div class="sidehead"><div><div class="eyebrow">Crew access</div><h2 id="accessTitle"></h2></div><button id="closeAccess" type="button" aria-label="Close">✕</button></div>
   <p class="hint">They see this adventure only: its routes, crew names, crew moments and memories. Your log notes, other voyages, plans and devices stay private.</p>
@@ -260,4 +294,4 @@
   <form id="crewLookup"><label>Email address<input id="crewEmail" type="email" placeholder="Optional for a new link" autocomplete="off" maxlength="240"></label><button class="primary">Continue</button></form>
   <div id="crewResult" aria-live="polite"></div>
   <p class="hint">Invitations expire in 24 hours. Anyone with the link can register once. Verify the account with your friend before sharing your private log.</p>
-</dialog><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="adventures.js"></script><script src="planner.js"></script><script src="crew.js"></script><script src="cloud.js"></script></body></html>
+</dialog><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="adventures.js"></script><script src="planner.js"></script><script src="exif.js"></script><script src="gallery.js"></script><script src="crew.js"></script><script src="cloud.js"></script></body></html>
