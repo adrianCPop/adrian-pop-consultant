@@ -57,6 +57,14 @@ run('import, mark, share and keep',async({base,page})=>{
   assert.match(skipper.text('prepareTabs'),/Tasks1\/1/);
   const whoLine=skipper.$('prepareItems').querySelector('select');whoLine.value=whoLine.options[1].value;whoLine.dispatchEvent(new (win(skipper).Event)('change'));
   await until('assigned',()=>/👤/.test(skipper.text('prepareItems')));
+  const tab=n=>[...skipper.$('prepareTabs').querySelectorAll('button')].find(b=>b.textContent.startsWith(n));
+  tab('Availability').click();skipper.$('prepareItems').querySelector('.prepareGrid td button').click();
+  await until('day marked',()=>skipper.$('prepareItems').querySelector('.prepareGrid td.yes'));
+  tab('Watches').click();skipper.$('prepareItems').querySelector('.watchForm').requestSubmit();
+  await until('rota',()=>skipper.$('prepareItems').querySelectorAll('.watchLine').length>0);
+  tab('Emergency').click();const ice=skipper.$('prepareItems').querySelector('.contactForm');
+  ice.elements.contact.value='Maria';ice.elements.phone.value='+40 700 000 000';ice.requestSubmit();
+  await until('contact saved',()=>/Remove mine/.test(skipper.text('prepareItems')));
   skipper.$('closePrepare').click();
 
   // 3. Invite through the existing flow.

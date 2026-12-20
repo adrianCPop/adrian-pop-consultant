@@ -9,26 +9,71 @@ const Planner=(()=>{
     name:line.querySelector('input').value.trim(),role:line.dataset.originalRole||line.querySelector('select').value,
     ...(line.dataset.ref?{crewRef:line.dataset.ref}:{})
   }));
-  function render(){
-    $('planSection').hidden=!enabled||!plans.length;
+  // Upcoming: the next trips first, at the top of Adventures, with how soon and how ready.
+  const DAY=86400000,fmt=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
+  const localToday=()=>{const d=new Date();return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())};
+  function when(r,today=localToday()){
+    const a=r.start?Date.parse(r.start+'T00:00Z'):null,b=r.end?Date.parse(r.end+'T00:00Z'):a;
+    if(a===null&&b!==null)return today<=b?{text:'Until '+fmt.format(b),state:'later'}:{text:'Ended · add the voyage',state:'past'};
+    if(a===null)return {text:'Dates open',state:'open'};
+    const d=Math.round((a-today)/DAY);
+    if(d>1)return {text:'In '+d+' days',state:d<=14?'soon':'later'};
+    if(d===1)return {text:'Tomorrow',state:'soon'};
+    if(today<=b)return {text:'Under way',state:'now'};
+    return {text:'Ended · add the voyage',state:'past'};
+  }
+  const ready=new Map();
+  async function readiness(plan,box){
+    const key=plan.id+':'+plan.version;
+    if(!ready.has(key))ready.set(key,api('adventure?'+new URLSearchParams({id:plan.id})).then(a=>a.prepare||[]).catch(()=>{ready.delete(key);return null}));
+    const items=await ready.get(key);
+    if(!items){if(box.isConnected)box.replaceChildren();return}
+    if(!box.isConnected)return;
+    const done=items.filter(x=>x.done).length;
+    box.replaceChildren();
+    if(!items.length){box.append(el('span','Nothing to prepare yet'));return}
+    const bar=el('div','','readyBar'),fill=el('i','');fill.style.width=Math.round(done/items.length*100)+'%';bar.append(fill);
+    box.append(bar,el('span',done+' of '+items.length+' ready'));
+  }
+  let drawn='';
+  function render(force=false){
+    // Shown over all voyages; choosing one adventure in the filter puts the focus on it.
+    $('planSection').hidden=!enabled||!plans.length||!!$('tripFilter')?.value;
+    const sig=JSON.stringify(plans)+localToday();
+    if(sig===drawn&&!force)return;
+    drawn=sig;
     $('planList').replaceChildren();
     for(const plan of plans){
-      const r=plan.row,card=el('article','','planCard');
-      const dates=r.start&&r.end?r.start+' – '+r.end:r.start||r.end&&'Until '+r.end||'Dates open';
-      const meta=[r.boat,[r.from,r.to].filter(Boolean).join(' → '),r.crew.length?r.crew.length+' crew':''].filter(Boolean).join(' · ');
-      const actions=el('div','','actions'),edit=button('Edit / attach voyages',()=>open(plan)),copy=button('Plan another',()=>open(null,r));
+      const r=plan.row,card=el('article','','planCard'),w=when(r);
+      card.dataset.state=w.state;
+      const dates=!r.start&&r.end?'Until '+fmt.format(Date.parse(r.end)):r.start&&r.end?(r.start===r.end?fmt.format(Date.parse(r.start)):fmt.formatRange(Date.parse(r.start),Date.parse(r.end))):r.start?fmt.format(Date.parse(r.start)):'';
+      const meta=[r.boat,r.crew.length?r.crew.length+' aboard':''].filter(Boolean).join(' · ');
+      const top=el('div','','planTop');top.append(el('span',w.text,'planWhen'),el('small',dates));
+      const route=[r.from,r.to].filter(Boolean).join(' → ');
+      const status=el('div','','planReady');status.append(el('span','…'));
+      const main=el('div','','actions planMain');
+      const prep=button('Prepare',()=>Prepare.open({id:plan.id}));prep.className='preparePlan primary';
+      const ask=button('Invite crew',()=>Together.manage(plan.id));ask.className='invitePlan';
+      main.append(prep,ask);
+      const more=el('details','','planMore'),list=el('div','','actions');more.append(el('summary','More'),list);
+      const edit=button('Edit / attach voyages',()=>open(plan)),copy=button('Plan another',()=>open(null,r));
       edit.className='editPlan';copy.className='copyPlan';
       const add=button('+ GPX leg',()=>importInto({id:plan.id,name:r.name,row:r,plan:{id:plan.id,version:plan.version,finish:true}}));add.className='addLeg';
-      const prep=button('Prepare',()=>Prepare.open({id:plan.id}));prep.className='preparePlan';
-      const ask=button('Invite crew',()=>Together.manage(plan.id));ask.className='invitePlan';
-      actions.append(prep,ask,add,edit,copy);card.append(el('small',dates),el('h3',r.name),el('p',meta,'hint'),actions);
+      list.append(add,edit,copy);
+      if(w.state==='past'||w.state==='now')main.append(add);
+      card.append(top,el('h3',r.name),route?el('p',route,'planRoute'):'',el('p',meta,'hint'),status,main,more);
       $('planList').append(card);
+      readiness(plan,status);
     }
+    const make=button('+ Plan an adventure',()=>open());make.className='planNew';
+    $('planList').append(make);
   }
   function accept(snapshot){
     if(!$('planDialog'))return;
     enabled=!archive&&!viewing&&Array.isArray(snapshot);
-    plans=enabled?snapshot.slice().sort((a,b)=>(a.row.start||'9999').localeCompare(b.row.start||'9999')):[];
+    // Soonest first; trips whose dates have passed wait at the end until their voyage is added.
+    const rank=p=>{const s=when(p.row).state;return (s==='past'?'2':s==='open'?'1':'0')+(p.row.start||'')};
+    plans=enabled?snapshot.slice().sort((a,b)=>rank(a).localeCompare(rank(b))):[];
     $('newAdventure').hidden=!enabled;
     render();
   }
@@ -165,5 +210,6 @@ const Planner=(()=>{
     };
     form().onsubmit=submit;
   }
-  return {mount,open,invites,accept,available:()=>enabled};
+  return {mount,open,invites,accept,available:()=>enabled,render:()=>{if($('planDialog')&&enabled)render()},forget:()=>{ready.clear();if($('planDialog')&&enabled)render(true)},when};
 })();
+if(typeof module!=='undefined')module.exports=Planner;

@@ -276,12 +276,7 @@ input{accent-color:var(--teal)}
 #planError{color:var(--warm);font-size:14px}
 #planError:empty{display:none}
 #savePlan{width:100%}
-#planSection{margin:18px 0}
-#planList{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(302px,100%),1fr));gap:12px;margin:12px 0}
 .planCard{background:linear-gradient(125deg,var(--raise2),var(--panel));border:1px solid var(--border);border-radius:14px;padding:16px;overflow-wrap:anywhere}
-.planCard small{color:var(--teal);font-weight:600}
-.planCard h3{margin:6px 0 0;font-size:20px}
-.planCard p{font-size:14px;margin:4px 0 14px}
 .editPlan,.copyPlan{color:var(--teal);font-size:13px;padding:7px 10px}
 .adventure .actions{margin-top:12px}.editAdventure{padding:7px 10px;font-size:13px}
 @media(max-width:550px){#planDialog{padding:16px}#planForm{gap:10px}#planForm .crewRow{grid-template-columns:1fr 1fr}#planForm .crewRow select,#planForm .crewRow input{grid-column:1/-1}#planForm input[type=date]{font-size:12px}}
@@ -495,3 +490,24 @@ input{accent-color:var(--teal)}
 @media(max-width:560px){#prepareDialog .prepareAdd select{flex:1;max-width:none}}
 @media(max-width:560px){#prepareDialog .prepareAdd input{flex-basis:100%}}
 .prepareWhoLine{max-width:38%;font-size:13px;padding:4px 6px}
+
+.prepareScroll{overflow:auto;max-width:100%}.prepareGrid{border-collapse:collapse;font-size:13px}.prepareGrid th,.prepareGrid td{padding:4px 6px;text-align:center;white-space:nowrap}.prepareGrid th[scope=row]{text-align:left;position:sticky;left:0;background:var(--panel,#0f2a35)}
+.prepareGrid td.yes{color:#5fd3a0}.prepareGrid td.maybe{color:#f2c14e}.prepareGrid td.no{color:#ff7a7a}.prepareGrid td button{width:30px;height:30px;padding:0;border-radius:8px;color:inherit}
+.watchForm,.contactForm{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-bottom:10px}.watchTeams{display:grid;gap:6px;flex:1 1 100%}.contactForm label{flex:1 1 200px;display:grid;gap:4px}.contactForm h4{flex:1 1 100%;margin:0}
+.watchDay h4{margin:12px 0 4px}.watchLine{display:grid;grid-template-columns:100px 70px 1fr;gap:8px;padding:5px 8px;border-radius:8px;font-variant-numeric:tabular-nums}.watchLine.team0{background:#ff854c1f}.watchLine.team1{background:#5fb7d41f}.watchLine.team2{background:#5fd3a01f}.watchLine.team3{background:#f2c14e1f}
+.contactList{display:grid;gap:8px}.contactCard{display:grid;gap:2px;padding:10px;border:1px solid var(--line,#ffffff1a);border-radius:10px}.contactCard small{color:var(--muted,#9fb6b8)}
+#prepareDialog .watchForm,#prepareDialog .contactForm{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:end;grid-template-columns:none}
+#prepareDialog .watchForm>label{display:grid;gap:4px;flex:1 1 150px}#prepareDialog .watchForm>button{width:auto;flex:none}
+#prepareDialog .watchTeams{flex:1 1 100%;display:grid;gap:6px}#prepareDialog .watchTeams input{width:100%}
+@media(max-width:560px){.watchLine{grid-template-columns:88px 62px 1fr;font-size:13px}}
+#planSection{margin:6px 0 22px}#planSection .sidehead{align-items:flex-end}#planSection .sidehead small{color:var(--muted)}
+#planList{display:flex;gap:12px;margin:12px 0;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px}
+.planCard{flex:0 0 min(330px,86%);scroll-snap-align:start;display:flex;flex-direction:column;gap:2px}
+.planTop{display:flex;justify-content:space-between;align-items:center;gap:8px}.planTop small{color:var(--muted);font-weight:600}
+.planWhen{font-size:12px;font-weight:700;letter-spacing:.4px;padding:4px 9px;border-radius:99px;background:var(--raise2);color:var(--teal)}
+.planCard[data-state=soon] .planWhen{background:#ff854c26;color:#ff9a69}.planCard[data-state=now] .planWhen{background:#5fd3a026;color:#5fd3a0}.planCard[data-state=past]{opacity:.85}.planCard[data-state=past] .planWhen{color:var(--muted)}
+.planCard h3{margin:10px 0 0;font-size:22px;letter-spacing:-.4px}.planRoute{margin:2px 0 0;font-size:15px}.planCard p.hint{margin:2px 0 10px;font-size:13px}
+.planReady{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted);min-height:20px;margin-bottom:10px}.readyBar{flex:1;height:6px;border-radius:9px;background:var(--raise2);overflow:hidden}.readyBar i{display:block;height:100%;background:#5fd3a0;border-radius:9px}
+.planMain{margin-top:auto}.planMore summary{cursor:pointer;color:var(--muted);font-size:13px;margin-top:8px}.planMore .actions{margin-top:8px}
+.planNew{flex:0 0 200px;border:1.5px dashed var(--border);background:none;border-radius:14px;color:var(--muted);font-weight:600;min-height:160px}
+.contactCard small{white-space:pre-line}

@@ -74,9 +74,15 @@ Only me hides a photo from everyone else, including the owner. Crew can react an
 
 The rules live in `service/adventures.py` and `service/photos.py`. Run `python3 -B deckfin-cloud/seed_test_server.py 8791` for a local preview with synthetic accounts.
 
+## Upcoming
+
+Planned adventures sit at the top of Adventures, soonest first, while all voyages are listed. Each card says how soon it starts, the dates, route, boat, how many are aboard and how much of Prepare is ticked, with Prepare and Invite crew at hand; the rest is under More. A plan whose dates have passed moves to the end and asks for its voyage. Choosing one adventure in the filter hides the strip.
+
 ## Getting ready
 
 Prepare, on a planned or recorded adventure, opens shared lists: tasks, provisions, personal kit, the boat check and the safety briefing. Everyone sailing can add a line, say who takes care of it and tick it; the list shows who ticked it. Guests read the lists. A line is removed by its author or the owner. Boat check, safety briefing and personal kit can start from a standard list, a reminder to adapt to the boat rather than a certified checklist.
+
+Availability shows the plan's days, or the voyage's, for everyone with access; each person marks their own as yes, maybe or no. Watches is set by the owner: when the first watch starts, how long each lasts (2, 3, 4 or 6 hours), for how many days and who is in each team; everyone reads the rota, in boat time. Emergency keeps each person's contact ashore, phone and anything the skipper should know. Only that person and the owner see it, not the rest of the crew and not guests. A member who loses access disappears from both.
 
 A plan stays private to its owner until the owner invites someone to it. An invited person sees the plan's name, dates, route, boat and crew names, never its registration or notes. Memories, photos and replays wait for the voyage itself. When the plan is recorded, its lists and members carry over, because the adventure keeps the same ID. `service/adventures.py` keeps the lists in `prepare_items`, a new table that earlier releases ignore.
 

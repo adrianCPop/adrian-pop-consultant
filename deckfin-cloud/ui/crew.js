@@ -67,6 +67,7 @@ const Together=(()=>{
     const section=$('room');
     if(!room){Debrief.draw();Itinerary.draw();Passport.offer()}
     section.hidden=$('roomHead').hidden=$('memoriesTab').hidden=!room;
+    Planner.render();
     $('crewTab').hidden=room?.access!=='owner';
     if(!room)return;
     const state=JSON.stringify(room);

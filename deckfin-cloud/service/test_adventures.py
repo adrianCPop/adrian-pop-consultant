@@ -488,3 +488,81 @@ class PrepareTests(Base):
     def test_invalid_lines_are_refused(self):
         for items, lst in [([], 'tasks'), ([{'text': ' ', 'who': ''}], 'tasks'), ([{'text': 'x' * 201, 'who': ''}], 'tasks'), ([{'text': 'Ok', 'who': ''}], 'weather'), ([{'text': 'Ok'}], 'tasks'), ([{'text': 'Ok', 'who': ''}] * 61, 'tasks')]:
             self.assertEqual(self.add('admin', items, lst)[0], 400, (items[:1], lst))
+
+
+class ReadyTests(Base):
+    def target(self, who):
+        return {} if who == 'admin' else {'host': self.admin}
+
+    def test_everyone_marks_their_own_days_and_sees_the_others(self):
+        self.grant()
+        self.grant(name='Mum', access='guest', who='viewer')
+        self.assertEqual(self.post('prepare-days', 'member', id=ADV, days={'2027-07-03': 'yes', '2027-07-04': 'maybe'}, host=self.admin)[0], 200)
+        status, data = self.post('prepare-days', 'admin', id=ADV, days={'2027-07-03': 'no'})
+        self.assertEqual(status, 200, data)
+        self.assertEqual([(x['name'], x['mine'], x['days']) for x in data['availability']], [('Adrian', True, {'2027-07-03': 'no'}), ('Ana', False, {'2027-07-03': 'yes', '2027-07-04': 'maybe'}), ('Mum', False, {})])
+        self.assertEqual(self.post('prepare-days', 'member', id=ADV, days={'2027-07-04': None}, host=self.admin)[1]['availability'][1]['days'], {'2027-07-03': 'yes'})
+        self.assertEqual(self.post('prepare-days', 'viewer', id=ADV, days={'2027-07-03': 'yes'}, host=self.admin)[0], 403)
+        for days in ({}, {'2027-02-30': 'yes'}, {'2027-07-03': 'sure'}, {'x': 'yes'}):
+            self.assertEqual(self.post('prepare-days', 'admin', id=ADV, days=days)[0], 400, days)
+
+    def test_only_the_owner_sets_the_watches_and_all_read_them(self):
+        self.grant()
+        watch = {'start': '2027-07-03T20:00', 'hours': 3, 'days': 2, 'teams': [['Adrian'], ['Ana', 'Bogdan']]}
+        self.assertEqual(self.post('watch-save', 'member', id=ADV, watch=watch, version=0)[0], 404)
+        status, data = self.post('watch-save', 'admin', id=ADV, watch=watch, version=0)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(self.seen()[1]['watch'], {**watch, 'version': 1})
+        self.assertEqual(self.post('watch-save', 'admin', id=ADV, watch=watch, version=0)[0], 409)
+        for bad in ({**watch, 'hours': 5}, {**watch, 'teams': [['Adrian']]}, {**watch, 'start': '2027-07-03T20:30'}, {**watch, 'days': 31}, {**watch, 'teams': [['Adrian'], [' ']]}):
+            self.assertEqual(self.post('watch-save', 'admin', id=ADV, watch=bad, version=1)[0], 400, bad)
+        self.assertIsNone(self.post('watch-save', 'admin', id=ADV, watch=None, version=1)[1]['watch'])
+
+    def test_emergency_details_reach_only_their_author_and_the_owner(self):
+        self.grant()
+        self.grant(name='Bogdan', who='viewer')
+        contact = {'contact': 'Maria Pop', 'relation': 'Mother', 'phone': '+40 721 000 000', 'medical': 'Allergic to penicillin'}
+        status, data = self.post('emergency-save', 'member', id=ADV, contact=contact, host=self.admin)
+        self.assertEqual(status, 200, data)
+        self.assertEqual([(x['name'], x['phone'], x['mine']) for x in data['emergency']], [('Ana', '+40 721 000 000', True)])
+        self.assertEqual(self.seen('viewer')[1]['emergency'], [])
+        self.assertNotIn('penicillin', json.dumps(self.seen('viewer')[1]))
+        self.assertEqual([x['medical'] for x in self.get('adventure', 'admin', id=ADV)[1]['emergency']], ['Allergic to penicillin'])
+        self.assertEqual(self.post('emergency-save', 'member', id=ADV, contact={**contact, 'phone': 'call me'}, host=self.admin)[0], 400)
+        self.assertEqual(self.post('emergency-save', 'member', id=ADV, contact=None, host=self.admin)[1]['emergency'], [])
+
+    def test_a_revoked_member_disappears_from_days_and_contacts(self):
+        ref = self.grant()
+        self.post('prepare-days', 'member', id=ADV, days={'2027-07-03': 'yes'}, host=self.admin)
+        self.post('emergency-save', 'member', id=ADV, contact={'contact': 'Maria', 'relation': '', 'phone': '+40 721', 'medical': ''}, host=self.admin)
+        self.post('adventure-revoke', 'admin', id=ADV, ref=ref)
+        data = self.get('adventure', 'admin', id=ADV)[1]
+        self.assertEqual(([x['name'] for x in data['availability']], data['emergency']), (['Adrian'], []))
+
+    def test_leaving_or_becoming_a_guest_removes_emergency_details(self):
+        ref = self.grant()
+        contact = {'contact': 'Maria', 'relation': '', 'phone': '+40 721 000', 'medical': 'Insulin\n  twice a day'}
+        self.assertEqual(self.post('emergency-save', 'member', id=ADV, contact=contact, host=self.admin)[1]['emergency'][0]['medical'], 'Insulin\ntwice a day')
+        self.assertEqual(self.get('adventure', 'admin', id=ADV)[1]['emergencyMissing'], [])
+        self.post('prepare-days', 'member', id=ADV, days={'2027-07-03': 'yes'}, host=self.admin)
+        self.post('adventure-access', 'admin', id=ADV, ref=ref, access='guest')
+        data = self.get('adventure', 'admin', id=ADV)[1]
+        self.assertEqual((data['emergency'], data['emergencyMissing']), ([], []))
+        self.assertEqual([(x['name'], x['sailing'], x['days']) for x in data['availability']], [('Adrian', True, {}), ('Ana', False, {})])
+        self.post('adventure-access', 'admin', id=ADV, ref=ref, access='crew')
+        self.assertEqual(self.get('adventure', 'admin', id=ADV)[1]['emergencyMissing'], ['Ana'])
+        self.post('prepare-days', 'member', id=ADV, days={'2027-07-03': 'yes'}, host=self.admin)
+        self.post('emergency-save', 'member', id=ADV, contact=contact, host=self.admin)
+        self.post('adventure-revoke', 'admin', id=ADV, ref=ref)
+        with self.app.db() as c:
+            self.assertEqual([c.execute(f'SELECT count(*) FROM {t}').fetchone()[0] for t in ('emergency_contacts', 'prepare_days')], [0, 0])
+        self.assertEqual(self.post('emergency-save', 'member', id=ADV, contact={**contact, 'phone': '(((((('}, host=self.admin)[0], 404)
+
+    def test_a_cleared_rota_is_not_brought_back_by_an_older_tab(self):
+        watch = {'start': '2027-07-03T20:00', 'hours': 3, 'days': 2, 'teams': [['A'], ['B']]}
+        self.post('watch-save', 'admin', id=ADV, watch=watch, version=0)
+        data = self.post('watch-save', 'admin', id=ADV, watch=None, version=1)[1]
+        self.assertEqual((data['watch'], data['watchVersion']), (None, 2))
+        self.assertEqual(self.post('watch-save', 'admin', id=ADV, watch=watch, version=1)[0], 409)
+        self.assertEqual(self.post('watch-save', 'admin', id=ADV, watch={**watch, 'hours': 3.0}, version=2)[0], 400)
+        self.assertEqual(self.post('emergency-save', 'admin', id=ADV, contact={'contact': 'M', 'relation': '', 'phone': '.....', 'medical': ''})[0], 400)

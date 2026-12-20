@@ -50,6 +50,9 @@ def init(c):
   CREATE INDEX IF NOT EXISTS marker_adventure ON markers(owner,adventure,ts);
   CREATE TABLE IF NOT EXISTS prepare_items(id TEXT PRIMARY KEY,owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,list TEXT NOT NULL,text TEXT NOT NULL,who TEXT NOT NULL,done INTEGER NOT NULL,done_by INTEGER,author INTEGER NOT NULL,created INTEGER NOT NULL,version INTEGER NOT NULL);
   CREATE INDEX IF NOT EXISTS prepare_items_adventure ON prepare_items(owner,adventure);
+  CREATE TABLE IF NOT EXISTS prepare_days(owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,uid INTEGER NOT NULL REFERENCES users(id),day TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('yes','maybe','no')),PRIMARY KEY(owner,adventure,uid,day));
+  CREATE TABLE IF NOT EXISTS watch_plans(owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,row TEXT NOT NULL,version INTEGER NOT NULL,PRIMARY KEY(owner,adventure));
+  CREATE TABLE IF NOT EXISTS emergency_contacts(owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,uid INTEGER NOT NULL REFERENCES users(id),row TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(owner,adventure,uid));
   CREATE TABLE IF NOT EXISTS manual_legs(id TEXT PRIMARY KEY,owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,row TEXT NOT NULL,version INTEGER NOT NULL);
   CREATE INDEX IF NOT EXISTS manual_adventure ON manual_legs(owner,adventure);
   """)
@@ -176,6 +179,7 @@ def view(c, u, owner, ident):
     if plan is not None:
         result['planned'] = {k: plan.get(k, '') for k in ('start', 'end', 'from', 'to')}
     result['prepare'] = prepare_list(c, u, owner, ident, names)
+    ready(c, u, owner, ident, level, result)
     result['markers'] = [dict(x) for x in c.execute('SELECT id,leg,ts,title,note,version FROM markers WHERE owner=? AND adventure=? ORDER BY ts,id', (owner, ident)) if x['leg'] in present]
     result['manual'] = manual(c, owner, ident)
     photos.attach(c, u, owner, ident, rows, names, result)
@@ -364,6 +368,7 @@ def managed(c, u, data, extra=()):
 def revoke(c, u, data):
     m = managed(c, u, data)
     c.execute('UPDATE adventure_members SET revoked=1 WHERE ref=?', (m['ref'],))
+    forget_person(c, u['id'], m['adventure'], m['uid'], days=True)
     if m['uid'] is None and not c.execute('SELECT 1 FROM adventure_members WHERE owner=? AND crew_ref=? AND uid IS NULL AND revoked=0', (u['id'], m['crew_ref'])).fetchone():
         close_links(c, u['id'], m['crew_ref'])
     return {'ok': True}
@@ -374,6 +379,8 @@ def change_access(c, u, data):
     if data['access'] not in ACCESS:
         raise ValueError()
     c.execute('UPDATE adventure_members SET access=? WHERE ref=?', (data['access'], m['ref']))
+    if data['access'] == 'guest':
+        forget_person(c, u['id'], m['adventure'], m['uid'], days=True)
     return {'ok': True}
 
 
@@ -608,7 +615,147 @@ def prepare_delete(app, c, u, data):
     return view(c, u, owner, ident)
 
 
+# Who can sail when, the watch rota, and who to call ashore.
+STATES = ('yes', 'maybe', 'no')
+WATCH_HOURS = (2, 3, 4, 6)
+
+
+def aboard(c, owner, ident):
+    """The owner and every member who still has access, by account."""
+    people = {owner: owner_name(c, owner, ident)}
+    for m in c.execute('SELECT uid,name FROM adventure_members WHERE owner=? AND adventure=? AND uid IS NOT NULL AND revoked=0 ORDER BY created', (owner, ident)):
+        people[m['uid']] = m['name']
+    return people
+
+
+def forget_person(c, owner, ident, uid, days=False):
+    """Someone who no longer sails leaves no emergency details behind, and on leaving no marked days."""
+    if uid is None:
+        return
+    c.execute('DELETE FROM emergency_contacts WHERE owner=? AND adventure=? AND uid=?', (owner, ident, uid))
+    if days:
+        c.execute('DELETE FROM prepare_days WHERE owner=? AND adventure=? AND uid=?', (owner, ident, uid))
+
+
+def ready(c, u, owner, ident, level, result):
+    people = aboard(c, owner, ident)
+    sailing = {owner} | {m['uid'] for m in c.execute("SELECT uid FROM adventure_members WHERE owner=? AND adventure=? AND uid IS NOT NULL AND revoked=0 AND access='crew'", (owner, ident))}
+    days = {}
+    for x in c.execute('SELECT uid,day,state FROM prepare_days WHERE owner=? AND adventure=? ORDER BY day', (owner, ident)):
+        if x['uid'] in people:
+            days.setdefault(x['uid'], {})[x['day']] = x['state']
+    result['availability'] = [{'name': name, 'mine': uid == u['id'], 'sailing': uid in sailing, 'days': days.get(uid, {})} for uid, name in people.items()]
+    watch = c.execute('SELECT row,version FROM watch_plans WHERE owner=? AND adventure=?', (owner, ident)).fetchone()
+    rota = json.loads(watch['row']) if watch else None
+    result['watch'] = {**rota, 'version': watch['version']} if rota else None
+    result['watchVersion'] = watch['version'] if watch else 0
+    # Emergency details: each person sees their own, the owner sees everyone's. Nobody else.
+    found = c.execute('SELECT uid,row,updated FROM emergency_contacts WHERE owner=? AND adventure=?' + ('' if level == 'owner' else ' AND uid=?'), (owner, ident) if level == 'owner' else (owner, ident, u['id'])).fetchall()
+    result['emergency'] = [{'name': people[x['uid']], 'mine': x['uid'] == u['id'], 'updated': x['updated'], **json.loads(x['row'])} for x in found if x['uid'] in people]
+    if level == 'owner':
+        given = {x['uid'] for x in found}
+        result['emergencyMissing'] = [people[uid] for uid in people if uid in sailing and uid != owner and uid not in given]
+
+
+def day_of(value):
+    if not isinstance(value, str) or not re.fullmatch(r'\d{4}-\d\d-\d\d', value) or not '1950' <= value[:4] <= '2100':
+        raise ValueError()
+    date.fromisoformat(value)
+    return value
+
+
+def save_days(app, c, u, data):
+    """Mark your own days: yes, maybe, no, or None to clear one."""
+    if set(data) - {'account', 'host', 'id', 'days'}:
+        raise ValueError()
+    owner, ident, _, _ = contributor(c, u, data, plan=True)
+    days = data['days']
+    if not isinstance(days, dict) or not 1 <= len(days) <= 62 or any(v is not None and v not in STATES for v in days.values()):
+        raise ValueError()
+    for day in days:
+        day_of(day)
+    if not app.rate('prepare:' + str(u['id']), 60, 60):
+        raise Refused(429, 'Try again in a minute')
+    for day, state in days.items():
+        if state is None:
+            c.execute('DELETE FROM prepare_days WHERE owner=? AND adventure=? AND uid=? AND day=?', (owner, ident, u['id'], day))
+        else:
+            c.execute('INSERT INTO prepare_days VALUES(?,?,?,?,?) ON CONFLICT(owner,adventure,uid,day) DO UPDATE SET state=excluded.state', (owner, ident, u['id'], day, state))
+    if c.execute('SELECT count(*) FROM prepare_days WHERE owner=? AND adventure=? AND uid=?', (owner, ident, u['id'])).fetchone()[0] > 120:
+        raise Refused(409, 'Up to 120 days can be marked')
+    return view(c, u, owner, ident)
+
+
+def save_watch(app, c, u, data):
+    """The owner sets the rota: when it starts, how long a watch is, and who is in each team."""
+    if set(data) != {'account', 'id', 'watch', 'version'}:
+        raise ValueError()
+    ident = identifier(data['id'])
+    access(c, u, u['id'], ident, plan=True)
+    version, watch = whole(data['version']), data['watch']
+    old = c.execute('SELECT version FROM watch_plans WHERE owner=? AND adventure=?', (u['id'], ident)).fetchone()
+    if (old['version'] if old else 0) != version:
+        raise Refused(409, 'The watches changed. Reload before saving.')
+    if not app.rate('prepare:' + str(u['id']), 60, 60):
+        raise Refused(429, 'Try again in a minute')
+    if watch is None:
+        # Keep the row, so an older tab cannot bring back the rota with a reused version.
+        c.execute('INSERT INTO watch_plans VALUES(?,?,?,?) ON CONFLICT(owner,adventure) DO UPDATE SET row=excluded.row,version=excluded.version', (u['id'], ident, 'null', version + 1))
+        return view(c, u, u['id'], ident)
+    if not isinstance(watch, dict) or set(watch) != {'start', 'hours', 'days', 'teams'}:
+        raise ValueError()
+    start, hours, days, teams = watch['start'], watch['hours'], watch['days'], watch['teams']
+    if not isinstance(start, str) or not re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:00', start) or not 0 <= int(start[11:13]) <= 23:
+        raise ValueError()
+    day_of(start[:10])
+    if type(hours) is not int or hours not in WATCH_HOURS or isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 30:
+        raise ValueError()
+    if not isinstance(teams, list) or not 2 <= len(teams) <= 4 or any(not isinstance(t, list) or not 1 <= len(t) <= 10 for t in teams):
+        raise ValueError()
+    clean = [[words(name, 100) for name in team] for team in teams]
+    row = {'start': start, 'hours': hours, 'days': days, 'teams': clean}
+    c.execute('INSERT INTO watch_plans VALUES(?,?,?,?) ON CONFLICT(owner,adventure) DO UPDATE SET row=excluded.row,version=excluded.version', (u['id'], ident, json.dumps(row), version + 1))
+    return view(c, u, u['id'], ident)
+
+
+def lines(value, limit):
+    """Free text that keeps its line breaks, for a list of medication for example."""
+    if not isinstance(value, str) or len(value.strip()) > limit:
+        raise ValueError()
+    return '\n'.join(' '.join(line.split()) for line in value.strip().splitlines())[:limit]
+
+
+def save_emergency(app, c, u, data):
+    """Your own contact ashore and anything the crew should know. Only you and the owner see it."""
+    if set(data) - {'account', 'host', 'id', 'contact'}:
+        raise ValueError()
+    item = data['contact']
+    if item is None:
+        # Anyone may remove their own details, also after becoming a guest.
+        owner = whole(data['host']) if 'host' in data else u['id']
+        ident = identifier(data['id'])
+        access(c, u, owner, ident, plan=True)
+        if not app.rate('prepare:' + str(u['id']), 60, 60):
+            raise Refused(429, 'Try again in a minute')
+        c.execute('DELETE FROM emergency_contacts WHERE owner=? AND adventure=? AND uid=?', (owner, ident, u['id']))
+        return view(c, u, owner, ident)
+    owner, ident, _, _ = contributor(c, u, data, plan=True)
+    if not isinstance(item, dict) or set(item) != {'contact', 'relation', 'phone', 'medical'}:
+        raise ValueError()
+    phone = words(item['phone'], 40)
+    if not re.fullmatch(r'[+0-9 ()./-]{5,40}', phone) or sum(ch.isdigit() for ch in phone) < 5:
+        raise ValueError()
+    row = {'contact': words(item['contact'], 100), 'relation': prepare_text(item['relation'], 60), 'phone': phone, 'medical': lines(item['medical'], 500)}
+    if not app.rate('prepare:' + str(u['id']), 60, 60):
+        raise Refused(429, 'Try again in a minute')
+    c.execute('INSERT INTO emergency_contacts VALUES(?,?,?,?,?) ON CONFLICT(owner,adventure,uid) DO UPDATE SET row=excluded.row,updated=excluded.updated', (owner, ident, u['id'], json.dumps(row), int(time.time())))
+    return view(c, u, owner, ident)
+
+
 WRITES = {
+    'prepare-days': save_days,
+    'watch-save': save_watch,
+    'emergency-save': save_emergency,
     'prepare-add': prepare_add,
     'prepare-save': prepare_save,
     'prepare-delete': prepare_delete,

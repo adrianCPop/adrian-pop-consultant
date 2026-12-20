@@ -27,6 +27,10 @@
   </div>
   <section id="overview" hidden>
     <div class="sidehead overviewHead"><label id="tripFilterLabel" hidden>Sailing trip <select id="tripFilter"></select></label><button id="reloadAtlas">Refresh</button></div>
+    <section id="planSection" aria-labelledby="planHeading" hidden>
+      <div class="sidehead"><div><div class="eyebrow">Next on the water</div><h2 id="planHeading">Upcoming</h2></div><small>Only you and the people you invite see a plan</small></div>
+      <div id="planList"></div>
+    </section>
     <section id="roomHead" aria-labelledby="roomTitle" hidden>
       <div class="sidehead roomHero">
         <img id="roomCover" alt="" hidden draggable="false">
@@ -66,10 +70,6 @@
       </form>
       <p id="roomMsg" class="hint" role="status"></p>
       <div id="memoryList"></div>
-    </section>
-    <section id="planSection" hidden>
-      <div class="sidehead"><h2>Planned adventures</h2><small>Private · Excluded from sailing totals</small></div>
-      <div id="planList"></div>
     </section>
     <p class="hint">GPS totals exclude manual legs. Map tiles share the viewed area with OpenStreetMap. Marine adds OpenSeaMap seamarks where available, for review only.</p>
   </section>
@@ -365,7 +365,7 @@
   <div id="prepareItems"></div>
   <button id="prepareStandard" type="button" hidden>Start from the standard list</button>
   <form id="prepareForm" class="prepareAdd"><input id="prepareText" maxlength="200" placeholder="Add a line…" aria-label="New line" required><select id="prepareWho" aria-label="Who takes care of it"></select><button class="primary">Add</button></form>
-  <p class="hint">Everyone sailing can add and tick lines. Guests can only read them. The standard lists are reminders to adapt to your boat.</p>
+  <p class="hint" id="prepareNote">Everyone sailing can add and tick lines. Guests can only read them. The standard lists are reminders to adapt to your boat.</p>
 </dialog>
 <dialog id="peopleDialog" class="sheet" aria-labelledby="peopleTitle">
   <form id="peopleForm"><div class="full"><div class="eyebrow">People aboard</div><h2 id="peopleTitle"></h2><p id="peopleWhen" class="hint"></p></div>
