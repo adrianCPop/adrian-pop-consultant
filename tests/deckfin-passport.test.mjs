@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
+const require=createRequire(import.meta.url),P=require('../deckfin-cloud/ui/passport.js');
+const Activity=require('../deckfin-cloud/ui/activity.js'),Sailing=require('../deckfin-cloud/ui/sailing.js');
+
+test('the service measures voyages exactly like the replay',()=>{
+  const points=[];let ts=Date.UTC(2026,11,5,15);
+  for(let i=0;i<900;i++){ts+=i===400?1800000:60000;points.push({ts,lat:28+Math.sin(i/90)*.3,lon:179.6+i*.002>180?179.6+i*.002-360:179.6+i*.002,sog:5+Math.sin(i/7)})}
+  const py="import json,os,sys;os.environ['DECKFIN_DB']='/nonexistent/x';sys.path.insert(0,sys.argv[1]);import adventures,passport;m=passport.measure([(p['ts'],p['lat'],p['lon'],p['sog']) for p in json.load(sys.stdin)],900);print(json.dumps(m))";
+  const got=JSON.parse(execFileSync('python3',['-B','-c',py,fileURLToPath(new URL('../deckfin-cloud/service',import.meta.url))],{input:JSON.stringify(points)}));
+  const seg=Activity.segment(points,0,points.length-1),sun=Sailing.summary(points);
+  assert.ok(Math.abs(got.distance-seg.distance)<1e-9);assert.equal(got.elapsed,sun.dayMs+sun.nightMs);assert.equal(got.peak,seg.peak);
+  assert.ok(sun.nightMs>0&&sun.dayMs>0);assert.ok(Math.abs(got.nightMs-sun.nightMs)<5,got.nightMs+' '+sun.nightMs);
+  assert.equal(got.runs.length,2);assert.ok(got.line.flat().length<230);
+});
+const leg=(o={})=>({leg:'a',own:true,title:'Sail',adventure:null,date:'2026-12-05',boat:'Little Mia',boatModel:'C42',boatLength:12.9,from:'A',to:'B',crew:[],role:'Crew',aboard:true,counts:true,overlap:null,gps:10,gpsDays:1,log:null,start:1,end:2,distance:10,confirmed:0,elapsed:3600000,nightMs:0,peak:7,days:{'2026-12-05':10},line:[],startAt:[28,-16],endAt:[28.1,-16.5],...o});
+test('totals, boats, people and records use counted voyages only',()=>{
+  const ana={id:'1',name:'Ana'},legs=[leg({crew:[ana]}),leg({leg:'b',distance:20,crew:[ana,{id:'2',name:'Bo'}],days:{'2026-12-05':.5,'2026-12-06':19.5},peak:null,boat:'little mia '}),leg({leg:'c',aboard:false,distance:0,crew:[ana]}),leg({leg:'d',distance:0,counts:false,overlap:'a',crew:[ana]})];
+  const t=P.totals(legs);
+  assert.deepEqual([t.voyages,t.miles,t.days,t.best],[2,30,2,['2026-12-06',19.5]]);
+  assert.deepEqual(P.boats(legs).map(b=>[b.miles,b.voyages]),[[30,2]]);
+  assert.deepEqual(P.crew(legs).map(c=>[c.name,c.miles]),[['Ana',30],['Bo',20]]);
+  assert.equal(P.records(legs).longest.leg,'b');assert.equal(P.records(legs).fastest.leg,'a');assert.equal(P.records(legs).night,null);
+});
+test('a second recording adds no voyage, sea day or passage',()=>{
+  const log={role:'Skipper',days:1,miles:70,planned:65,tidal:false,small:true,overnight:true};
+  const legs=[leg({log,confirmed:70}),leg({leg:'b',log,confirmed:.2,distance:.2,counts:false,overlap:'a'}),leg({leg:'c',log:{...log,miles:41},confirmed:41,distance:0,date:'2026-12-09'})];
+  assert.equal(P.totals(legs).voyages,2);assert.deepEqual(P.logRows(legs).map(r=>[r.days,r.planned]),[[1,65],[0,0],[1,65]]);
+  assert.deepEqual(legs.map(P.status),['Confirmed','Same hours as another recording','Confirmed']);
+});
+test('stops within a mile are one place, across the date line too',()=>{
+  const legs=[leg({startAt:[28,179.995],endAt:[28.1,-16.5]}),leg({leg:'b',startAt:[28.1,-16.505],endAt:[28,-179.995]})];
+  const s=P.stops(legs,[{id:'p',lat:28.1,lon:-16.5,name:'Port',island:'',country:'ES'}]);
+  assert.equal(s.length,2);assert.equal(s.find(x=>x.place).visits.size,2);
+});
+test('the CSV keeps estimates apart and defuses formulas',()=>{
+  const out=P.csv([leg({title:'=HYPERLINK("x")',from:'A, B'}),leg({leg:'b',confirmed:9,log:{days:1}})]).split('\r\n');
+  assert.equal(out.length,3);assert.match(out[1],/"'=HYPERLINK\(""x""\)"/);assert.match(out[1],/"A, B".*GPS estimate$/);assert.match(out[2],/,9,1,.*Confirmed$/);
+});

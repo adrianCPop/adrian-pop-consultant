@@ -403,7 +403,7 @@ def delete_memory(c, u, data):
 
 
 # HTTP ------------------------------------------------------------------------
-READS = ('adventure', 'adventure-track')
+READS = ('adventure', 'adventure-track', 'passport')
 WRITES = {
     'adventure-invite': invite,
     'adventure-join': lambda app, c, u, data: join(c, u, data),
@@ -416,11 +416,17 @@ WRITES = {
 
 # Photos build on this module, so they register after it is complete.
 import photos  # noqa: E402
+import passport  # noqa: E402
 WRITES.update(photos.WRITES)
+WRITES.update(passport.WRITES)
 
 
 def get(c, u, name, query):
     """query: parse_qs result. Returns the JSON body or raises."""
+    if name == 'passport':
+        if query:
+            raise Refused(400, 'Invalid query')
+        return passport.view(c, u)
     allowed = {'owner', 'id'} | ({'leg'} if name == 'adventure-track' else set())
     if set(query) - allowed or any(len(v) != 1 for v in query.values()):
         raise Refused(400, 'Invalid query')
@@ -441,11 +447,13 @@ def post(app, c, u, name, data):
         raise Refused(403, 'Account mismatch')
     if name == 'adventure-join' and not app.rate('join:' + str(u['id']), 20, 300):
         raise Refused(429, 'Try again later')
+    if name == 'passport-leg':
+        passport.collect(c, u)  # Measure long tracks before taking the write lock.
     c.execute('BEGIN IMMEDIATE')
     try:
         result = WRITES[name](app, c, u, data)
         c.commit()
-        return result
+        return result() if callable(result) else result
     except (Refused, ValueError, KeyError, TypeError, sqlite3.Error):
         c.rollback()
         raise

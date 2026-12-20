@@ -128,6 +128,7 @@ const Together=(()=>{
     const id=Passage.groupOf(t)?.id;
     if(!id){if(room&&views.hidden)enter(null);return}
     if(room?.id===id)return;
+    if(room&&views.hidden)enter(null); // Never offer the previous voyage's adventure meanwhile.
     const data=await api(query('adventure',{id}));
     if(same(current,t)&&views.hidden)enter(data)
   }

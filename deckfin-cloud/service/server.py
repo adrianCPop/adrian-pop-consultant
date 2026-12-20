@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 from http.cookies import SimpleCookie
 from contextlib import contextmanager
-import adventures, photos
+import adventures, photos, passport
 ROOT=Path(__file__).parent
 DB=os.getenv('DECKFIN_DB','/data/deckfin.sqlite3')
 ORIGIN=os.getenv('DECKFIN_ORIGIN','https://adrianpop.tech')
@@ -32,7 +32,7 @@ def init():
   CREATE TABLE IF NOT EXISTS logbook(uid INTEGER NOT NULL,key TEXT NOT NULL,row TEXT NOT NULL,version INTEGER NOT NULL,PRIMARY KEY(uid,key));
   CREATE TABLE IF NOT EXISTS plans(uid INTEGER NOT NULL,id TEXT NOT NULL,row TEXT NOT NULL,version INTEGER NOT NULL,PRIMARY KEY(uid,id));
   """)
-  adventures.init(c);photos.init(c)
+  adventures.init(c);photos.init(c);passport.init(c)
   admins=c.execute("SELECT id FROM users WHERE role='admin' AND active=1").fetchall()
   if len(admins)==1:
    for row in c.execute("SELECT hash FROM invites WHERE role='member' AND used=0 AND expires>?",(int(time.time()),)).fetchall():
@@ -151,6 +151,7 @@ class H(BaseHTTPRequestHandler):
   try:self.post()
   except (ValueError,TypeError,KeyError,json.JSONDecodeError):self.err(400,'Invalid input')
   except sqlite3.IntegrityError:self.err(409,'Already exists')
+  except sqlite3.OperationalError:self.err(503,'Busy. Try again in a moment.')
  def post(self):
   path=urlsplit(self.path).path
   if not path.startswith(BASE+'api/'):self.err(404,'Not found');return

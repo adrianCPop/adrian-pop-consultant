@@ -143,6 +143,29 @@ async function open(base,jar={},suffix=''){
 
     // Unsaved log edits survive access changes.
     owner.$('logForm').elements.notes.value='Unsaved';owner.$('logForm').dataset.dirty='1';
+    // Passport: the same legs count for owner and crew, each confirms their own, guests have none.
+    ana.$('passportTab').click();
+    await until('crew passport',()=>!ana.$('passport').hidden&&ana.$('history').querySelectorAll('.historyRow').length===2);
+    const miles=p=>p.$('passportTotals').querySelector('b').textContent;
+    assert.ok(+miles(ana)>20);assert.equal(ana.$('overview').hidden&&ana.$('replayView').hidden,true);
+    assert.doesNotMatch(ana.text('passport'),/SECRET|Private outing|adrian@example/);assert.match(ana.text('mates'),/Adrian/);assert.doesNotMatch(ana.text('mates'),/Ana Test/);
+    assert.equal(ana.$('stamps').querySelectorAll('.stamp').length,1);assert.match(ana.text('fleet'),/Little Mia/);
+    const act=(p,name)=>[...p.$('passport').querySelectorAll('button')].find(b=>b.textContent===name);
+    act(ana,'Confirm').click();assert.equal(ana.$('claimDialog').open,true);ana.$('claimForm').elements.miles.value='10.5';ana.$('claimForm').requestSubmit();
+    await until('confirmed',()=>!ana.$('claimDialog').open&&/10\.50/.test(ana.text('passportTotals')));assert.match(ana.text('history'),/Confirmed/);
+    act(ana,'Name it').click();ana.$('placeForm').elements.namedItem('name').value='Los Cristianos';ana.$('placeForm').elements.country.value='ES';ana.$('placeForm').requestSubmit();
+    await until('place',()=>!ana.$('placeDialog').open&&/Spain/.test(ana.text('visited')));
+    assert.match(ana.text('cv'),/Los|Logbook/);assert.match(ana.text('cv'),/GPS estimate/);
+    act(ana,'I was not aboard').click();await until('left out',()=>/Not aboard/.test(ana.text('history')));
+    act(ana,'I was aboard').click();await until('back in',()=>!/Not aboard/.test(ana.text('history')));
+    const before=miles(ana);guest.$('passportTab').click();
+    await until('guest passport',()=>!guest.$('passport').hidden&&/Import a GPX or join/.test(guest.text('history')));
+    owner.$('passportTab').click();await until('owner passport',()=>owner.$('history').querySelectorAll('.historyRow').length===3);
+    assert.ok(+miles(owner)>+before);assert.doesNotMatch(owner.text('history'),/10\.50/);
+    act(owner,'Review').click();await until('own voyage opens in the logbook',()=>!owner.$('replayView').hidden&&!owner.$('seaLog').hidden&&owner.$('passport').hidden);
+    ana.$('overviewTab').click();guest.$('overviewTab').click();owner.$('overviewTab').click();
+    await until('overviews',()=>[ana,guest,owner].every(p=>!p.$('overview').hidden&&p.$('passport').hidden&&!p.$('room').hidden));
+
     // Moderation and revocation.
     const theirs=()=>[...owner.$('memoryList').querySelectorAll('.memory')].find(n=>/Coffee/.test(n.textContent));
     assert.deepEqual([...theirs().querySelectorAll('.memoryHead button')].map(b=>b.textContent),['Remove']);

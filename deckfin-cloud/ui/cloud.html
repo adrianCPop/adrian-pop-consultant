@@ -22,6 +22,7 @@
     <button id="crewTab" aria-haspopup="dialog" hidden>Crew</button>
     <button id="replayTab" aria-pressed="true">Replay</button>
     <button id="logbookTab" aria-pressed="false">Logbook</button>
+    <button id="passportTab" aria-pressed="false">Passport</button>
   </div>
   <section id="overview" hidden>
     <div class="sidehead overviewHead"><label id="tripFilterLabel" hidden>Sailing trip <select id="tripFilter"></select></label><button id="reloadAtlas">Refresh</button></div>
@@ -57,6 +58,28 @@
       <div id="planList"></div>
     </section>
     <p class="hint">Only GPX and device tracks count toward totals. Map tiles share the viewed area with OpenStreetMap.</p>
+  </section>
+  <section id="passport" aria-labelledby="passportName" hidden>
+    <div class="passportHead">
+      <div><div class="eyebrow">Sailing Passport</div><h2 id="passportName"></h2><button id="renamePassport" class="plain">Name on my CV</button>
+        <form id="nameForm" hidden><input name="holder" maxlength="100" aria-label="Name on my CV" autocomplete="name"><button>Save</button></form></div>
+      <div id="stamps"></div>
+    </div>
+    <p id="passportMsg" class="hint" role="status"></p>
+    <div id="passportTotals" class="tiles"></div>
+    <p class="hint">GPS miles are automatic estimates from your recordings and the adventures you sailed as crew. Every recorded hour counts once, even with several recordings. Only voyages you confirm count as experience.</p>
+    <div id="passportWorld"><canvas id="passportMap" aria-label="Map of all your voyages, north up"></canvas>
+      <label class="basemap"><input type="checkbox" id="passportTiles"> Map tiles</label>
+      <div class="tools"><button id="worldFit">Fit</button><button id="worldOut" aria-label="Zoom out">−</button><button id="worldIn" aria-label="Zoom in">+</button></div>
+      <a id="passportCredit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a></div>
+    <div class="passportGrid">
+      <section><h3>Records</h3><div id="recordList" class="tiles"></div></section>
+      <section><h3>Sailed together</h3><div id="mates"></div></section>
+      <section><h3>Boats</h3><div id="fleet"></div></section>
+      <section><h3>Ports and places</h3><div id="visited"></div><div id="placeList"></div><p class="hint">Places are where voyages start and end. Name each one once.</p></section>
+    </div>
+    <section><h3>Yachtmaster Offshore · Sail</h3><div id="passportGoals"></div><p class="hint">Personal targets from your confirmed voyages in the past 10 years. Verify eligibility against the RYA requirements.</p></section>
+    <section><div class="sidehead"><h3>Sailing history</h3><div class="actions"><button id="printCv" class="primary" disabled>Sailing CV · PDF</button><button id="logCsv" disabled>Logbook CSV</button></div></div><div id="history"></div></section>
   </section>
   <div class="workspace" id="replayView">
     <aside>
@@ -248,6 +271,27 @@
     </div>
   </form>
 </dialog>
+<dialog id="claimDialog" class="sheet" aria-labelledby="claimTitle">
+  <form id="claimForm">
+    <div class="full"><div class="eyebrow">Confirm your experience</div><h2 id="claimTitle"></h2></div>
+    <label>My role<select name="role"><option>Crew</option><option>Watch leader</option><option>Skipper</option></select></label>
+    <label>Sea days<input name="days" type="number" step="1" min="0" max="366" required></label>
+    <label>Logged NM<input name="miles" type="number" step=".01" min="0" max="50000" required></label>
+    <label>Planned NM<input name="planned" type="number" step=".01" min="0" max="50000" required></label>
+    <label class="check"><input name="tidal" type="checkbox"> Tidal waters</label><label class="check"><input name="small" type="checkbox"> Under 24 m LOA</label><label class="check"><input name="overnight" type="checkbox"> Overnight passage</label>
+    <p class="hint full">Only you see this. A confirmed entry stays in your passport even if the adventure is no longer shared with you.</p>
+    <p id="claimOverlap" class="hint full" hidden>Enter the whole voyage. Hours that another recording already covers are not counted twice.</p>
+    <p id="claimMsg" class="full" role="alert"></p>
+    <div class="actions full"><button class="primary">Confirm voyage</button><button id="unclaim" type="button">Back to estimate</button><button id="cancelClaim" type="button">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="placeDialog" class="sheet" aria-labelledby="placeTitle">
+  <form id="placeForm"><h2 id="placeTitle" class="full">Name this place</h2>
+    <label class="full">Port or anchorage<input name="name" maxlength="100" required></label>
+    <label>Island<input name="island" maxlength="100"></label><label>Country<select name="country"><option value="">Choose…</option></select></label>
+    <p id="placeMsg" class="full" role="alert"></p>
+    <div class="actions full"><button class="primary">Save place</button><button id="removePlace" type="button">Remove name</button><button id="cancelPlace" type="button">Cancel</button></div></form>
+</dialog>
 <dialog id="photoDialog" aria-labelledby="photoTitle">
   <form id="photoPick">
     <h2 id="photoTitle">Add photos</h2>
@@ -303,4 +347,4 @@
   <form id="crewLookup"><label>Email address<input id="crewEmail" type="email" placeholder="Optional for a new link" autocomplete="off" maxlength="240"></label><button class="primary">Continue</button></form>
   <div id="crewResult" aria-live="polite"></div>
   <p class="hint">Invitations expire in 24 hours. Anyone with the link can register once. Verify the account with your friend before sharing your private log.</p>
-</dialog><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="theme.js"></script><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="adventures.js"></script><script src="planner.js"></script><script src="exif.js"></script><script src="gallery.js"></script><script src="crew.js"></script><script src="cloud.js"></script></body></html>
+</dialog><article id="cv" aria-hidden="true"></article><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="theme.js"></script><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="adventures.js"></script><script src="planner.js"></script><script src="exif.js"></script><script src="gallery.js"></script><script src="crew.js"></script><script src="passport.js"></script><script src="cloud.js"></script></body></html>

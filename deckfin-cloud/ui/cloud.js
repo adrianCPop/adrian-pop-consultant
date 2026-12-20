@@ -59,6 +59,7 @@ async function start(){
     await Passage.sync();
     await loadTrips();if(!viewing?.adventure)await loadDevices();
     if(!$('admin').hidden)await admin();
+    if(viewing&&!viewing.adventure)$('passportTab').hidden=true;
     if(!trips.length||viewing?.adventure)showOverview(true);
   }catch(e){msg(e)}
 }
@@ -486,7 +487,7 @@ function basemap(g,w,h,ox,oy,level=zoom,enabled=$('tiles').checked){
       let img=cache.get(key);
       if(!img){
         if(cache.size>=180)cache.delete(cache.keys().next().value);
-        img=new Image();img.referrerPolicy='origin';img.onload=()=>{if(views&&!views.hidden)drawAtlas();else drawMap()};
+        img=new Image();img.referrerPolicy='origin';img.onload=()=>{if($('passport')&&Passport.visible())Passport.map();else if(views&&!views.hidden)drawAtlas();else drawMap()};
         img.src='https://tile.openstreetmap.org/'+key+'.png';cache.set(key,img);
       }
       if(img.complete&&img.naturalWidth)g.drawImage(img,Math.round(x*256-ox),Math.round(y*256-oy),256,256);
@@ -551,9 +552,10 @@ function statRow(target,items){
   }));
 }
 let wantedTrip=null,lastRows=[];
-function setTab(id){for(const tab of ['overviewTab','memoriesTab','replayTab','logbookTab'])$(tab)?.setAttribute('aria-pressed',tab===id)}
+function setTab(id){for(const tab of ['overviewTab','memoriesTab','replayTab','logbookTab','passportTab'])$(tab)?.setAttribute('aria-pressed',tab===id)}
 function showOverview(show){
   if(!views)return Promise.resolve();
+  Passport.hide();
   stop();views.hidden=!show;$('replayView').hidden=show;
   setTab(show?'overviewTab':'replayTab');
   if(show){if(archive){$('atlasTiles').checked=false;$('atlasCredit').hidden=true}return loadOverview().catch(msg)}
@@ -783,6 +785,7 @@ if($('gpxFile')){
 function repaint(){
   if($('markSegment'))drawSpeedKey();
   if(points.length){if($('passage'))Passage.repaint();setupCharts()}
+  if(Passport.visible())Passport.repaint();
   if(!views.hidden){$('routes').replaceChildren();Adventures.render($('routes'),lastRows,$('tripFilter')?.value);drawAtlas()}
 }
 Theme.mount(repaint);
@@ -791,6 +794,7 @@ document.addEventListener('click',e=>{if(!$('importMenu').contains(e.target))$('
 if($('passage'))Passage.mount();
 if($('planDialog'))Planner.mount();
 if($('room')){Together.mount();Gallery.mount()}
+if(archive)$('passportTab').hidden=true;else Passport.mount();
 if(archive){
   $('auth').hidden=true;$('dashboard').hidden=false;
   for(const selector of ['.settings','#refresh','#demo','#importHint','#import'])document.querySelectorAll(selector).forEach(n=>(n.id==='import'?n.parentElement:n).hidden=true);
@@ -800,7 +804,7 @@ if(archive){
   start().catch(()=>{});
   setInterval(()=>{if(!document.hidden)checkView()},15000);
   setInterval(async()=>{
-    if(!user||document.hidden||timer||busy||($('seaLog')&&!$('seaLog').hidden)||(views&&!views.hidden)||anchor!==null||$('choose')===document.activeElement)return;
+    if(!user||document.hidden||timer||busy||($('seaLog')&&!$('seaLog').hidden)||(views&&!views.hidden)||Passport.visible()||anchor!==null||$('choose')===document.activeElement)return;
     try{
       const previous=current;
       await loadTrips();

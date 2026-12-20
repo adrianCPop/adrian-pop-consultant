@@ -74,13 +74,23 @@ Only me hides a photo from everyone else, including the owner. Crew can react an
 
 The rules live in `service/adventures.py` and `service/photos.py`. Run `python3 -B deckfin-cloud/seed_test_server.py 8791` for a local preview with synthetic accounts.
 
+## Sailing Passport
+
+Passport belongs to the signed-in person. It collects their own GPX and device voyages and the legs of every adventure they joined as crew. Guests get no miles. Demos, simulations and Black Box imports never count. The service computes it in `service/passport.py` with the rules the replay uses, checked by `tests/deckfin-passport.test.mjs`.
+
+Every recorded hour counts once, and pauses over five minutes are not time at sea. A recording holds its hours across pauses of up to an hour. When recordings overlap, the hours go to a confirmed voyage first, then to the person's own recording, then to the longest one. A recording with less than half of its hours left adds no voyage, sea day or passage. This covers a repeated import, two phones on one boat and an adventure shared between accounts.
+
+GPS miles are estimates. Confirmed miles come from the person: the logbook checkbox for their own voyages, the Confirm form for shared ones. An owner's confirmation never counts for the crew. I was not aboard leaves a voyage out. A confirmed entry keeps its figures, without the track, after the adventure is no longer shared.
+
+Ports are the points where voyages start and end, grouped within one nautical mile. The person names each once and chooses island and country, so no position is sent to a lookup service. People are matched by account across adventures, otherwise by name. Sailing CV opens the browser's print dialog, where it can be saved as PDF. Logbook CSV lists every voyage with its status.
+
 ## Account viewing
 
 Create a one-use invitation in Administration. After the friend registers, refresh Members and verify their identity separately. Select Share account on their row. Invites alone do not grant viewing access. A viewer can read and export current and future tracks and private log entries, see device names and status, and use replay. Use the account picker to return to their private workspace for uploads. Crew lists and permissions are independent. Revoke access to stop new reads. Previously saved files cannot be recalled.
 
 ## Deployment
 
-Run `python3 -B deckfin-cloud/service/test_sharing.py`, `python3 -B deckfin-cloud/service/test_adventures.py`, `python3 -B deckfin-cloud/service/test_photos.py`, `python3 -B deckfin-cloud/test_package.py` and `node deckfin-cloud/test_sharing.cjs` and `node deckfin-cloud/test_crew.cjs` with jsdom 26 on NODE_PATH. Use DeployDeckfinTogether.command from the generated archive. It requires the existing SSH host configuration, the Planner release of both the UI and standalone Deckfin Cloud container. It stops before migration if the expected configuration differs.
+Run `python3 -B deckfin-cloud/service/test_sharing.py`, `python3 -B deckfin-cloud/service/test_adventures.py`, `python3 -B deckfin-cloud/service/test_photos.py`, `python3 -B deckfin-cloud/service/test_passport.py`, `python3 -B deckfin-cloud/test_package.py` and `node deckfin-cloud/test_sharing.cjs` and `node deckfin-cloud/test_crew.cjs` with jsdom 26 on NODE_PATH. Use DeployDeckfinTogether.command from the generated archive. It requires the existing SSH host configuration, the Planner release of both the UI and standalone Deckfin Cloud container. It stops before migration if the expected configuration differs.
 
 The launcher verifies the running Cloud software, builds a replacement from the deployed image and tests schema initialization on a temporary database, then rehearses the migration on a copy of the live data. It saves an integrity-checked SQLite backup in the private VPS release directory and retains the old stopped container. The new service reuses the same volume. Only the dedicated Deckfin service restarts. A graceful frontend nginx reload refreshes its upstream address. The static release checks the existing UI, nginx configuration, tagged image and public routes before and after the swap.
 

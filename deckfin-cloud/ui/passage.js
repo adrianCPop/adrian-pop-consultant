@@ -370,10 +370,7 @@ const Passage=(()=>{
     $('aboard').hidden=!saved?.boat;
     $('aboard').textContent=saved?[saved.sailingTrip?.name,saved.boat,saved.boatModel,saved.boatLength?saved.boatLength+' m':'',saved.crew.length?saved.crew.length+' crew':''].filter(Boolean).join(' · '):'';
     const totals=DeckLog.progress([...book.values()]);
-    $('progressLog').replaceChildren(...[
-      ['Miles','miles',2500],['Tidal NM · under 24 m','tidal',1250],['Sea days','days',50],['Skipper days','skipperDays',5],
-      ['Passages >60 NM','passages',5],['Of these, overnight','overnights',2],['Of these, skipper','skipper',2]
-    ].map(([label,key,max])=>{
+    $('progressLog').replaceChildren(...DeckLog.goals.map(([label,key,max])=>{
       const cell=el('div',''),bar=el('progress','');
       bar.max=max;bar.value=totals[key];bar.setAttribute('aria-label',label);
       cell.append(el('small',label),el('b',Number(totals[key].toFixed(2))+' / '+max),bar);return cell;

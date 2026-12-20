@@ -1,6 +1,7 @@
 'use strict';
 const DeckLog=(()=>{
   const moods=['All smiles','In sync','All hands','Quiet watch','In awe','Worn out'];
+  const goals=[['Miles','miles',2500],['Tidal NM · under 24 m','tidal',1250],['Sea days','days',50],['Skipper days','skipperDays',5],['Passages >60 NM','passages',5],['Of these, overnight','overnights',2],['Of these, skipper','skipper',2]];
   function clean(r){
     const text=k=>String(r[k]??'').trim().slice(0, k==='notes'?1500:100);
     const date=text('date');
@@ -64,6 +65,6 @@ const DeckLog=(()=>{
     return result;
   }
   function weatherAt(data,ts){return data?.get(Math.floor(ts/3600000)*3600000)??null}
-  return {moods,progress,clean,weather,weatherURL,weatherAt};
+  return {moods,goals,progress,clean,weather,weatherURL,weatherAt};
 })();
 if(typeof module!=='undefined')module.exports=DeckLog;

@@ -162,3 +162,8 @@ Pillow 9 silently drops EXIF sub-directories set on a new `Exif()` object. Build
 A cache keyed by a leg's point count kept a full copy for every new fix of a live device and could exceed the container's 512 MB. Key it by the leg and replace the entry when the version changes. Thin positions to one per 0.0001 degree square before holding them.
 
 Colours used by canvas drawings do not follow CSS. Route them through `ui/theme.js`, and keep the two light blocks in `cloud.css` identical.
+
+### FINDING-16: Count hours, not recordings
+**Date** 2026-12-20
+
+Lifetime mileage is deduplicated by time, because one person is on one boat at a time. Comparing files or names misses a second phone on the same boat. Keep `passport.measure` in step with `Activity.segment` and `Sailing.summary`; the parity test runs both on one track.
