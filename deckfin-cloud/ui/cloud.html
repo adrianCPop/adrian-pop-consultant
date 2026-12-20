@@ -42,13 +42,13 @@
     <article>
       <div class="sidehead titleRow">
         <div><div class="eyebrow" id="source"></div><h2 id="tripTitle">Choose a voyage</h2></div>
-        <div class="actions"><button id="gpx" disabled>Export GPX</button><button id="csv" disabled>Export CSV</button></div>
+        <div class="actions"><button id="passageCard" disabled>Save PNG</button><button id="gpx" disabled>Export GPX</button><button id="csv" disabled>Export CSV</button></div>
       </div>
       <p id="scope" class="hint"></p>
       <div class="summary" id="totals"></div>
       <div class="sidehead mapMode">
         <div class="switch"><button id="progressMode" aria-pressed="true">Progress</button><button id="speedMode" aria-pressed="false">Speed map</button></div>
-        <button id="markSegment" disabled>Select segment</button>
+        <div class="actions"><button id="cockpitMode" aria-pressed="false" disabled>Cockpit</button><button id="markSegment" disabled>Select segment</button></div>
       </div>
       <div class="scene">
         <div id="map">
@@ -59,7 +59,7 @@
           <div class="mapkey" id="speedKey" hidden></div>
           <a id="attribution" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" hidden>© OpenStreetMap contributors</a>
         </div>
-        <div class="snapshot"><div class="eyebrow">At cursor</div><div id="timestamp">—</div>
+        <div class="snapshot"><div class="eyebrow">At cursor <span id="lightState"></span></div><div id="timestamp">—</div>
           <div class="navigation">
             <svg id="compass" viewBox="-70 -70 140 140" role="img" aria-label="Compass">
               <circle r="68" fill="#091e28" stroke="#375865"/>
@@ -81,6 +81,12 @@
           <div id="metrics"></div><div id="fix"></div>
         </div>
       </div>
+      <div id="helm" hidden>
+        <div><canvas id="speedDial" aria-label="Speed over ground"></canvas></div>
+        <div><canvas id="heelDial" aria-label="Roll angle"></canvas></div>
+        <div id="helmData"></div>
+      </div>
+      <div id="weatherBar" hidden></div>
       <section id="analysis" hidden>
         <div class="chartHead">
           <div id="channels"></div>
@@ -99,6 +105,61 @@
           <span id="clock"></span><button id="latest">Latest</button>
         </div>
         <p id="guide" class="hint">Drag across the graph to follow the boat. Select a reading to change the graph.</p>
+        <section id="passage">
+          <div class="sidehead"><h3>Sailing intelligence</h3><span id="eventCount" class="hint"></span></div>
+          <div class="summary" id="sailStats"></div>
+          <p class="hint" id="passageNote"></p>
+          <div class="switch" id="passageTabs">
+            <button data-panel="timeline" aria-pressed="true">Manoeuvres</button>
+            <button data-panel="performance" aria-pressed="false">Polar &amp; sea</button>
+            <button data-panel="seaLog" aria-pressed="false">Logbook</button>
+            <button data-panel="pastWeather" aria-pressed="false">Weather</button>
+          </div>
+          <section id="timeline">
+            <div class="sidehead"><p class="hint">Select a detected event to inspect the track. Times are UTC.</p><select id="filterEvents" aria-label="Show events"><option value="all">All events</option><option value="turn">Turns</option><option value="stop">Stops</option><option value="wind">Possible tacks &amp; gybes</option></select></div>
+            <div id="eventList"></div>
+            <p class="hint">Turns compare moving course before and after a change of at least 35°. Stops are intervals below 0.5 kn for over 3 min. Tack and gybe labels require signed true wind angles.</p>
+          </section>
+          <section id="performance" hidden>
+            <div class="summary" id="seaStats"></div><p id="waveNote" class="hint"></p>
+            <div class="sidehead"><h3>Observed polar</h3><select id="windBin" aria-label="True wind speed range"></select></div>
+            <canvas id="polarGraph" aria-label="Average speed through water by true wind angle"></canvas><p class="hint" id="polarNote"></p>
+            <p class="hint">Wave height and period are medians of recorded estimates. Current is the GPS velocity minus the water velocity along the bow. Leeway and sensor errors affect this estimate.</p>
+          </section>
+          <section id="seaLog" hidden>
+            <div class="sidehead"><h3>Passage log</h3><div class="actions"><button id="backupLog">Export JSON</button><label class="file">Restore JSON<input id="restoreLog" type="file" accept=".json,application/json"></label></div></div>
+            <p class="hint">Entries stay in this browser on this device. Export a copy for safekeeping. Check each entry before counting it toward your goals.</p>
+            <form id="logForm">
+              <label>Boat<input name="boat" maxlength="100" required></label>
+              <label>Role<select name="role"><option>Crew</option><option>Watch leader</option><option>Skipper</option></select></label>
+              <label>Departure<input name="from" maxlength="100"></label>
+              <label>Arrival<input name="to" maxlength="100"></label>
+              <label>Log date<input name="date" type="date" required></label>
+              <label>Logged NM<input name="miles" type="number" step=".01" min="0" max="50000" required></label>
+              <label>Planned NM<input name="planned" type="number" step=".01" min="0" max="50000" placeholder="Shortest navigable route"></label>
+              <label>Sea days<input name="days" type="number" step="1" min="0" max="366" required></label>
+              <label class="wide">Notes<textarea name="notes" rows="2" maxlength="1500" placeholder="Crew, watches, incidents and sea conditions"></textarea></label>
+              <label><input name="tidal" type="checkbox"> Tidal waters</label>
+              <label><input name="small" type="checkbox"> Under 24 m LOA</label>
+              <label><input name="overnight" type="checkbox"> Overnight passage</label>
+              <label><input name="confirmed" type="checkbox"> Count for Yachtmaster Sail</label>
+              <button class="primary" type="submit">Save entry</button>
+            </form>
+            <p id="logMsg" class="hint" role="status"></p>
+            <h3>Yachtmaster Offshore · Sail</h3>
+            <div id="progressLog"></div>
+            <p class="hint">Personal targets for a first certificate. Includes only entries you mark for the past 10 years. Verify sea days, tidal experience, vessel and passage eligibility against the <a href="https://www.rya.org.uk/training/certificates-of-competence/yachtmaster-offshore-exam/" target="_blank" rel="noopener noreferrer">RYA requirements</a>. GPS track length and night hours alone do not qualify a passage.</p>
+            <div id="logList"></div>
+          </section>
+          <section id="pastWeather" hidden>
+            <h3>Historical weather · hourly</h3>
+            <p class="hint" id="wxLocation"></p>
+            <p>Open the hourly archive, save the JSON and load it here. The link sends the rounded location and dates to Open-Meteo. The file stays in this tab.</p>
+            <div class="actions"><a id="weatherLink" class="file" target="_blank" rel="noopener noreferrer">Open archive ↗</a><label class="file">Load JSON<input type="file" id="wxFile" accept=".json,application/json"></label><button id="clearWeather" hidden>Clear</button></div>
+            <p id="wxMsg" class="hint" role="status"></p>
+            <p class="hint">Model estimates for a single area. Conditions may vary along the route. <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Weather data by Open-Meteo</a>.</p>
+          </section>
+        </section>
         <section id="instruments"><div class="sidehead"><h3>Instruments</h3><span class="hint" id="coverage"></span></div><div id="sensors"></div></section>
         <details id="details" hidden><summary>Black Box events &amp; targets at cursor</summary><pre id="frame"></pre></details>
       </section>
@@ -107,4 +168,4 @@
   </div>
 <details class="settings"><summary>Device connections</summary><p>Create a device token for CAN Node or Pocket. Store it securely; it is displayed only once.</p><form id="deviceForm"><label>Device name<input id="deviceName" required maxlength="80"></label><button>Create device token</button></form><pre id="deviceToken"></pre><div id="devices"></div></details>
 <details id="admin" class="settings" hidden><summary>Administration · invitations</summary><p>One-use invitations expire in 24 hours. An account created through an invite can see only its own voyages.</p><button id="invite" class="primary">Create invitation link</button><div id="inviteLink"></div><h3>Members</h3><div id="members"></div><h3>Invitations</h3><div id="invites"></div></details>
-</section></main><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="cloud.js"></script></body></html>
+</section></main><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="cloud.js"></script></body></html>

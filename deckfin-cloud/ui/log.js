@@ -1,0 +1,53 @@
+'use strict';
+const DeckLog=(()=>{
+  function clean(r){
+    const text=k=>String(r[k]??'').trim().slice(0, k==='notes'?1500:100);
+    const date=text('date');
+    if(!/^\d{4}-\d\d-\d\d$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)throw Error('Check the log date.');
+    for(const k of ['days','miles','planned']){
+      if(!Number.isFinite(r[k])||r[k]<0||r[k]>(k==='days'?366:50000))throw Error('Invalid log value for '+k);
+    }
+    if(!Number.isInteger(r.days))throw Error('Enter whole sea days.');
+    return {date,boat:text('boat'),from:text('from'),to:text('to'),notes:text('notes'),role:['Crew','Watch leader','Skipper'].includes(r.role)?r.role:'Crew',
+      days:r.days,miles:r.miles,planned:r.planned,tidal:r.tidal===true,small:r.small===true,overnight:r.overnight===true,confirmed:r.confirmed===true};
+  }
+  function progress(rows,now=Date.now()){
+    const out={miles:0,tidal:0,days:0,skipperDays:0,passages:0,overnights:0,skipper:0};
+    const lower=new Date(now);lower.setUTCHours(0,0,0,0);lower.setUTCFullYear(lower.getUTCFullYear()-10);
+    for(const row of rows){
+      const r=clean(row),ts=Date.parse(r.date);
+      if(!r.confirmed||ts<lower.getTime()||ts>now)continue;
+      out.miles+=r.miles;out.days+=r.days;
+      if(r.tidal&&r.small)out.tidal+=r.miles;
+      if(r.role==='Skipper'&&r.small)out.skipperDays+=r.days;
+      if(r.planned>60){
+        out.passages++;if(r.overnight)out.overnights++;if(r.role==='Skipper')out.skipper++;
+      }
+    }
+    return out;
+  }
+  const iso=ts=>new Date(ts).toISOString().slice(0,10);
+  function weatherURL(points){
+    const p=points[Math.floor(points.length/2)];
+    return 'https://archive-api.open-meteo.com/v1/archive?'+new URLSearchParams({
+      latitude:p.lat.toFixed(1),longitude:p.lon.toFixed(1),start_date:iso(points[0].ts),end_date:iso(points.at(-1).ts),
+      hourly:'temperature_2m,wind_speed_10m,wind_direction_10m',timezone:'GMT',wind_speed_unit:'kn',timeformat:'unixtime'
+    });
+  }
+  function weather(data,points){
+    const p=points[Math.floor(points.length/2)],u=data?.hourly_units,h=data?.hourly;
+    if(!u||!Array.isArray(h?.time)||!['kn','knots','kt'].includes(u.wind_speed_10m)||u.wind_direction_10m!=='°'||u.temperature_2m!=='°C'||data.utc_offset_seconds!==0)throw Error('Use the linked hourly Open-Meteo JSON in knots and UTC.');
+    if(!Number.isFinite(data.latitude)||!Number.isFinite(data.longitude)||Math.abs(data.latitude-p.lat)>.6||Math.abs(data.longitude-p.lon)>.6)throw Error('Weather location does not match this voyage.');
+    const result=new Map(),num=v=>Number.isFinite(v)?v:null;
+    h.time.forEach((v,i)=>{
+      const ts=v*1000;
+      if(!Number.isFinite(v)||ts<points[0].ts-3599999||ts>points.at(-1).ts)return;
+      result.set(ts,{speed:num(h.wind_speed_10m?.[i]),direction:num(h.wind_direction_10m?.[i]),temp:num(h.temperature_2m?.[i])});
+    });
+    if(!result.size)throw Error('No matching hours in this file.');
+    return result;
+  }
+  function weatherAt(data,ts){return data?.get(Math.floor(ts/3600000)*3600000)??null}
+  return {progress,clean,weather,weatherURL,weatherAt};
+})();
+if(typeof module!=='undefined')module.exports=DeckLog;

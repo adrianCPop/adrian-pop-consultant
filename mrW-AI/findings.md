@@ -109,3 +109,8 @@ Strava GPS points provide course over ground. Only draw a bow heading when a tru
 **Date** 2026-12-20
 
 Cloud uses the simulation source for both Strava imports and simulated voyages. Identify seeded GPX records using the existing label format. Compare timestamps and coordinates before uploading a track because browser and seeding tools may generate different IDs and derived readings for identical GPS fixes. Verify overview totals using the four private tracks outside Git.
+
+### FINDING-10: Keep estimates separate from logbook evidence
+**Date** 2026-12-20
+
+A change of course alone cannot identify a tack or a gybe. Unknown SOG alone cannot establish a stop. A non-increasing timestamp makes the endpoint-to-track ratio unreliable. Keep planned passage distance and eligibility manual. Historical weather uses an explicit archive link and local JSON import to preserve the same-origin rule for Cloud API requests.

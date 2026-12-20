@@ -6,6 +6,8 @@ const Activity = (() => {
     hdt:['True heading','°',0,'#7ed9ca'],
     hs:['Wave height (est.)','m',2,'#83bafb'], roll:['Roll','°',1,'#c6acff'],
     stw:['Water speed','kn',1,'#8bddef'], wind:['Wind','kn',1,'#add88b'],
+    tws:['True wind speed','kn',1,'#add88b'],twa:['True wind angle','°',1,'#97caed'],
+    heaveM:['Heave','m',2,'#83bafb'],wavePeriod:['Wave period','s',1,'#83bafb'],
     depth:['Depth','m',1,'#88bdff'], targets:['AIS targets','',0,'#ffa568'],
     cpa:['Minimum CPA','NM',2,'#ff827e'], tcpa:['Earliest TCPA','min',1,'#e1acfb'],
     alarms:['Active alerts','',0,'#ff827e'], rfA:['AIS A','',0,'#a4de99'],
@@ -102,7 +104,7 @@ const Activity = (() => {
     const lines=[];let line;
     a.points.forEach((p,i)=>{
       if(!Number.isFinite(p[key])){line=null;return}
-      if(!line||a.breaks.has(i)||((key==='cog'||key==='hdt')&&Math.abs(p[key]-a.points[i-1][key])>180)){
+      if(!line||a.breaks.has(i)||((key==='cog'||key==='hdt'||key==='twa')&&Math.abs(p[key]-a.points[i-1][key])>180)){
         line=[];lines.push(line);
       }
       line.push(i);

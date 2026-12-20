@@ -1,0 +1,210 @@
+'use strict';
+const Passage=(()=>{
+  let report,events=[],bins=[],wx=null,book=new Map(),storageKey,activeEvent=null;
+  const fmt=(n,unit='',d=1)=>Number.isFinite(n)?n.toFixed(d)+unit:'—';
+  const names={port:'Port turn',starboard:'Starboard turn',stop:'Stop',tack:'Possible tack',gybe:'Possible gybe'};
+  function open(preserve){
+    report=Sailing.summary(points);events=SailEvents.detect(points);bins=Sailing.polar(points);
+    $('passageCard').disabled=$('cockpitMode').disabled=false;
+    const waves=Sailing.waves(points),motion=Sailing.heave(points),roll=profile.stats.roll;
+    $('waveNote').textContent=motion?'Boat heave estimate from '+motion.count+' complete cycles. Vessel response can differ from actual waves.':'Wave readings require recorded estimates or continuous IMU heave samples in metres at 2 Hz or faster.';
+    statRow($('sailStats'),[['Daylight',fmt(report.dayNM,'',2),'NM'],['Night',fmt(report.nightNM,'',2),'NM'],
+      ['Direct',fmt(report.directNM,'',2),'NM'],['Direct / sailed',fmt(report.efficiency),'%']]);
+    $('passageNote').textContent='Day '+duration(Math.round(report.dayMs/1000)*1000)+' · Night '+duration(Math.round(report.nightMs/1000)*1000)+
+      ' · Estimated from sun position. Direct distance ignores obstacles and planned stops.'+(profile.gaps?' Time gaps over 5 min excluded.':'');
+    statRow($('seaStats'),[[waves?.height!=null?'Median Hs':'Heave H⅓',fmt(waves?.height??motion?.height,'',2),'m'],[waves?.period!=null?'Wave period':'Heave period',fmt(waves?.period??motion?.period),'s'],
+      ['Peak |roll|',roll?fmt(Math.max(Math.abs(roll.min),Math.abs(roll.max))):'—','°'],['Water speed',fmt(profile.stats.stw?.max),'kn max']]);
+    const winds=[...new Set(bins.map(b=>b.wind))].sort((a,b)=>a-b);
+    $('windBin').replaceChildren(...winds.map(w=>new Option(w+'–'+(w+5)+' kn TWS',w)));
+    $('windBin').hidden=$('polarGraph').hidden=!winds.length;
+    $('eventCount').textContent=points.length>20000?'Detector limited to 20,000 samples':events.length+' detected events';
+    if(!preserve){
+      $('filterEvents').value='all';wx=null;$('clearWeather').hidden=true;$('wxMsg').textContent='';
+      loadLog();
+    }
+    const url=new URL(DeckLog.weatherURL(points));
+    $('wxLocation').textContent='Mid-track area · '+url.searchParams.get('latitude')+'°, '+url.searchParams.get('longitude')+'° · '+date(points[0].ts)+' to '+date(points.at(-1).ts)+' UTC';
+    $('weatherLink').href=url.href;
+    listEvents();drawPolar();
+  }
+  function listEvents(){
+    activeEvent=null;
+    const filter=$('filterEvents').value;
+    const selected=events.filter(e=>filter==='all'||filter===(e.type==='stop'?'stop':['port','starboard'].includes(e.type)?'turn':'wind'));
+    const list=$('eventList');list.replaceChildren();
+    if(!selected.length)list.append(el('p',points.length>20000?'Split this recording into shorter segments to detect events.':'No matching events in this recording.','hint'));
+    for(const e of selected){
+      const b=button('',()=>{
+        metric=e.type==='stop'?'sog':'cog';if(!profile.stats[metric])metric=channelKeys()[0];
+        anchor=pinned=null;$('guide').textContent=defaultGuide;
+        setupCharts();seek(e.index);$('map').scrollIntoView({block:'nearest'});
+      });
+      b.dataset.index=e.index;
+      b.append(el('time',(date(points[0].ts)===date(points.at(-1).ts)?'':date(points[e.index].ts)+' ')+utc(points[e.index].ts)),
+        el('strong',names[e.type]),el('span',e.type==='stop'?duration(points[e.end].ts-points[e.index].ts):fmt(Math.abs(e.delta),'°',0)));
+      list.append(b);
+    }
+  }
+  function drawPolar(){
+    if(!bins.length){
+      $('polarNote').textContent='Load a local Black Box recording with true wind speed, signed wind angle and speed through water to plot a polar.';return;
+    }
+    const data=bins.filter(b=>b.wind===+$('windBin').value);
+    $('polarNote').textContent=data.map(b=>b.angle+'° · '+fmt(b.speed,' kn')+' ('+b.count+')').join('   /   ')+' · 15° bins, sample count in brackets.';
+    if($('performance').hidden)return;
+    const {pen:g,w,h}=surface($('polarGraph'));if(!w||!h)return;
+    const radius=Math.min(w/2-34,h/2-24),top=Math.max(2,Math.ceil(Math.max(...data.map(b=>b.speed))/2)*2);
+    g.save();g.translate(w/2,h/2);g.strokeStyle='#38545d';g.textAlign='center';g.fillStyle='#b8d5da';
+    for(let i=1;i<=4;i++){
+      const r=radius*i/4;g.beginPath();g.arc(0,0,r,0,Math.PI*2);g.stroke();
+      g.fillText(fmt(top*i/4,' kn'),-r,-4);
+    }
+    for(let a=0;a<=180;a+=30){
+      const t=a*Math.PI/180,x=Math.sin(t),y=-Math.cos(t);
+      g.beginPath();g.moveTo(0,0);g.lineTo(radius*x,radius*y);g.stroke();g.fillText(a+'°',(radius+17)*x,(radius+17)*y+4);
+    }
+    g.strokeStyle='#78e2cd';g.fillStyle='#ff995d';g.lineWidth=2;
+    let last;
+    for(const b of data){
+      const t=Math.min(180,b.angle+7.5)*Math.PI/180,r=radius*b.speed/top,x=r*Math.sin(t),y=-r*Math.cos(t);
+      if(last&&b.angle-last.angle===15){g.beginPath();g.moveTo(last.x,last.y);g.lineTo(x,y);g.stroke()}
+      g.beginPath();g.arc(x,y,4,0,Math.PI*2);g.fill();last={x,y,angle:b.angle};
+    }
+    g.restore();
+  }
+  function gauge(id,v,max,heel){
+    const {pen:g,w,h}=surface($(id));if(!w||!h)return;
+    const r=Math.min(w*.42,h*.58),ok=Number.isFinite(v);
+    g.save();g.translate(w/2,h*.67);g.textAlign='center';g.lineCap='round';
+    g.lineWidth=5;g.strokeStyle='#264652';g.beginPath();g.arc(0,0,r,Math.PI,Math.PI*2);g.stroke();
+    if(ok){
+      const frac=Math.max(0,Math.min(1,heel ? 0.5+v/(2*max):v/max)),a=Math.PI*(1+frac);
+      g.strokeStyle=heel?'#84c4ff':'#ff935a';g.beginPath();g.arc(0,0,r,heel?1.5*Math.PI:Math.PI,a,heel&&v<0);g.stroke();
+      g.lineWidth=2;g.beginPath();g.moveTo(0,0);g.lineTo(Math.cos(a)*r*.9,Math.sin(a)*r*.9);g.stroke();
+      g.fillStyle=g.strokeStyle;g.beginPath();g.arc(0,0,4,0,Math.PI*2);g.fill();
+    }
+    g.font='11px system-ui';g.fillStyle='#a7c7cb';
+    g.fillText(heel?'−'+max:'0',-r,16);g.fillText(heel?'+'+max:max,r,16);
+    g.fillStyle='#e7f2ef';g.font='600 15px system-ui';g.fillText((heel?'Roll ':'SOG ')+fmt(v,heel?'°':' kn'),0,33);g.restore();
+  }
+  function tick(i){
+    const p=points[i];if(!p||!report)return;
+    const light=Sailing.daylight(p.ts,p.lat,p.lon);
+    $('lightState').textContent=light?'☀ Daylight':'☾ Night';
+    const currentEvent=$('eventList').querySelector('[data-index="'+i+'"]');
+    if(currentEvent!==activeEvent){
+      activeEvent?.removeAttribute('aria-current');currentEvent?.setAttribute('aria-current','true');activeEvent=currentEvent;
+    }
+    if(!$('helm').hidden){
+      gauge('speedDial',p.sog,Math.max(10,Math.ceil((profile.stats.sog?.max||0)/5)*5),false);
+      gauge('heelDial',p.roll,60,true);
+      const flow=Sailing.current(p),set=Activity.bearing(flow?.set);
+      $('helmData').replaceChildren(...[
+        ['Estimated current',flow?fmt(flow.drift,' kn')+(set?' · '+set.text:''):'Needs HDT & STW'],
+        ['True wind',fmt(p.tws,' kn')+' / '+fmt(p.twa,'°',0)],
+        ['Wave Hs / period',fmt(p.hs,' m')+' / '+fmt(p.wavePeriod,' s')],
+        ['Depth',fmt(p.depth,' m')]
+      ].map(([k,v])=>{const box=el('div','');box.append(el('small',k),el('strong',v));return box}));
+    }
+    const row=DeckLog.weatherAt(wx,p.ts);
+    $('weatherBar').hidden=!wx;
+    if(wx)$('weatherBar').textContent='Open-Meteo · '+utc(p.ts).slice(0,2)+':00 UTC · '+(row?
+      'Model wind '+fmt(row.speed,' kn')+' from '+fmt(row.direction,'°',0)+' · '+fmt(row.temp,' °C'):'No estimate this hour');
+  }
+  function mount(){
+    $('cockpitMode').onclick=()=>{
+      $('helm').hidden=!$('helm').hidden;$('cockpitMode').setAttribute('aria-pressed',!$('helm').hidden);render();
+    };
+    $('passageCard').onclick=()=>VoyageCard.download(profile,report).catch(msg);
+    $('filterEvents').onchange=listEvents;
+    $('windBin').onchange=drawPolar;
+    new ResizeObserver(drawPolar).observe($('polarGraph'));
+    new ResizeObserver(()=>{if(!$('helm').hidden)tick(+$('scrub').value)}).observe($('helm'));
+    const tabs=[...document.querySelectorAll('#passageTabs button')];
+    for(const b of tabs)b.onclick=()=>{
+      for(const tab of tabs){tab.setAttribute('aria-pressed',tab===b);$(tab.dataset.panel).hidden=tab!==b}
+      if(b.dataset.panel==='performance')drawPolar();
+    };
+    $('wxFile').onchange=async e=>{
+      const file=e.target.files[0],trip=current;if(!file)return;
+      try{
+        if(file.size>5000000)throw Error('Weather file too large.');
+        const data=JSON.parse(await file.text());if(current!==trip)return;
+        wx=DeckLog.weather(data,points);$('clearWeather').hidden=false;
+        $('wxMsg').textContent=wx.size+' hourly estimates loaded. Move the replay cursor to inspect them.';render();
+      }catch(err){$('wxMsg').textContent=err.message}finally{e.target.value=''}
+    };
+    $('clearWeather').onclick=()=>{wx=null;$('clearWeather').hidden=true;$('wxMsg').textContent='';render()};
+    bindLog();
+  }
+  const logKey=()=>JSON.stringify([current.source,current.trip]);
+  function readBook(data){
+    if(data?.format!=='Deckfin log 1'||!Array.isArray(data.entries)||data.entries.length>10000)throw Error('Choose a Deckfin log export.');
+    const result=new Map();
+    for(const [key,row] of data.entries){
+      if(typeof key!=='string'||key.length>500||result.has(key))throw Error('Invalid entry ID.');
+      result.set(key,DeckLog.clean(row));
+    }
+    return result;
+  }
+  const serialize=()=>JSON.stringify({format:'Deckfin log 1',entries:[...book]});
+  function saveBook(){
+    try{localStorage.setItem(storageKey,serialize());return 'Saved in this browser.'}
+    catch{return 'Session only. Browser storage unavailable. Export a copy before closing.'}
+  }
+  function loadLog(){
+    const key='deckfin.log.v1.'+(archive?'offline':user?.email);
+    if(key!==storageKey){
+      storageKey=key;book=new Map();
+      try{
+        const saved=localStorage.getItem(key);if(saved)book=readBook(JSON.parse(saved));
+      }catch{$('logMsg').textContent='Local log unavailable. Export before closing.'}
+    }
+    const form=$('logForm'),row=book.get(logKey());
+    form.reset();
+    const recorded=['GPX','Device'].includes(label(current).kind);
+    const draft=row||{date:date(points[0].ts),days:0,miles:profile.distance.toFixed(2)};
+    for(const [name,v] of Object.entries(draft)){
+      const input=form.elements.namedItem(name);
+      if(input.type==='checkbox')input.checked=v;else input.value=v;
+    }
+    form.elements.namedItem('confirmed').disabled=!recorded;
+    $('logMsg').textContent=recorded?(row?'Saved entry':'Review the GPS mileage and enter eligible days manually.'):'Practice entry. Only GPX and device voyages can count toward your targets.';
+    showProgress();
+  }
+  function showProgress(){
+    const totals=DeckLog.progress([...book.values()]);
+    $('progressLog').replaceChildren(...[
+      ['Miles','miles',2500],['Tidal NM · under 24 m','tidal',1250],['Sea days','days',50],['Skipper days','skipperDays',5],
+      ['Passages >60 NM','passages',5],['Of these, overnight','overnights',2],['Of these, skipper','skipper',2]
+    ].map(([label,key,max])=>{
+      const cell=el('div',''),bar=el('progress','');
+      bar.max=max;bar.value=totals[key];bar.setAttribute('aria-label',label);
+      cell.append(el('small',label),el('b',Number(totals[key].toFixed(2))+' / '+max),bar);return cell;
+    }));
+    $('logList').replaceChildren(...[...book.values()].sort((a,b)=>b.date.localeCompare(a.date)).map(r=>
+      el('p',[r.date,r.boat,r.role,[r.from,r.to].filter(Boolean).join(' → '),r.miles+' NM'].filter(Boolean).join(' · '),'hint')));
+  }
+  function bindLog(){
+    $('logForm').onsubmit=e=>{
+      e.preventDefault();
+      try{
+        const data=Object.fromEntries(new FormData(e.target));
+        for(const k of ['days','miles','planned'])data[k]=Number(data[k]);
+        for(const k of ['tidal','small','confirmed','overnight'])data[k]=data[k]==='on';
+        book.set(logKey(),DeckLog.clean(data));$('logMsg').textContent=saveBook();showProgress();
+      }catch(err){$('logMsg').textContent=err.message}
+    };
+    $('backupLog').onclick=()=>download('deckfin-log.json','application/json',serialize());
+    $('restoreLog').onchange=async e=>{
+      const file=e.target.files[0];if(!file)return;
+      try{
+        if(file.size>10000000)throw Error('Log file too large.');
+        const incoming=readBook(JSON.parse(await file.text()));let count=0;
+        for(const [k,v] of incoming)if(!book.has(k)){book.set(k,v);count++}
+        loadLog();$('logMsg').textContent=count+' entries added. Existing entries preserved. '+saveBook();
+      }catch(err){$('logMsg').textContent=err.message}finally{e.target.value=''}
+    };
+  }
+  return {mount,open,tick};
+})();

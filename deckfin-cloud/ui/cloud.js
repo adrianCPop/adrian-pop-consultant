@@ -90,7 +90,7 @@ async function select(t,preserve=false){
   if(!preserve||!profile.stats[metric])metric=channelKeys()[0];
   $('frame').textContent='';
   if(!preserve)$('rate').value=profile.elapsed<=300000?'1':profile.elapsed<3600000?'60':'300';
-  list();summary();setupMap(!preserve);prepareTrack(preserve);setupCharts();}finally{if(id===seq)busy=false}
+  list();summary();setupMap(!preserve);prepareTrack(preserve);if($('passage'))Passage.open(preserve);setupCharts();}finally{if(id===seq)busy=false}
 }
 function summary(){
   const a=profile;
@@ -185,6 +185,7 @@ function render(){
     const k=n.dataset.field;value(n.lastElementChild,number(p[k],k),fields[k][1]);
   });
   if(dial)drawCompass(p);
+  if($('passage'))Passage.tick(i);
   value($('reading'),number(v,metric),fields[metric][1]);
   if(!$('details').hidden&&$('details').open){
     const {type,entry,processor,alerts,ais,rf,bursts}=p;
@@ -599,6 +600,7 @@ if($('gpxFile')){
   };
 }
 
+if($('passage'))Passage.mount();
 if(archive){
   $('auth').hidden=true;$('dashboard').hidden=false;
   for(const selector of ['.settings','#refresh','#demo','#importHint','#import'])document.querySelectorAll(selector).forEach(n=>(n.id==='import'?n.parentElement:n).hidden=true);
@@ -607,7 +609,7 @@ if(archive){
 }else{
   start().catch(()=>{});
   setInterval(async()=>{
-    if(!user||document.hidden||timer||busy||(views&&!views.hidden)||anchor!==null||$('choose')===document.activeElement)return;
+    if(!user||document.hidden||timer||busy||($('seaLog')&&!$('seaLog').hidden)||(views&&!views.hidden)||anchor!==null||$('choose')===document.activeElement)return;
     try{
       const previous=current;
       await loadTrips();

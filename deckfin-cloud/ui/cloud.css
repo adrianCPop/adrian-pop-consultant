@@ -169,3 +169,35 @@ input{accent-color:var(--teal)}
 #segmentStats{padding:7px 0 0;margin:8px 0 0;border-bottom:none}
 #segmentStats b{font-size:19px}
 @media(max-width:760px){.atlasGrid{grid-template-columns:1fr;gap:10px}#atlasMap{min-height:300px}#routes{max-height:none}.logList{padding:12px}.mapMode .switch button,#markSegment{padding:6px 8px;font-size:12px}#segmentStats b{font-size:17px}}
+#lightState{color:#ffd090;margin-left:6px;letter-spacing:.5px}
+#passage{border-top:1px solid var(--border);margin-top:16px}
+#passage h3{margin:14px 0;font-size:16px}
+#passage .summary{margin:0 0 8px;padding:10px 0}
+#passage .summary b{font-size:clamp(18px,1.7vw,23px)}
+#passage .hint{margin:9px 0}
+#passageTabs{width:fit-content;margin:14px 0 8px}
+#passageTabs button{padding:7px 12px}
+#cockpitMode[aria-pressed=true]{color:var(--teal);border-color:var(--teal)}
+#eventList{display:grid;max-height:238px;overflow:auto;margin:8px 0;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:5px}
+#eventList button{display:flex;align-items:center;gap:12px;font-size:12px;text-align:left;min-width:0}
+#eventList time{color:var(--muted);font:11px ui-monospace,monospace}
+#eventList button span{margin-left:auto;color:var(--teal)}
+#eventList button[aria-current]{background:#21444a;border-color:var(--teal)}
+#helm,#weatherBar{margin-top:10px;background:var(--panel);border-radius:14px;border:1px solid var(--border);padding:10px}
+#helm{display:grid;grid-template-columns:1fr 1fr 2fr;align-items:center;gap:8px}
+#helm>div{min-width:0}
+#helm canvas{height:133px;touch-action:pan-y}
+#helmData,#progressLog{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#helmData strong,#progressLog b{display:block;font-size:14px}
+#polarGraph{height:254px;touch-action:pan-y}
+#weatherBar,#logMsg,#wxMsg{color:var(--teal);font-size:13px}
+#logForm{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr));gap:12px;align-items:stretch}
+#logForm label{display:flex;flex-direction:column;justify-content:space-between;font-size:12px}
+#logForm input:not([type=checkbox]),#logForm select,#logForm textarea{width:100%;min-width:0;padding:9px;border-radius:6px;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--border)}
+#logForm label:has(input[type=checkbox]){flex-direction:row;align-items:center;justify-content:start}
+#logForm .wide{grid-column:1/-1}
+#progressLog{grid-template-columns:repeat(auto-fit,minmax(158px,1fr))}
+#progressLog progress{width:100%;height:8px;accent-color:var(--teal)}
+#logList{overflow-wrap:anywhere;max-height:190px;overflow:auto}
+@media(max-width:900px){#helm{grid-template-columns:repeat(2,minmax(0,1fr))}#helmData{grid-column:1/-1;padding:6px}#helm canvas{height:115px}}
+@media(max-width:700px){#passageTabs{display:grid;width:100%;grid-template-columns:1fr 1fr}#passageTabs button{padding:6px 4px}#passage .sidehead{gap:6px}#lightState{display:block;margin-left:0}#logForm{grid-template-columns:repeat(2,minmax(0,1fr))}#logForm button{grid-column:1/-1}.mapMode .actions{margin-left:auto}#passage .summary{gap:7px}#passage .summary>div{min-width:0}#eventList button{gap:8px}}
