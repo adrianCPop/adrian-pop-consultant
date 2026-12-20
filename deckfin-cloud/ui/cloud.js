@@ -60,7 +60,7 @@ async function select(t,preserve=false){
   if(!t)return;
   const id=++seq;busy=true;try{
   if(!preserve)stop();
-  const result=t.data||await api('track?'+new URLSearchParams({trip:t.trip,source:t.source}));
+  const result=await fetchTrack(t);
   if(id!==seq||!result.length)return;
   const previous=points[+$('scrub').value]?.ts;
   const atEnd=+$('scrub').value===points.length-1;
@@ -90,7 +90,7 @@ async function select(t,preserve=false){
   if(!preserve||!profile.stats[metric])metric=channelKeys()[0];
   $('frame').textContent='';
   if(!preserve)$('rate').value=profile.elapsed<=300000?'1':profile.elapsed<3600000?'60':'300';
-  list();summary();setupMap(!preserve);setupCharts();}finally{if(id===seq)busy=false}
+  list();summary();setupMap(!preserve);prepareTrack(preserve);setupCharts();}finally{if(id===seq)busy=false}
 }
 function summary(){
   const a=profile;
@@ -176,7 +176,7 @@ function setupCharts(){
 function render(){
   if(!points.length)return;
   const i=+$('scrub').value,p=points[i],v=p[metric];
-  drawMap();drawCursor(i);
+  updateRange(i);drawMap();drawCursor(i);
   $('timestamp').textContent=date(p.ts)+' · '+utc(p.ts)+' UTC';
   $('fix').textContent=number(p.lat,'lat')+'° / '+number(p.lon,'lon')+'°';
   $('clock').textContent=duration(profile.time[i])+' · '+profile.miles[i].toFixed(2)+' NM';
@@ -209,7 +209,7 @@ $('latest').onclick=()=>seek(points.length-1);
 $('scrub').oninput=()=>seek(+$('scrub').value);
 for(const id of ['time','miles'])$(id).onclick=()=>{axis=id;drawChart();render();for(const key of ['time','miles'])$(key).setAttribute('aria-pressed',key===axis)};
 $('refresh').onclick=async()=>{try{await loadTrips();if(current)await select(trips.find(t=>same(t,current))||current,true)}catch(e){msg(e)}};
-$('demo').onclick=async()=>{try{const d=await api('demo',{});await loadTrips();await select(trips.find(t=>t.trip===d.trip&&t.source==='simulation'));msg('Sample voyage created.')}catch(e){msg(e)}};
+$('demo').onclick=async()=>{try{const d=await api('demo',{});await loadTrips();showOverview(false);await select(trips.find(t=>t.trip===d.trip&&t.source==='simulation'));msg('Sample voyage created.')}catch(e){msg(e)}};
 async function readRecording(f){
   if(f.size>100*1024*1024)throw Error('File too large');
   const d=JSON.parse(await f.text());
@@ -226,7 +226,7 @@ $('review').onchange=async e=>{
   try{
     const d=await readRecording(f),data=d.frames.map(fromFrame);
     localRecord={trip:String(d.scene||'Black Box').slice(0,100),source:'local',count:data.length,latest:data.at(-1).ts,data};
-    await select(localRecord);msg('');
+    showOverview(false);await select(localRecord);msg('');
   }catch(e){msg(e)}finally{e.target.value=''}
 };
 $('import').onchange=async e=>{
@@ -238,7 +238,7 @@ $('import').onchange=async e=>{
       const points=d.frames.slice(i,i+2000).map(f=>({ts:f.utc,lat:f.lat,lon:f.lon,sog:f.sog,cog:f.cog,hs:f.hs,roll:f.roll}));
       await api('upload',{trip,points});
     }
-    await loadTrips();await select(trips.find(t=>t.trip===trip&&t.source==='simulation'));
+    await loadTrips();showOverview(false);await select(trips.find(t=>t.trip===trip&&t.source==='simulation'));
     msg('Track imported. Use Review locally for the original instrument readings, AIS and log.');
   }catch(e){msg(e)}finally{e.target.value=''}
 };
@@ -291,6 +291,7 @@ function drawChart(){
 }
 function drawCursor(i){
   if(!plot)return;
+  shadeRange(i);
   const hair=$('hair'),dot=hair.firstElementChild,v=points[i][metric];
   hair.style.left=plot.x(i)+'px';dot.hidden=!Number.isFinite(v);
   if(!dot.hidden){dot.style.top=plot.y(v)-9+'px';dot.style.background=fields[metric][3]}
@@ -320,21 +321,21 @@ function fit(){
   const sx=(c.clientWidth-64)/Math.max(right-left,.000001),sy=(c.clientHeight-95)/Math.max(bottom-top,.000001);
   zoom=Math.max(1,Math.min(18,Math.floor(Math.log2(Math.max(1,Math.min(sx,sy))/256))));
 }
-function basemap(g,w,h,ox,oy){
+function basemap(g,w,h,ox,oy,level=zoom,enabled=$('tiles').checked){
   g.fillStyle='#0c2431';g.fillRect(0,0,w,h);
   g.strokeStyle='#1b3a47';g.lineWidth=1;g.beginPath();
   for(let x=-(ox%48);x<w;x+=48){g.moveTo(x,0);g.lineTo(x,h)}
   for(let y=-(oy%48);y<h;y+=48){g.moveTo(0,y);g.lineTo(w,y)}
   g.stroke();
-  if(!$('tiles').checked)return;
-  const n=2**zoom;
+  if(!enabled)return;
+  const n=2**level;
   for(let x=Math.floor(ox/256);x<=Math.floor((ox+w)/256);x++){
     for(let y=Math.max(0,Math.floor(oy/256));y<=Math.min(n-1,Math.floor((oy+h)/256));y++){
-      const key=zoom+'/'+((x%n+n)%n)+'/'+y;
+      const key=level+'/'+((x%n+n)%n)+'/'+y;
       let img=cache.get(key);
       if(!img){
         if(cache.size>=180)cache.delete(cache.keys().next().value);
-        img=new Image();img.referrerPolicy='origin';img.onload=drawMap;
+        img=new Image();img.referrerPolicy='origin';img.onload=()=>{if(views&&!views.hidden)drawAtlas();else drawMap()};
         img.src='https://tile.openstreetmap.org/'+key+'.png';cache.set(key,img);
       }
       if(img.complete&&img.naturalWidth)g.drawImage(img,Math.round(x*256-ox),Math.round(y*256-oy),256,256);
@@ -348,15 +349,7 @@ function drawMap(){
   if(!points.length)return;
   const idx=+$('scrub').value,X=i=>coords[i][0]*scale-ox,Y=i=>coords[i][1]*scale-oy;
   g.lineJoin='round';g.lineCap='round';
-  for(const [start,end,color,dash] of [[idx,points.length-1,'#ffb479',[5,6]],[0,idx,'#75e0ce',[]]]){
-    g.beginPath();
-    for(let i=start;i<=end;i++){
-      if(i===start||profile.breaks.has(i))g.moveTo(X(i),Y(i));else g.lineTo(X(i),Y(i));
-    }
-    g.setLineDash(dash);g.strokeStyle='#08222ee0';g.lineWidth=5.5;g.stroke();
-    g.strokeStyle=color;g.lineWidth=2.8;g.stroke();
-  }
-  g.setLineDash([]);
+  paintTrack(g,X,Y,idx);
   for(const i of [0,points.length-1]){
     g.beginPath();g.arc(X(i),Y(i),5,0,Math.PI*2);g.fillStyle=i?'#ff8b52':'#76ead6';g.fill();
     g.strokeStyle='#0b1c25';g.lineWidth=2;g.stroke();
@@ -386,15 +379,235 @@ $('csv').onclick=()=>{
   download('deckfin-track.csv','text/csv',keys.join(',')+'\n'+points.map(p=>keys.map(k=>Number.isFinite(p[k])?p[k]:'').join(',')).join('\n'));
 };
 $('gpx').onclick=()=>download('deckfin-track.gpx','application/gpx+xml','<?xml version="1.0"?><gpx version="1.1" creator="Deckfin" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Deckfin track</name><trkseg>'+points.map((p,i)=>(profile.breaks.has(i)?'</trkseg><trkseg>':'')+'<trkpt lat="'+p.lat+'" lon="'+p.lon+'"><time>'+new Date(p.ts).toISOString()+'</time></trkpt>').join('')+'</trkseg></trk></gpx>');
+// The catalogue is cheap. Load actual tracks only when the overview is opened.
+const views=$('overview'),atlasCanvas=$('atlas');
+const routeColors=['#78e3cc','#ff9665','#9ebeff','#e7c468','#dda0fd','#85d7fc'];
+let atlasData=null,atlasRequest=0,highlight=-1;
+function fetchTrack(t){
+  return t.data||api('track?'+new URLSearchParams({trip:t.trip,source:t.source}));
+}
+function statRow(target,items){
+  target.replaceChildren(...items.map(([name,v,u])=>{
+    const item=el('div',''),b=el('b','');
+    value(b,v,u);item.append(el('small',name),b);return item;
+  }));
+}
+function showOverview(show){
+  if(!views)return;
+  stop();views.hidden=!show;$('replayView').hidden=show;
+  $('overviewTab').setAttribute('aria-pressed',show);
+  $('replayTab').setAttribute('aria-pressed',!show);
+  if(show){if(archive){$('atlasTiles').checked=false;$('atlasCredit').hidden=true}loadOverview().catch(msg)}
+  else{atlasRequest++;if(points.length){if(followFit)fit();drawChart();render()}}
+}
+async function loadOverview(){
+  const id=++atlasRequest,status=$('atlasStatus'),list=$('routes');
+  const source=trips.filter(t=>['GPX','Device'].includes(label(t).kind));
+  const rows=[];let failed=0;
+  highlight=-1;atlasData=null;
+  $('overviewStats').replaceChildren();list.replaceChildren();drawAtlas();
+  for(const trip of source){
+    status.textContent='Reading voyage '+(rows.length+failed+1)+' of '+source.length+'…';
+    try{
+      const data=same(trip,current)&&current.latest===trip.latest&&current.count===trip.count?points:await fetchTrack(trip);
+      if(!data.length)failed++;else rows.push({trip,points:data});
+    }catch{failed++}
+    if(id!==atlasRequest)return;
+  }
+  const total=Activity.overview(rows);
+  statRow($('overviewStats'),[['Voyages',total.count],['Total distance',total.distance.toFixed(2),'NM'],['Elapsed time',duration(total.elapsed)],['Peak speed',number(total.peak,'sog'),'kn']]);
+  atlasData=Atlas.routes(rows);
+  const notes=[];
+  if(!rows.length)notes.push('Import a GPX or record a device voyage to see it here.');
+  if(failed)notes.push(failed+' voyages could not be loaded. Totals are partial.');
+  if(total.truncated)notes.push(total.truncated+' truncated tracks. Only the last 20,000 points of each are included.');
+  if(total.gaps)notes.push(total.gaps+' gaps over five minutes excluded from distance.');
+  status.textContent=notes.join(' ');
+  rows.forEach(({trip,points:data},i)=>{
+    const a=Activity.segment(data,0,data.length-1),b=button('',async()=>{showOverview(false);await select(trip)});
+    const dot=el('i','');dot.style.background=routeColors[i%routeColors.length];
+    b.append(dot,el('strong',label(trip).title),el('b',a.distance.toFixed(2)+' NM ↗'),
+      el('small',date(data[0].ts)+'  ·  '+duration(a.elapsed)+(same(total.longest,trip)?'  ·  Longest voyage':'')));
+    b.onmouseenter=b.onfocus=()=>{highlight=i;drawAtlas()};
+    b.onmouseleave=b.onblur=()=>{highlight=-1;drawAtlas()};
+    list.append(b);
+  });
+  drawAtlas();
+}
+function drawAtlas(){
+  if(!atlasCanvas||views.hidden)return;
+  const {pen:g,w,h}=surface(atlasCanvas);if(!w||!h)return;
+  const a=atlasData;
+  if(!a){g.fillStyle='#0c2431';g.fillRect(0,0,w,h);return}
+  const scale=Math.min((w-68)/Math.max(a.right-a.left,1e-6),(h-110)/Math.max(a.bottom-a.top,1e-6));
+  const level=Math.max(0,Math.min(18,Math.floor(Math.log2(scale/256))));
+  const units=$('atlasTiles').checked?256*2**level:scale;
+  const ox=(a.left+a.right)*units/2-w/2,oy=(a.top+a.bottom)*units/2-h/2;
+  basemap(g,w,h,ox,oy,level,$('atlasTiles').checked);
+  g.lineJoin=g.lineCap='round';
+  a.lines.forEach((paths,i)=>{
+    const color=routeColors[i%routeColors.length];
+    g.globalAlpha=highlight<0||highlight===i?1:.2;
+    g.beginPath();
+    for(const path of paths)path.forEach(([x,y],j)=>{if(j)g.lineTo(x*units-ox,y*units-oy);else g.moveTo(x*units-ox,y*units-oy)});
+    g.lineWidth=6;g.strokeStyle='#071923bd';g.stroke();
+    g.lineWidth=highlight===i?4:2.7;g.strokeStyle=color;g.stroke();
+    for(const [x,y] of [paths[0][0],paths.at(-1).at(-1)]){
+      g.beginPath();g.arc(x*units-ox,y*units-oy,4,0,Math.PI*2);g.fillStyle=color;g.fill();
+      g.lineWidth=1.5;g.strokeStyle='#081921';g.stroke();
+    }
+  });
+  g.globalAlpha=1;
+}
+if(views){
+  $('overviewTab').onclick=()=>showOverview(true);
+  $('replayTab').onclick=()=>showOverview(false);
+  $('reloadAtlas').onclick=async()=>{try{await loadTrips();if(!views.hidden)await loadOverview()}catch(e){msg(e)}};
+  $('atlasTiles').onchange=()=>{$('atlasCredit').hidden=!$('atlasTiles').checked;drawAtlas()};
+  new ResizeObserver(drawAtlas).observe(atlasCanvas);
+}
+
+const palette=['#87a5ed','#51c3e8','#65e1b4','#ffd07c','#ff7352'];
+let speedView=false,runs=[],anchor=null,pinned=null;
+function interval(i){
+  if(anchor===null)return null;
+  const end=pinned??i;
+  return [Math.min(anchor,end),Math.max(anchor,end)];
+}
+function updateRange(i){
+  if(!$('segmentPanel'))return;
+  const range=interval(i);
+  $('segmentPanel').hidden=$('selection').hidden=!range;
+  if(!range)return;
+  const [a,b]=range,stats=Activity.segment(points,a,b);
+  $('segmentLabel').textContent=duration(profile.time[a])+' – '+duration(profile.time[b])+
+    (stats.gaps?' · GPS gap':a===b?' · Move the cursor':'');
+  $('pinSegment').disabled=a===b;
+  $('pinSegment').textContent=pinned===null?'Set end':'Adjust';
+  statRow($('segmentStats'),[['Distance',stats.distance.toFixed(2),'NM'],['Elapsed',duration(stats.elapsed)],['Avg speed',number(stats.average,'sog'),'kn'],['Peak speed',number(stats.peak,'sog'),'kn']]);
+}
+function shadeRange(i){
+  if(!$('selection')||!plot)return;
+  const range=interval(i);if(!range)return;
+  $('selection').style.left=plot.x(range[0])+'px';
+  $('selection').style.width=Math.max(2,plot.x(range[1])-plot.x(range[0]))+'px';
+}
+function colorMode(on){
+  speedView=on&&!!profile.stats.sog;
+  $('progressMode').setAttribute('aria-pressed',!speedView);
+  $('speedMode').setAttribute('aria-pressed',speedView);
+  $('routeKey').hidden=speedView;$('speedKey').hidden=!speedView;
+  drawMap();
+}
+if($('markSegment')){
+  $('speedMode').disabled=true;
+  $('speedKey').replaceChildren(...['<2','2–4','4–6','6–8','8+ kn','N/A'].map((text,i)=>{
+    const item=el('span',text);item.style.borderColor=palette[i]??'#8e9ba7';return item;
+  }));
+  $('progressMode').onclick=()=>colorMode(false);
+  $('speedMode').onclick=()=>colorMode(true);
+  $('markSegment').onclick=()=>{
+    stop();anchor=+$('scrub').value;pinned=null;render();
+    $('guide').textContent='Drag the graph or use the slider to choose the other end, then select Set end.';
+  };
+  $('pinSegment').onclick=()=>{
+    stop();pinned=pinned===null?+$('scrub').value:null;render();
+    $('guide').textContent=pinned===null?'Move the cursor to adjust the end.':'Segment pinned. Move the cursor to explore the voyage.';
+  };
+  $('clearSegment').onclick=()=>{anchor=pinned=null;render();$('guide').textContent=defaultGuide};
+}
+const defaultGuide=$('guide').textContent;
+function prepareTrack(preserve){
+  if(!$('markSegment'))return;
+  if(!preserve||anchor!==null){
+    anchor=pinned=null;$('guide').textContent=defaultGuide;
+  }
+  $('markSegment').disabled=points.length<2;
+  $('speedMode').disabled=!profile.stats.sog;
+  runs=Atlas.speedRuns(points,profile.breaks);
+  colorMode(speedView);
+}
+function paintTrack(g,X,Y,index){
+  const range=interval(index);
+  function stroke(start,end,color,width,dash=[]){
+    g.beginPath();
+    for(let i=start;i<=end;i++){
+      if(i===start||profile.breaks.has(i))g.moveTo(X(i),Y(i));else g.lineTo(X(i),Y(i));
+    }
+    g.setLineDash(dash);g.strokeStyle=color;g.lineWidth=width;g.stroke();
+  }
+  if(speedView){
+    stroke(0,points.length-1,'#08222ee0',5.5);
+    for(const [a,b,band] of runs)stroke(a,b,palette[band]??'#8e9ba7',3.3);
+  }else{
+    for(const [a,b,color,dash] of [[index,points.length-1,'#ffb479',[5,6]],[0,index,'#75e0ce',[]]]){
+      stroke(a,b,'#08222ee0',5.5,dash);stroke(a,b,color,2.8,dash);
+    }
+  }
+  g.setLineDash([]);
+  if(range){
+    const [a,b]=range;
+    stroke(a,b,'#efffff',7);
+    if(speedView){
+      for(const [start,end,band] of runs)if(start<b&&end>a)stroke(Math.max(start,a),Math.min(end,b),palette[band]??'#8e9ba7',4);
+    }else stroke(a,b,'#0c8b87',4);
+    for(const j of range){
+      g.beginPath();g.arc(X(j),Y(j),6,0,Math.PI*2);g.fillStyle='#fff';g.fill();
+    }
+  }
+}
+
+if($('gpxFile')){
+  if(archive)$('gpxAction').textContent='Open GPX locally';
+  $('gpxFile').onchange=async e=>{
+    const input=e.target,file=input.files[0];if(!file)return;
+    input.disabled=true;let sent=0;
+    try{
+      if(file.size>16*1024*1024)throw Error('Choose a GPX file under 16 MB.');
+      msg('Reading GPS positions…');
+      const {trip,points:data}=await DeckfinGPX.parse(await file.text(),file.name);
+      const entry={trip,source:'simulation',latest:data.at(-1).ts,count:data.length};
+      const candidates=trips.filter(t=>label(t).kind==='GPX'&&t.count===data.length&&t.latest===entry.latest);
+      for(const t of candidates){
+        if(Atlas.sameFixes(await fetchTrack(t),data)){
+          showOverview(false);await select(t);msg('This track is already in your voyages.');return;
+        }
+      }
+      if(archive){
+        archive.unshift({...entry,data});await loadTrips();
+        $('identity').textContent='Private GPX archive · '+archive.length+' voyages · Local review';
+      }else{
+        const existing=trips.find(t=>same(t,entry));
+        if(existing){
+          const saved=await fetchTrack(existing);
+          if(!Atlas.sameFixes(saved,data.slice(0,saved.length)))throw Error('A different track already uses this name and ID.');
+          sent=saved.length;
+        }
+        while(sent<data.length){
+          msg('Importing GPX · '+sent+' / '+data.length+' points');
+          const chunk=data.slice(sent,sent+2000);
+          await api('upload',{trip,points:chunk});sent+=chunk.length;
+        }
+        await loadTrips();
+      }
+      const saved=trips.find(t=>same(t,entry));
+      if(!saved||saved.count!==data.length)throw Error('Could not verify the imported track.');
+      showOverview(false);await select(saved);
+      msg(archive?'Opened locally for this session only.':'GPX imported · '+sent.toLocaleString('en-US')+' points.');
+    }catch(error){msg(sent?'Import interrupted. Choose the same GPX to resume. '+error.message:error)}
+    finally{input.value='';input.disabled=false}
+  };
+}
+
 if(archive){
   $('auth').hidden=true;$('dashboard').hidden=false;
   for(const selector of ['.settings','#refresh','#demo','#importHint','#import'])document.querySelectorAll(selector).forEach(n=>(n.id==='import'?n.parentElement:n).hidden=true);
   $('identity').textContent='Private GPX archive · '+archive.length+' voyages · Local review';
-  loadTrips().catch(msg);
+  loadTrips().then(()=>showOverview(true)).catch(msg);
 }else{
   start().catch(()=>{});
   setInterval(async()=>{
-    if(!user||document.hidden||timer||busy||$('choose')===document.activeElement)return;
+    if(!user||document.hidden||timer||busy||(views&&!views.hidden)||anchor!==null||$('choose')===document.activeElement)return;
     try{
       const previous=current;
       await loadTrips();

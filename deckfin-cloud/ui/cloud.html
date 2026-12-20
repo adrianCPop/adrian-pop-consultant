@@ -5,13 +5,34 @@
   <div class="head">
     <div><h1>Your voyages</h1><p id="identity"></p></div>
     <div class="actions">
+      <label class="file primary"><span id="gpxAction">Import GPX</span><input id="gpxFile" type="file" accept=".gpx,application/gpx+xml"></label>
       <button id="demo">Create sample voyage</button>
       <label class="file" title="Inspect all channels without uploading"><span>Review locally</span><input id="review" type="file" accept=".json,application/json"></label>
-      <label class="file primary">Import Black Box<input id="import" type="file" accept=".json,application/json"></label>
+      <label class="file">Import Black Box<input id="import" type="file" accept=".json,application/json"></label>
     </div>
   </div>
   <p id="message" role="status"></p>
-  <div class="workspace">
+  <div id="viewTabs" class="switch" aria-label="Voyage views">
+    <button id="overviewTab" aria-pressed="false">Overview</button>
+    <button id="replayTab" aria-pressed="true">Voyage replay</button>
+  </div>
+  <section id="overview" hidden>
+    <div id="overviewStats" class="summary"></div>
+    <div class="atlasGrid">
+      <div id="atlasMap">
+        <canvas id="atlas" aria-label="Recorded routes, north up. Choose a voyage from the list to replay it."></canvas>
+        <label class="basemap"><input type="checkbox" id="atlasTiles"> Map tiles</label>
+        <a id="atlasCredit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" hidden>© OpenStreetMap contributors</a>
+      </div>
+      <div class="logList">
+        <div class="sidehead"><h2>Recorded voyages</h2><button id="reloadAtlas">Refresh</button></div>
+        <div id="routes"></div>
+      </div>
+    </div>
+    <p id="atlasStatus" class="hint" role="status"></p>
+    <p class="hint">Only GPX and device tracks count toward totals. Map tiles share the viewed area with OpenStreetMap.</p>
+  </section>
+  <div class="workspace" id="replayView">
     <aside>
       <div class="sidehead"><h2>Activities <span id="count"></span></h2><button id="refresh" aria-label="Refresh" title="Refresh">↻</button></div>
       <div id="trips"></div>
@@ -25,12 +46,17 @@
       </div>
       <p id="scope" class="hint"></p>
       <div class="summary" id="totals"></div>
+      <div class="sidehead mapMode">
+        <div class="switch"><button id="progressMode" aria-pressed="true">Progress</button><button id="speedMode" aria-pressed="false">Speed map</button></div>
+        <button id="markSegment" disabled>Select segment</button>
+      </div>
       <div class="scene">
         <div id="map">
           <canvas id="canvas" aria-label="Voyage map"></canvas>
           <label class="basemap"><input type="checkbox" id="tiles"> Map tiles</label>
           <div class="tools"><button id="fit">Fit</button><button id="minus" aria-label="Zoom out">−</button><button id="plus" aria-label="Zoom in">+</button></div>
-          <div class="mapkey"><i></i> Travelled <i></i> Ahead</div>
+          <div class="mapkey" id="routeKey"><i></i> Travelled <i></i> Ahead</div>
+          <div class="mapkey" id="speedKey" hidden></div>
           <a id="attribution" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" hidden>© OpenStreetMap contributors</a>
         </div>
         <div class="snapshot"><div class="eyebrow">At cursor</div><div id="timestamp">—</div>
@@ -61,7 +87,11 @@
           <div class="switch"><button id="time" aria-pressed="true">Time</button><button id="miles" aria-pressed="false">Distance</button></div>
         </div>
         <div class="chartRead"><b id="reading"></b><span id="limits"></span></div>
-        <div class="plot"><canvas id="chart" aria-label="Activity chart. Use the playback slider to inspect each point."></canvas><div id="hair"><span></span></div></div>
+        <div id="segmentPanel" hidden>
+          <div class="sidehead"><strong id="segmentLabel"></strong><div class="actions"><button id="pinSegment">Set end</button><button id="clearSegment">Clear</button></div></div>
+          <div class="summary" id="segmentStats"></div>
+        </div>
+        <div class="plot"><div id="selection" hidden></div><canvas id="chart" aria-label="Activity chart. Use the playback slider to inspect each point."></canvas><div id="hair"><span></span></div></div>
         <div class="replay">
           <button id="play" class="primary">▶ Play</button>
           <select id="rate" aria-label="Playback speed"><option value="1">1×</option><option value="10">10×</option><option value="60">60×</option><option value="300" selected>300×</option><option value="900">900×</option></select>
@@ -77,4 +107,4 @@
   </div>
 <details class="settings"><summary>Device connections</summary><p>Create a device token for CAN Node or Pocket. Store it securely; it is displayed only once.</p><form id="deviceForm"><label>Device name<input id="deviceName" required maxlength="80"></label><button>Create device token</button></form><pre id="deviceToken"></pre><div id="devices"></div></details>
 <details id="admin" class="settings" hidden><summary>Administration · invitations</summary><p>One-use invitations expire in 24 hours. An account created through an invite can see only its own voyages.</p><button id="invite" class="primary">Create invitation link</button><div id="inviteLink"></div><h3>Members</h3><div id="members"></div><h3>Invitations</h3><div id="invites"></div></details>
-</section></main><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="activity.js"></script><script src="cloud.js"></script></body></html>
+</section></main><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="cloud.js"></script></body></html>

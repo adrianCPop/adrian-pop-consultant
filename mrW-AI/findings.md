@@ -104,3 +104,8 @@ The frontend contains a stock /etc/nginx/conf.d/default.conf while the active Cl
 **Date** 2026-12-20
 
 Strava GPS points provide course over ground. Only draw a bow heading when a true heading sensor reading is present. The V3 deployment keeps the original running frontend container while updating the image tag. Follow-up releases must independently verify the image and the running files and save both identities for rollback.
+
+### FINDING-9: Keep demo voyages and repeated imports out of totals
+**Date** 2026-12-20
+
+Cloud uses the simulation source for both Strava imports and simulated voyages. Identify seeded GPX records using the existing label format. Compare timestamps and coordinates before uploading a track because browser and seeding tools may generate different IDs and derived readings for identical GPS fixes. Verify overview totals using the four private tracks outside Git.

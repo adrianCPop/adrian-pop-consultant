@@ -17,7 +17,10 @@ with tempfile.TemporaryDirectory() as tmp:
     for f in [*out.glob('*.command'),*out.glob('*.sh')]:
         subprocess.run(['bash','-n',f],check=True)
     subprocess.run(['node','--check',out/'ui/cloud.js'],check=True)
-    assert 'activity.js' not in (out/'ui/cloud.html').read_text()
+    page=(out/'ui/cloud.html').read_text()
+    assert page.count('<script')==1 and '<script src="cloud.js">' in page
+    assert all(('id="'+i+'"') in page for i in ['overview','atlas','markSegment','speedMode','gpxFile'])
+    assert 'const Atlas=' in (out/'ui/cloud.js').read_text() and 'DeckfinGPX' in (out/'ui/cloud.js').read_text()
     assert 'window.deckfinArchive=' not in (out/'ui/cloud.js').read_text()
     cfg='server {\n    location ^~ /deckfin/cloud/ { proxy_pass http://deckfin-cloud:8080; }\n}'
     target=patch.patched(cfg)

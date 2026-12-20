@@ -23,6 +23,7 @@ main{padding:24px 4% 12px;max-width:1550px}
 button,.file,select{padding:8px 12px;border-radius:8px;font-size:13px;font-weight:550;min-height:36px}
 button,.file,select,.settings{background:#102730}
 button:hover,.file:hover,select:hover{background:#193946}
+.file.primary{background:var(--orange);color:#14282c}
 button.primary:hover,.primary.file:hover{background:#ff9869;color:#081921}
 label.file{position:relative;overflow:hidden;display:flex;align-items:center}
 .file input{display:block;position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
@@ -140,3 +141,31 @@ input{accent-color:var(--teal)}
 #bearings :is([data-field=cog],[data-field=hdt]) small::before{content:'';display:inline-block;width:7px;height:7px;background:var(--line);border-radius:50%;margin-right:5px}
 .navigation+#metrics{margin:0 0 10px;grid-template-columns:repeat(auto-fit,minmax(75px,1fr))}
 @media(max-width:700px){.navigation{margin:2px 0;grid-template-columns:1fr 1fr}.navigation+#metrics{margin:0}#compass{max-width:124px}#bearings b{font-size:18px}}
+#viewTabs{display:inline-flex;margin-top:18px}
+#viewTabs button,.mapMode .switch button{padding:7px 15px;font-size:13px}
+#overview{margin-bottom:20px}
+.atlasGrid{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(290px,1fr);gap:16px}
+#atlasMap,.logList{position:relative;background:var(--panel);border:1px solid var(--border);border-radius:14px;overflow:hidden}
+#atlasMap{min-height:clamp(350px,43vh,560px)}
+#atlas{position:absolute;height:100%;inset:0;touch-action:pan-y}
+#atlasCredit{position:absolute;bottom:6px;right:6px;background:#081a23dd;font-size:11px;padding:4px 8px;border-radius:4px}
+.logList{padding:16px}
+.logList h2{font-size:17px}
+#routes{max-height:47vh;overflow:auto;margin-top:12px}
+#routes button{display:grid;width:100%;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;text-align:left;gap:6px 12px;border:0;border-top:1px solid var(--border);border-radius:0;padding:16px 3px}
+#routes i{width:9px;height:9px;border-radius:50%;grid-row:span 2}
+#routes strong{overflow-wrap:anywhere;font-size:15px}
+#routes small{grid-column:2/-1;font-weight:450}
+#routes b{color:var(--teal);font-size:14px}
+#atlasStatus{color:var(--teal)}
+.mapMode{margin:0 0 10px;gap:6px}
+.mapMode button:disabled{opacity:.55;cursor:default}
+#speedKey{gap:4px;max-width:calc(100% - 20px);flex-wrap:wrap;font-size:10px}
+#speedKey span{border-top:3px solid;padding:2px 3px 0}
+#selection{position:absolute;top:9px;bottom:28px;pointer-events:none;background:#80e7d724;border-inline:1px solid #a2eddf}
+#segmentPanel{background:#081c25;padding:10px 12px;border-radius:9px;margin:6px 0 10px}
+#segmentPanel button{min-height:28px;padding:4px 9px}
+#segmentPanel strong{font-size:12px;color:var(--teal)}
+#segmentStats{padding:7px 0 0;margin:8px 0 0;border-bottom:none}
+#segmentStats b{font-size:19px}
+@media(max-width:760px){.atlasGrid{grid-template-columns:1fr;gap:10px}#atlasMap{min-height:300px}#routes{max-height:none}.logList{padding:12px}.mapMode .switch button,#markSegment{padding:6px 8px;font-size:12px}#segmentStats b{font-size:17px}}
