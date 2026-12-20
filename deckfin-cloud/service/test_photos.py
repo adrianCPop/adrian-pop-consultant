@@ -77,6 +77,21 @@ class PhotoTests(Base):
         self.post('logbook', 'admin', entries=[entry])
         self.assertEqual(self.seen()[1]['photos'][0]['lat'], None, 'A removed leg gives no position, nor does a private one')
 
+    def test_gps_links_an_undated_photo_to_the_track(self):
+        photo, base = self.ready()
+        item = self.seen()[1]['photos'][0]
+        self.assertEqual(item['trackTs'], base + 1000, 'Dated photos use the closest fix in time')
+        data = self.edit(photo, taken=None, place='set', lat=28.104, lon=-16.5)[1]
+        item = data['photos'][0]
+        self.assertEqual((item['lat'], item['taken'], item['trackTs'] in (base + 1000, base + 2000)), (28.104, None, True))
+        self.assertEqual(next(x['trip'] for x in data['legs'] if x['leg'] == item['leg']), 'Leg A')
+        far = self.edit(photo, version=2, taken=None, place='set', lat=28.2, lon=-16.5)[1]['photos'][0]
+        self.assertEqual((far['lat'], far['leg'], far['trackTs']), (28.2, None, None))
+        private = self.edit(photo, version=3, taken=None, place='set', lat=44, lon=28)[1]['photos'][0]
+        self.assertEqual(private['leg'], None, 'Legs outside the adventure are never matched')
+        ashore = self.edit(photo, version=4, taken=base + 86400000, place='set', lat=28.1, lon=-16.5)[1]['photos'][0]
+        self.assertEqual(ashore['leg'], None, 'A date from another day wins over the position')
+
     def test_hidden_metadata_is_removed(self):
         secret = segment(0xE1, b'Exif\0\0SECRET-GPS') + segment(0xED, b'SECRET-IPTC') + segment(0xFE, b'SECRET-NOTE')
         photo, _ = self.ready(full=jpeg(extra=secret), thumb=jpeg(20, 15, extra=secret))

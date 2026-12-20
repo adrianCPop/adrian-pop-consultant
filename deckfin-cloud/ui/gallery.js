@@ -7,7 +7,7 @@ const Gallery=(()=>{
   const src=(p,size='full')=>'api/photo?'+new URLSearchParams({id:p.id,size});
   const canWrite=()=>room.access!=='guest';
   const legOf=id=>room.legs.find(l=>l.leg===id);
-  const photoTime=p=>p.taken!==null?date(p.taken)+' · '+utc(p.taken).slice(0,5)+' UTC':'Date unknown';
+  const photoTime=p=>p.taken!==null?date(p.taken)+' · '+utc(p.taken).slice(0,5)+' UTC':p.trackTs!==null?'Date unknown, placed on the track by GPS':'Date unknown';
   const find=id=>room?.photos.find(p=>p.id===id)||room?.memories.find(m=>m.id===id);
 
   // Timeline --------------------------------------------------------------------
@@ -32,13 +32,13 @@ const Gallery=(()=>{
     show.append(img);
     if(p.private)show.append(el('span','Only you','badge'));
     const text=el('div','','photoText');
-    text.append(el('strong',Together.nameOf(p)),el('small',[p.taken!==null?utc(p.taken).slice(0,5)+' UTC':'',legOf(p.leg)?label(legOf(p.leg)).title:''].filter(Boolean).join(' · ')));
+    text.append(el('strong',Together.nameOf(p)),el('small',[p.taken!==null?utc(p.taken).slice(0,5)+' UTC':p.trackTs!==null?'Placed by GPS':'',legOf(p.leg)?label(legOf(p.leg)).title:''].filter(Boolean).join(' · ')));
     if(p.caption)text.append(el('p',p.caption));
     text.append(social(p));item.append(show,text);return item;
   }
   function timeline(data,memoryCard){
     room=data;
-    const rows=[...room.photos.map(p=>({at:p.taken,node:()=>photoCard(p)})),
+    const rows=[...room.photos.map(p=>({at:p.taken??p.trackTs,node:()=>photoCard(p)})),
       ...room.memories.map(m=>({at:legOf(m.leg)?.start??m.created*1000,node:()=>{const card=memoryCard(m);card.append(social(m));return card}}))]
       .sort((a,b)=>(a.at??Infinity)-(b.at??Infinity));
     const groups=new Map();
@@ -68,11 +68,52 @@ const Gallery=(()=>{
       g.beginPath();g.arc(x,y,3.5,0,Math.PI*2);g.fillStyle='#ff854c';g.fill();
     }
   }
-  function hit(e){
-    const r=$('atlas').getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+  function hit(e,canvas=$('atlas'),spots_=spots){
+    const r=canvas.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
     let best=null,limit=22;
-    for(const s of spots){const d=Math.hypot(s.x-x,s.y-y);if(d<limit){limit=d;best=s.id}}
+    for(const s of spots_){const d=Math.hypot(s.x-x,s.y-y);if(d<limit){limit=d;best=s.id}}
     return best;
+  }
+
+  // Replay ----------------------------------------------------------------------
+  let replaySpots=[];
+  function onLeg(){
+    const leg=room&&current&&room.legs.find(l=>l.source===current.source&&l.trip===current.trip);
+    if(!leg||!points.length)return [];
+    return room.photos.filter(p=>p.leg===leg.leg&&p.trackTs!==null&&p.lat!==null&&p.trackTs>=points[0].ts&&p.trackTs<=points.at(-1).ts)
+      .map(p=>({p,index:nearest(profile.time,p.trackTs-points[0].ts)})).sort((a,b)=>a.index-b.index);
+  }
+  function dot(g,x,y){
+    g.beginPath();g.arc(x,y,8,0,Math.PI*2);g.fillStyle='#fff';g.fill();g.lineWidth=2;g.strokeStyle='#081921';g.stroke();
+    g.beginPath();g.arc(x,y,3.5,0,Math.PI*2);g.fillStyle='#ff854c';g.fill();
+  }
+  // A photo with its own position keeps it, with a line to where the boat was.
+  function replayMarkers(g,track,place,w,h){
+    replaySpots=[];
+    for(const {p,index} of onLeg()){
+      const [tx,ty]=track(index),[x,y]=p.place==='set'?place(p.lat,p.lon,index):[tx,ty];
+      if(Math.hypot(x-tx,y-ty)>10){g.beginPath();g.moveTo(tx,ty);g.lineTo(x,y);g.setLineDash([3,4]);g.lineWidth=2;g.strokeStyle='#081921';g.stroke();g.setLineDash([])}
+      if(x<0||y<0||x>w||y>h)continue;
+      dot(g,x,y);replaySpots.push({x,y,id:p.id});
+    }
+  }
+  function chartMarkers(g,x,y){for(const {index} of onLeg())dot(g,x(index),y)}
+  function strip(){
+    const list=onLeg();
+    $('legPhotos').hidden=!list.length;
+    $('legPhotos').replaceChildren(...list.map(({p,index})=>{
+      const b=button('',()=>{seek(index);view(p.id)}),img=el('img','');
+      img.src=src(p,'thumb');img.alt='';img.loading='lazy';
+      b.setAttribute('aria-label','Open photo by '+Together.nameOf(p)+(p.caption?': '+p.caption:''));
+      b.append(img,el('small',utc(p.trackTs).slice(0,5)));return b;
+    }));
+  }
+  async function showOnTrack(){
+    const p=find(open),leg=legOf(p.leg),t=trips.find(x=>x.source===leg.source&&x.trip===leg.trip);
+    if(!t)return;
+    $('photoView').close();showOverview(false);
+    if(!same(current,t))await select(t);
+    if(same(current,t)){seek(nearest(profile.time,p.trackTs-points[0].ts));$('map').scrollIntoView({block:'center'})}
   }
 
   // Viewer ----------------------------------------------------------------------
@@ -109,6 +150,7 @@ const Gallery=(()=>{
     }));
     $('commentForm').hidden=!canWrite();
     $('photoEdit').hidden=!photo||!item.mine||!canWrite();
+    $('showOnTrack').hidden=!photo||item.trackTs===null;
     $('useCover').hidden=!photo||room.access!=='owner'||item.private;
     $('useCover').textContent=room.cover===item.id?'Remove cover':'Use as cover';
     $('removePhoto').hidden=!photo||!(room.access==='owner'||item.mine);
@@ -241,9 +283,16 @@ const Gallery=(()=>{
       if(!confirm('Remove this photo for everyone? This cannot be undone.'))return;
       try{await Together.act('photo-delete',{photo:open})}catch(err){$('viewMsg').textContent=err.message}
     };
+    $('showOnTrack').onclick=()=>showOnTrack().catch(msg);
+    let down=null;
+    $('canvas').addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY]});
+    $('canvas').addEventListener('click',e=>{
+      if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])>6)return; // That was a drag of the map.
+      const id=hit(e,$('canvas'),replaySpots);if(id)view(id);
+    });
     $('atlas').addEventListener('click',e=>{const id=hit(e);if(id)view(id)});
     $('atlas').addEventListener('pointermove',e=>{$('atlas').style.cursor=hit(e)?'pointer':''});
   }
   const busy=()=>sending||$('photoDialog').open||$('photoView').open;
-  return {mount,busy,timeline,markers,cover,clear(){room=null;spots=[];if($('photoView').open)$('photoView').close()}};
+  return {mount,busy,timeline,markers,replayMarkers,chartMarkers,strip,cover,clear(){room=null;spots=replaySpots=[];strip();if($('photoView').open)$('photoView').close()}};
 })();

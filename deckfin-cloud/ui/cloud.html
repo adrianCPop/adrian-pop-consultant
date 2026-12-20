@@ -99,6 +99,7 @@
           <div id="metrics"></div><div id="fix"></div>
         </div>
       </div>
+      <div id="legPhotos" aria-label="Photos on this track" hidden></div>
       <div id="helm" hidden>
         <div><canvas id="speedDial" aria-label="Speed over ground"></canvas></div>
         <div><canvas id="heelDial" aria-label="Roll angle"></canvas></div>
@@ -244,7 +245,7 @@
     <h2 id="photoTitle">Add photos</h2>
     <p id="photoStatus" role="status"></p>
     <label id="zoneLabel">Camera clock<select name="zone"></select><small>Used for photos that do not record their time zone.</small></label>
-    <label id="gpsLabel" class="check"><input type="checkbox" name="gps"> Use the GPS location stored in the photos. Otherwise they are placed on the track by time.</label>
+    <label id="gpsLabel" class="check"><input type="checkbox" name="gps" checked> Use the GPS location stored in the photos. The crew will see it. Without it, photos are placed on the track by time.</label>
     <label class="check"><input type="checkbox" name="private"> Only me. The crew and the owner cannot see them.</label>
     <p class="hint">Photos are resized on this device and other camera data is removed. Keep your originals.</p>
     <div class="actions"><button id="sendPhotos" class="primary">Add photos</button><button id="cancelPhotos" type="button">Cancel</button></div>
@@ -269,7 +270,7 @@
         <button class="primary">Save details</button>
       </form>
     </details>
-    <div class="actions"><button id="useCover" type="button"></button><button id="removePhoto" type="button">Remove photo</button></div>
+    <div class="actions"><button id="showOnTrack" type="button">Show on track</button><button id="useCover" type="button"></button><button id="removePhoto" type="button">Remove photo</button></div>
   </div>
 </dialog>
 <dialog id="accessDialog" aria-labelledby="accessTitle">

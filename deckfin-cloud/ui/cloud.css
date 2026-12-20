@@ -361,3 +361,7 @@ input{accent-color:var(--teal)}
 @media(max-width:820px){#photoView[open]{grid-template-columns:minmax(0,1fr)}#viewStage{min-height:200px}#viewImage{max-height:60dvh}#viewSide{max-height:none;padding:16px}}
 @media(pointer:coarse){.face{min-height:40px;padding-inline:12px}}
 @media(max-width:700px){.roomHero:has(#roomCover:not([hidden]))::after{background:linear-gradient(to top,#06141cf2 30%,#06141cb8 70%,#06141c4d)}.roomHero:has(#roomCover:not([hidden])){min-height:340px}}
+#legPhotos{display:flex;gap:8px;overflow-x:auto;padding:10px 2px 4px;scrollbar-width:thin}
+#legPhotos button{flex:none;position:relative;width:92px;height:68px;padding:0;overflow:hidden;border-radius:9px;background:#0c2431}
+#legPhotos img{display:block;width:100%;height:100%;object-fit:cover}
+#legPhotos small{position:absolute;left:5px;bottom:4px;background:#081a23e8;color:var(--text);padding:1px 6px;border-radius:5px;font-size:11px}

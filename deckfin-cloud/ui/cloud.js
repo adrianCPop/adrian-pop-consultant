@@ -237,7 +237,7 @@ async function select(t,preserve=false){
   if(!preserve||!profile.stats[metric])metric=channelKeys()[0];
   $('frame').textContent='';
   if(!preserve)$('rate').value=profile.elapsed<=300000?'1':profile.elapsed<3600000?'60':'300';
-  list();summary();setupMap(!preserve);prepareTrack(preserve);if($('passage'))Passage.open(preserve);setupCharts();}finally{if(id===seq)busy=false}
+  list();summary();setupMap(!preserve);prepareTrack(preserve);if($('passage'))Passage.open(preserve);setupCharts();if($('room')){Gallery.strip();Together.forVoyage(t).catch(msg)}}finally{if(id===seq)busy=false}
 }
 function summary(){
   const a=profile;
@@ -435,6 +435,7 @@ function drawChart(){
     g.stroke();g.lineTo(x(ids.at(-1)),bottom);g.lineTo(x(ids[0]),bottom);
     g.closePath();g.fillStyle=fill;g.fill();
   }
+  if($('room'))Gallery.chartMarkers(g,x,bottom);
   drawCursor(+$('scrub').value);
 }
 function drawCursor(i){
@@ -500,6 +501,9 @@ function drawMap(){
   const idx=+$('scrub').value,X=i=>coords[i][0]*scale-ox,Y=i=>coords[i][1]*scale-oy;
   g.lineJoin='round';g.lineCap='round';
   paintTrack(g,X,Y,idx);
+  if($('room'))Gallery.replayMarkers(g,i=>[X(i),Y(i)],(lat,lon,i)=>{
+    let [x,y]=proj(lat,lon);x+=Math.round(coords[i][0]-x);return [x*scale-ox,y*scale-oy];
+  },w,h);
   for(const i of [0,points.length-1]){
     g.beginPath();g.arc(X(i),Y(i),5,0,Math.PI*2);g.fillStyle=i?'#ff8b52':'#76ead6';g.fill();
     g.strokeStyle='#0b1c25';g.lineWidth=2;g.stroke();

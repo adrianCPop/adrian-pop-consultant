@@ -5,10 +5,13 @@ public path. The browser sends an already resized JPEG and a thumbnail. The
 server checks both and drops every metadata block, so a position reaches the
 crew only through the fields its author chose to share.
 """
+import functools
 import json
+import math
 import os
 import re
 import shutil
+import sqlite3
 import struct
 import time
 import uuid
@@ -23,6 +26,8 @@ PER_ADVENTURE = 1000
 PER_AUTHOR_BYTES = 2_000_000_000
 KEEP_FREE = 5_000_000_000
 NEAR = 15 * 60 * 1000
+NEAR_MILES = 0.5
+CELL = 0.02
 REACTIONS = ('❤️', '😂', '🐋', '⛵', '👏')
 
 
@@ -129,7 +134,38 @@ def nearest(c, owner, rows, spans, ts):
         for sql in ('ts<=? ORDER BY ts DESC', 'ts>=? ORDER BY ts'):
             p = c.execute(f'SELECT ts,lat,lon FROM points WHERE uid=? AND trip=? AND source=? AND {sql} LIMIT 1', (owner, trip, source, ts)).fetchone()
             if p and abs(p['ts'] - ts) <= NEAR and (best is None or abs(p['ts'] - ts) < best[0]):
-                best = (abs(p['ts'] - ts), p['lat'], p['lon'], adventures.leg_id(owner, key))
+                best = (abs(p['ts'] - ts), p['lat'], p['lon'], adventures.leg_id(owner, key), p['ts'])
+    return best
+
+
+@functools.lru_cache(maxsize=16)
+def grid(db, owner, key, count, latest):
+    """Positions of one leg by map cell. A leg that grows gets a new entry."""
+    source, trip = json.loads(key)
+    cells = {}
+    c = sqlite3.connect(f'file:{db}?mode=ro', uri=True, timeout=10)
+    try:
+        for ts, lat, lon in c.execute('SELECT ts,lat,lon FROM points WHERE uid=? AND trip=? AND source=? ORDER BY ts', (owner, trip, source)):
+            cells.setdefault((math.floor(lat / CELL), math.floor(lon / CELL)), []).append((ts, lat, lon))
+    finally:
+        c.close()
+    return cells
+
+
+def closest(c, owner, rows, lat, lon):
+    """For a photo with a position but no date: the passing point within half a mile."""
+    db = c.execute('PRAGMA database_list').fetchone()['file']
+    best, scale = None, math.cos(math.radians(lat))
+    for key, _, _ in rows:
+        source, trip = json.loads(key)
+        count, latest = c.execute('SELECT count(*),max(ts) FROM points WHERE uid=? AND trip=? AND source=?', (owner, trip, source)).fetchone()
+        cells = grid(db, owner, key, count, latest)
+        y, x = math.floor(lat / CELL), math.floor(lon / CELL)
+        for cell in ((y + i, x + j) for i in (-1, 0, 1) for j in (-1, 0, 1)):
+            for ts, plat, plon in cells.get(cell, ()):
+                miles = 60 * math.hypot(plat - lat, (plon - lon) * scale)
+                if miles <= NEAR_MILES and (best is None or miles < best[0]):
+                    best = (miles, plat, plon, adventures.leg_id(owner, key), ts)
     return best
 
 
@@ -145,9 +181,9 @@ def attach(c, u, owner, ident, rows, names, result):
         leg['start'], leg['end'] = starts[leg['leg']], ends[leg['leg']]
     photos = []
     for p in c.execute('SELECT * FROM photos WHERE owner=? AND adventure=? AND (private=0 OR author=?) ORDER BY coalesce(taken,created*1000),id', (owner, ident, u['id'])).fetchall():
-        near = nearest(c, owner, rows, spans, p['taken']) if p['taken'] is not None else None
+        near = nearest(c, owner, rows, spans, p['taken']) if p['taken'] is not None else closest(c, owner, rows, p['lat'], p['lon']) if p['place'] == 'set' else None
         lat, lon = (p['lat'], p['lon']) if p['place'] == 'set' else near[1:3] if near and p['place'] == 'track' else (None, None)
-        photos.append({'id': p['id'], 'author': names.get(p['author'], 'Crew member'), 'mine': p['author'] == u['id'], 'taken': p['taken'], 'place': p['place'], 'lat': lat, 'lon': lon, 'leg': near[3] if near else None, 'caption': p['caption'], 'private': bool(p['private']), 'width': p['width'], 'height': p['height'], 'created': p['created'], 'version': p['version']})
+        photos.append({'id': p['id'], 'author': names.get(p['author'], 'Crew member'), 'mine': p['author'] == u['id'], 'taken': p['taken'], 'place': p['place'], 'lat': lat, 'lon': lon, 'leg': near[3] if near else None, 'trackTs': near[4] if near else None, 'caption': p['caption'], 'private': bool(p['private']), 'width': p['width'], 'height': p['height'], 'created': p['created'], 'version': p['version']})
     result['photos'] = photos
     cover = c.execute('SELECT v.photo FROM adventure_covers v JOIN photos p ON p.id=v.photo AND p.private=0 WHERE v.owner=? AND v.adventure=?', (owner, ident)).fetchone()
     result['cover'] = cover['photo'] if cover else None

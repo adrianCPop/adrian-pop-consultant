@@ -85,7 +85,8 @@ const Together=(()=>{
     $('roomDates').textContent=a?(date(a)===date(b)?day.format(a):day.formatRange(a,b)):'';
     const mine=(atlasData&&rowsOf(room))||[],total=Activity.overview(mine);
     $('roomFacts').textContent=[room.boat,room.legs.length+(room.legs.length===1?' passage':' passages'),mine.length?total.distance.toFixed(2)+' NM · '+duration(total.elapsed)+' at sea':''].filter(Boolean).join(' · ');
-    Gallery.cover();drawAtlas();
+    Gallery.cover();drawAtlas();Gallery.strip();
+    if(views.hidden&&points.length){drawChart();drawMap()}
   }
   let overviewRows=[];
   const loadedTrips=()=>overviewRows.map(r=>r.trip);
@@ -106,6 +107,15 @@ const Together=(()=>{
     const data=await api(query('adventure',{id}));
     if(views.hidden||$('tripFilter').value&&$('tripFilter').value!==id)return;
     room=data;draw();
+  }
+  // The replay needs the photos of the adventure this voyage belongs to.
+  async function forVoyage(t){
+    if(archive||viewing||!t)return;
+    const id=Passage.groupOf(t)?.id;
+    if(!id){if(room&&views.hidden){room=null;shown='';Gallery.clear();draw()}return}
+    if(room?.id===id)return;
+    const data=await api(query('adventure',{id}));
+    if(same(current,t)&&views.hidden){room=data;shown='';draw()}
   }
   async function refresh(fetchNow=false){
     if(guestView()){if(fetchNow)await Passage.sync();draw();return}
@@ -272,5 +282,5 @@ const Together=(()=>{
     $('closeAccess').onclick=()=>$('accessDialog').close();
     $('accessDialog').onclose=()=>closed().catch(msg);
   }
-  return {mount,busy:()=>busyRoom||!!draft,act,nameOf,target:()=>target(room),keepDraft,snapshot,trips,track,show,refresh,manage,join,offer,viewKey};
+  return {mount,forVoyage,busy:()=>busyRoom||!!draft,act,nameOf,target:()=>target(room),keepDraft,snapshot,trips,track,show,refresh,manage,join,offer,viewKey};
 })();

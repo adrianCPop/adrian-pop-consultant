@@ -98,7 +98,10 @@ async function open(base,jar={},suffix=''){
     await until('comment',()=>/So close!/.test(ana.text('commentList')));
     ana.$('viewSocial').querySelector('.face').click();
     await until('reaction',()=>/❤️ 1/.test(ana.text('viewSocial')));
-    ana.$('photoView').close();
+    ana.$('showOnTrack').click();
+    await until('replay at the photo',()=>!ana.$('replayView').hidden&&!ana.$('legPhotos').hidden&&/2026-12-05 · 09:30/.test(ana.text('timestamp')));
+    assert.equal(ana.$('photoView').open,false);assert.equal(ana.$('legPhotos').children.length,1,'The undated photo has no place on the track');
+    ana.$('overviewTab').click();await until('overview again',()=>ana.$('routes').querySelectorAll('.legLink').length===2);
     ana.$('routes').querySelector('.legLink').click();
     await until('replay',()=>!ana.$('replayView').hidden&&!ana.$('gpx').disabled);
 
