@@ -17,18 +17,15 @@
     <button id="replayTab" aria-pressed="true">Voyage replay</button>
   </div>
   <section id="overview" hidden>
-    <label id="tripFilterLabel" hidden>Sailing trip <select id="tripFilter"></select></label>
+    <div class="sidehead overviewHead"><label id="tripFilterLabel" hidden>Sailing trip <select id="tripFilter"></select></label><button id="reloadAtlas">Refresh</button></div>
     <div id="overviewStats" class="summary"></div>
     <div class="atlasGrid">
       <div id="atlasMap">
-        <canvas id="atlas" aria-label="Recorded routes, north up. Choose a voyage from the list to replay it."></canvas>
+        <canvas id="atlas" aria-label="Recorded routes, north up. Open the legs of an adventure to replay a voyage."></canvas>
         <label class="basemap"><input type="checkbox" id="atlasTiles"> Map tiles</label>
         <a id="atlasCredit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" hidden>© OpenStreetMap contributors</a>
       </div>
-      <div class="logList">
-        <div class="sidehead"><h2>Recorded voyages</h2><button id="reloadAtlas">Refresh</button></div>
-        <div id="routes"></div>
-      </div>
+      <div id="routes" aria-label="Sailing adventures"></div>
     </div>
     <p id="atlasStatus" class="hint" role="status"></p>
     <p class="hint">Only GPX and device tracks count toward totals. Map tiles share the viewed area with OpenStreetMap.</p>
@@ -160,7 +157,12 @@
               <label>Logged NM<input name="miles" type="number" step=".01" min="0" max="50000" required></label>
               <label>Planned NM<input name="planned" type="number" step=".01" min="0" max="50000" placeholder="Shortest navigable route"></label>
               <label>Sea days<input name="days" type="number" step="1" min="0" max="366" required></label>
-              <label class="wide">Notes<textarea name="notes" rows="2" maxlength="1500" placeholder="Crew, watches, incidents and sea conditions"></textarea></label>
+              <div id="momentEditor" class="wide crewBox">
+                <div class="sidehead"><h3>Crew moment</h3><label>On board<select name="crewMood"><option value="">Choose a mood</option></select></label></div>
+                <label>What will you remember from this leg?<textarea name="crewMoment" rows="3" maxlength="280" placeholder="A shared laugh, a midnight watch, the first whale sighting…"></textarea></label>
+                <p class="hint">Shown on the adventure card to you and your account viewers. Log notes stay off the card.</p>
+              </div>
+              <label class="wide">Log notes<textarea name="notes" rows="2" maxlength="1500" placeholder="Crew, watches, incidents and sea conditions"></textarea></label>
               <label><input name="tidal" type="checkbox"> Tidal waters</label>
               <label><input name="small" type="checkbox"> Under 24 m LOA</label>
               <label><input name="overnight" type="checkbox"> Overnight passage</label>
@@ -197,4 +199,4 @@
   <form id="crewLookup"><label>Email address<input id="crewEmail" type="email" placeholder="Optional for a new link" autocomplete="off" maxlength="240"></label><button class="primary">Continue</button></form>
   <div id="crewResult" aria-live="polite"></div>
   <p class="hint">Invitations expire in 24 hours. Anyone with the link can register once. Verify the account with your friend before sharing your private log.</p>
-</dialog><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="cloud.js"></script></body></html>
+</dialog><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="adventures.js"></script><script src="cloud.js"></script></body></html>

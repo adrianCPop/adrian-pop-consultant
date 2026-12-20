@@ -224,8 +224,11 @@ const Passage=(()=>{
     const line=el('div','','crewRow'),name=el('input',''),role=el('select','');
     name.type='text';name.maxLength=100;name.required=true;name.value=member.name;name.placeholder='Name';
     name.setAttribute('aria-label','Crew name');role.setAttribute('aria-label','Crew role');
-    for(const title of ['Skipper','First mate','Watch leader','Crew','Guest'])role.add(new Option(title,title));
-    role.value=member.role;
+    role.add(new Option('Crew','Crew'));role.add(new Option('Skipper / Instructor','Skipper'));
+    role.value=member.role==='Skipper'?'Skipper':'Crew';
+    // Keep historical roles intact until the owner deliberately changes the selection.
+    if(!['Skipper','Crew'].includes(member.role))line.dataset.originalRole=member.role;
+    role.onchange=()=>{delete line.dataset.originalRole};
     line.append(name,role);
     if(!viewing){
       if(!archive&&user?.role==='admin'&&current.source!=='local'&&$('crewDialog')){
@@ -248,7 +251,8 @@ const Passage=(()=>{
     rows.append(line);$('addCrew').disabled=rows.children.length>=30;updateInvites();
   }
   const tripKey=t=>JSON.stringify([t.source,t.trip]);
-  const groupOf=t=>(archive?localBook:cloudBook)?.get(tripKey(t))?.sailingTrip;
+  const logOf=t=>(archive?localBook:cloudBook)?.get(tripKey(t));
+  const groupOf=t=>logOf(t)?.sailingTrip;
   function setupTrip(row){
     const editor=$('tripEditor');
     if(!editor)return;
@@ -371,6 +375,8 @@ const Passage=(()=>{
       el('p',[r.date,r.boat,r.role,[r.from,r.to].filter(Boolean).join(' → '),r.miles+' NM'].filter(Boolean).join(' · '),'hint')));
   }
   function bindLog(){
+    const mood=$('logForm').elements.crewMood;
+    if(mood)for(const option of DeckLog.moods)mood.add(new Option(option,option));
     if($('invitedCrew')){
       $('invitedCrew').onchange=()=>{
         const person=invitations.get($('invitedCrew').value);
@@ -406,7 +412,7 @@ const Passage=(()=>{
       e.preventDefault();if(viewing||writing)return;
       try{
         const data=Object.fromEntries(new FormData(e.target));
-        data.crew=[...$('crewRows').children].map(line=>({name:line.querySelector('input').value,role:line.querySelector('select').value,crewRef:line.dataset.ref}));
+        data.crew=[...$('crewRows').children].map(line=>({name:line.querySelector('input').value,role:line.dataset.originalRole||line.querySelector('select').value,crewRef:line.dataset.ref}));
         for(const k of ['days','miles','planned','boatLength'])data[k]=Number(data[k]);
         for(const k of ['tidal','small','confirmed','overnight'])data[k]=data[k]==='on';
         const row=DeckLog.clean(data),key=logKey();
@@ -441,5 +447,5 @@ const Passage=(()=>{
       }catch(err){$('logMsg').textContent=err.message}finally{e.target.value=''}
     };
   }
-  return {mount,open,tick,sync,groupOf,updateInvites};
+  return {mount,open,tick,sync,groupOf,logOf,updateInvites};
 })();

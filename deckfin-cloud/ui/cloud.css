@@ -149,14 +149,42 @@ input{accent-color:var(--teal)}
 #atlasMap{min-height:clamp(350px,43vh,560px)}
 #atlas{position:absolute;height:100%;inset:0;touch-action:pan-y}
 #atlasCredit{position:absolute;bottom:6px;right:6px;background:#081a23dd;font-size:11px;padding:4px 8px;border-radius:4px}
-.logList{padding:16px}
-.logList h2{font-size:17px}
-#routes{max-height:47vh;overflow:auto;margin-top:12px}
-#routes button{display:grid;width:100%;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;text-align:left;gap:6px 12px;border:0;border-top:1px solid var(--border);border-radius:0;padding:16px 3px}
-#routes i{width:9px;height:9px;border-radius:50%;grid-row:span 2}
-#routes strong{overflow-wrap:anywhere;font-size:15px}
-#routes small{grid-column:2/-1;font-weight:450}
-#routes b{color:var(--teal);font-size:14px}
+#routes{display:flex;flex-direction:column;gap:12px;min-width:0;max-height:max(490px,58vh);overflow-y:auto;scrollbar-width:thin}
+.overviewHead #reloadAtlas{margin-left:auto}
+.adventure,.looseLegs{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:20px;overflow-wrap:anywhere}
+.adventure{flex:1 0 auto;display:flex;flex-direction:column;background:linear-gradient(146deg,#16383e,var(--panel) 46%)}
+.adventure .kicker{color:var(--teal);font-size:11px;font-weight:750;letter-spacing:1.6px;text-transform:uppercase}
+.adventure h2{font-size:clamp(23px,2.1vw,30px);letter-spacing:-.8px;line-height:1.14;margin:12px 0 6px}
+.adventureMeta{font-size:13px;color:var(--muted);margin:0 0 12px}
+.pennants{display:flex;gap:3px;border-top:1px solid #78afad;transform:rotate(-6deg)}
+.pennants i{width:13px;height:15px;clip-path:polygon(0 0,100% 0,50% 100%);background:var(--teal)}
+.pennants i:nth-child(2){background:var(--orange)}.pennants i:last-child{background:#e7c468}
+.crewNames{display:flex;flex-wrap:wrap;gap:10px 16px;list-style:none;padding:0;margin:6px 0 16px}
+.crewNames li{display:flex;gap:7px;align-items:center;font-size:13px;font-weight:600;min-width:0}
+.crewFace{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:50%;font-size:12px;letter-spacing:.3px;background:#234b4c;color:var(--teal);border:1px solid #457b77}
+.crewNames li:nth-child(3n+2) .crewFace{background:#472f26;color:#ffb48b;border-color:#945a3c}
+.crewNames li:nth-child(3n) .crewFace{background:#263f5b;color:#b1ccff;border-color:#456188}
+.moments{border-top:1px solid var(--border);padding:14px 0 12px}
+.momentLine,.momentControls{display:flex;align-items:center;gap:9px}
+.momentLine{flex-wrap:wrap;margin-top:9px}.momentLine i,.legLink i{width:9px;height:9px;border-radius:50%}
+.momentLine strong{color:#ffb48b;font-size:13px}.momentBody p{margin:8px 0;white-space:pre-line;font-size:16px;line-height:1.45}
+.momentControls button{width:32px;height:32px;padding:0;font-size:22px;line-height:1}
+.momentEdit{padding:6px 0;color:var(--teal);font-size:13px;border:0;background:transparent}
+.momentEdit:hover{text-decoration:underline}
+.legBand{display:flex;gap:3px;margin-top:auto;padding-top:12px}
+.legBand span{height:5px;border-radius:3px;min-width:2px}
+.legs summary,.looseLegs summary{cursor:pointer;padding:12px 0 4px;color:var(--text);font-size:14px;font-weight:650}
+.legs summary b{float:right;color:var(--teal)}
+.looseLegs{flex:none}.looseLegs summary{padding:0}
+.focusAdventure{margin-top:14px}
+.legLink{display:grid;width:100%;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;text-align:left;gap:6px 12px;border:0;border-top:1px solid var(--border);border-radius:0;padding:14px 3px}
+.legLink:hover,.legLink:focus-visible{background:#1b3942}
+.legLink i{grid-row:span 2}
+.legLink strong{overflow-wrap:anywhere;font-size:15px}
+.legLink small{grid-column:2/-1;font-weight:450}
+.legLink b{color:var(--teal);font-size:14px}
+#momentEditor .sidehead{margin-bottom:10px}
+#momentEditor textarea{margin-top:6px}
 #atlasStatus{color:var(--teal)}
 .mapMode{margin:0 0 10px;gap:6px}
 .mapMode button:disabled{opacity:.55;cursor:default}

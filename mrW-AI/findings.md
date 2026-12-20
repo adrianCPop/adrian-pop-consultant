@@ -128,3 +128,8 @@ The sharing UI requires the matching Deckfin service. The release preserves the 
 Give each invitation a separate crew reference. Reuse it across voyages without copying the registration link or email into the logbook. Assign legacy pending invitations only when the owner is unambiguous. Scope invitation display, selection and revocation to that owner. Registration updates status without granting access to the logbook.
 
 Multi-leg edits use a single versioned batch to preserve each leg's own dates, mileage, eligibility and notes. Check the resulting group for consistent boat and crew and reject stale edits. Test both rejecting and accepting the replacement of an existing crew.
+
+### FINDING-13: Render the adventure from saved trip membership
+**Date** 2026-12-20
+
+Group by the saved sailing trip ID. The server requires a common boat and crew across the group, so one roster represents all legs. The editor displays two crew categories while preserving previous labels on unrelated updates. Crew moments belong to individual legs. Only explicit highlights appear on a card, keeping the general log notes off the overview. Sort replay links by time while retaining the map's original colour index.

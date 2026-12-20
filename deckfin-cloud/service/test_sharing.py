@@ -118,6 +118,18 @@ class SharingHTTPTests(unittest.TestCase):
         self.assertEqual(self.call('POST', 'logbook', self.viewer_cookie, {'account':'viewer@test.invalid','entries':[entry]}, query=f'?owner={self.admin}')[0], 403)
         self.assertEqual(self.call('POST', 'logbook', self.admin_cookie, {'account':'wrong@test.invalid','entries':[entry]})[0], 403)
 
+    def test_crew_moments_are_per_leg_and_survive_legacy_saves(self):
+        row={'date':'2026-01-02','boat':'Skiff','from':'A','to':'B','notes':'N','role':'Crew','days':1,'miles':12,'planned':0,'tidal':False,'small':False,'overnight':False,'confirmed':False}
+        def put(version,**changes):
+            e={'key':'["simulation","Boat A"]','row':dict(row,**changes),'version':version}
+            return self.call('POST','logbook',self.admin_cookie,{'account':'admin@test.invalid','entries':[e]})
+        status,snapshot=put(0,crewMood='All smiles',crewMoment='Whales!')
+        self.assertEqual(status,200)
+        self.assertEqual(put(1,notes='Private')[1]['entries'][0]['row']['crewMoment'],'Whales!')
+        self.assertEqual(put(2,crewMoment='x'*281)[0],400)
+        self.assertEqual(put(2,crewMood='other')[0],400)
+        self.assertEqual(put(2,crewMood='',crewMoment='')[1]['entries'][0]['row']['crewMoment'],'')
+
     def test_sailing_trip_validation_and_preservation(self):
         entry = {'key': json.dumps(['simulation', 'Boat A'], separators=(',', ':')), 'row': {'date':'2026-01-02','boat':'Skiff','from':'A','to':'B','notes':'N','role':'Crew','days':1,'miles':12,'planned':0,'tidal':False,'small':False,'overnight':False,'confirmed':False}, 'version':0}
         trip_id = '123e4567-e89b-42d3-a456-426614174000'

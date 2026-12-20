@@ -554,15 +554,7 @@ async function loadOverview(){
   if(total.truncated)notes.push(total.truncated+' truncated tracks. Only the last 20,000 points of each are included.');
   if(total.gaps)notes.push(total.gaps+' gaps over five minutes excluded from distance.');
   status.textContent=notes.join(' ');
-  rows.forEach(({trip,points:data},i)=>{
-    const a=Activity.segment(data,0,data.length-1),b=button('',async()=>{showOverview(false);await select(trip)});
-    const dot=el('i','');dot.style.background=routeColors[i%routeColors.length];
-    b.append(dot,el('strong',label(trip).title),el('b',a.distance.toFixed(2)+' NM ↗'),
-      el('small',[Passage.groupOf(trip)?.name,date(data[0].ts)].filter(Boolean).join(' · ')+'  ·  '+duration(a.elapsed)+(same(total.longest,trip)?'  ·  Longest voyage':'')));
-    b.onmouseenter=b.onfocus=()=>{highlight=i;drawAtlas()};
-    b.onmouseleave=b.onblur=()=>{highlight=-1;drawAtlas()};
-    list.append(b);
-  });
+  Adventures.render(list,rows,filter?.value);
   drawAtlas();
 }
 function drawAtlas(){

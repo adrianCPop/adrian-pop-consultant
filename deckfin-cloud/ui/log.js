@@ -1,5 +1,6 @@
 'use strict';
 const DeckLog=(()=>{
+  const moods=['All smiles','In sync','All hands','Quiet watch','In awe','Worn out'];
   function clean(r){
     const text=k=>String(r[k]??'').trim().slice(0, k==='notes'?1500:100);
     const date=text('date');
@@ -21,7 +22,9 @@ const DeckLog=(()=>{
     });
     const sailingTrip=r.sailingTrip??null;
     if(sailingTrip&&(!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(sailingTrip.id)||typeof sailingTrip.name!=='string'||!sailingTrip.name.trim()||sailingTrip.name.length>100))throw Error('Check the sailing trip.');
-    return {date,sailingTrip:sailingTrip?{id:sailingTrip.id,name:sailingTrip.name.trim()}:null,boatModel:text('boatModel'),boatLength,registration:text('registration'),crew:members,boat:text('boat'),from:text('from'),to:text('to'),notes:text('notes'),role:['Crew','Watch leader','Skipper'].includes(r.role)?r.role:'Crew',
+    const crewMood=r.crewMood??'',crewMoment=r.crewMoment??'';
+    if((crewMood!==''&&!moods.includes(crewMood))||typeof crewMoment!=='string'||crewMoment.length>280)throw Error('Check the crew moment.');
+    return {date,crewMood,crewMoment:crewMoment.trim(),sailingTrip:sailingTrip?{id:sailingTrip.id,name:sailingTrip.name.trim()}:null,boatModel:text('boatModel'),boatLength,registration:text('registration'),crew:members,boat:text('boat'),from:text('from'),to:text('to'),notes:text('notes'),role:['Crew','Watch leader','Skipper'].includes(r.role)?r.role:'Crew',
       days:r.days,miles:r.miles,planned:r.planned,tidal:r.tidal===true,small:r.small===true,overnight:r.overnight===true,confirmed:r.confirmed===true};
   }
   function progress(rows,now=Date.now()){
@@ -61,6 +64,6 @@ const DeckLog=(()=>{
     return result;
   }
   function weatherAt(data,ts){return data?.get(Math.floor(ts/3600000)*3600000)??null}
-  return {progress,clean,weather,weatherURL,weatherAt};
+  return {moods,progress,clean,weather,weatherURL,weatherAt};
 })();
 if(typeof module!=='undefined')module.exports=DeckLog;

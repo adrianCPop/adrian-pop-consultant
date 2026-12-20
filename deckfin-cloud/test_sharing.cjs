@@ -107,11 +107,16 @@ async function page(role,legacy=false,query=''){
  const t=await page('admin');
  try{
   t.$('boatCrew').click();
-  t.form.elements.boat.value='One boat';t.form.elements.notes.value='Leg one only';
+  t.form.elements.boat.value='Little Mia';t.form.elements.notes.value='Leg one only';
   t.$('invitedCrew').value=invited.crewRef;t.$('invitedCrew').onchange();
   assert.equal(t.$('crewRows').querySelector('input').value,'Sailor');
   assert.match(t.$('crewRows').textContent,/Pending/);
   assert.equal(t.calls.includes('api/invite'),false);
+  const role=t.$('crewRows').querySelector('select');
+  assert.deepEqual([...role.options].map(n=>n.textContent),['Crew','Skipper / Instructor']);
+  role.value='Skipper';
+  t.form.elements.crewMood.value='All smiles';
+  t.form.elements.crewMoment.value='Everybody saw the whales!';
   t.$('tripName').value='Canaries';
   const legs=t.$('tripLegs').querySelectorAll('input');
   assert.equal(legs.length,2,'Only recorded voyages can be grouped');
@@ -129,17 +134,41 @@ async function page(role,legacy=false,query=''){
   t.$('overviewTab').click();await wait();
   assert.equal(t.$('tripFilter').options.length,2);
   t.$('tripFilter').value=first.row.sailingTrip.id;t.$('tripFilter').onchange();await wait();
-  assert.equal(t.$('routes').children.length,2);
+  const card=t.$('routes').querySelector('.adventure');
+  assert.equal(t.$('routes').children.length,1);
+  assert.equal(card.querySelector('h2').textContent,'Adventure on Little Mia');
+  assert.match(card.textContent,/Sailor/);
+  assert.match(card.textContent,/All smiles/);assert.match(card.textContent,/Everybody saw the whales!/);
+  assert.doesNotMatch(card.textContent,/Leg one only|Skipper|Instructor|test.invalid/);
+  assert.equal(card.querySelectorAll('.legLink').length,2);
+  assert.equal(card.querySelector('details').open,false);
+  assert.equal(next.row.crewMoment,'');
+  assert.equal(card.querySelectorAll('.crewFace').length,1);
+  shared=true;
+  const viewer=await page('member');
+  try{
+   viewer.$('overviewTab').click();await wait();
+   assert.match(viewer.$('routes').textContent,/Everybody saw the whales/);
+   assert.doesNotMatch(viewer.$('routes').textContent,/Leg one only|Skipper|Instructor|test.invalid/);
+   assert.equal(viewer.$('routes').querySelector('.momentEdit'),null);
+  }finally{viewer.close();shared=false}
   t.$('replayTab').click();t.$('trips').children[1].click();await wait();
   assert.equal(t.$('tripName').value,'Canaries');
-  t.form.elements.notes.value='Own notes';t.form.elements.boat.value='Updated boat';
+  t.form.elements.crewMood.value='In sync';t.form.elements.notes.value='Own notes';t.form.elements.boat.value='Updated boat';
   t.form.ownerDocument.defaultView.confirm=()=>false;
-  t.form.requestSubmit();await wait();assert.equal(entries[0].row.boat,'One boat');
+  t.form.requestSubmit();await wait();assert.equal(entries[0].row.boat,'Little Mia');
   assert.equal(entries[1].row.notes,'');
   t.form.ownerDocument.defaultView.confirm=()=>true;
   t.form.requestSubmit();await wait();
   assert.equal(entries[0].row.notes,'Leg one only');assert.equal(entries[0].row.boat,'Updated boat');
   assert.equal(entries[1].row.notes,'Own notes');
+  assert.equal(entries[0].row.crewMoment,'Everybody saw the whales!');
+  t.$('overviewTab').click();await wait();
+  assert.equal(t.$('routes').querySelector('h2').textContent,'Adventure on Updated boat');
+  t.$('routes').querySelector('[aria-label="Next crew moment"]').click();await wait();
+  assert.match(t.$('routes').textContent,/In sync/);
+  t.$('routes').querySelectorAll('.legLink')[1].click();await wait();
+  assert.equal(t.$('replayView').hidden,false);
   t.$('tripLegs').querySelector('input:not(:disabled)').click();t.form.requestSubmit();await wait();
   assert.ok(entries.every(e=>!e.row.sailingTrip));assert.equal(entries[0].row.notes,'Leg one only');
  }finally{t.close()}

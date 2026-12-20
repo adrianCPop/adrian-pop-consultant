@@ -196,7 +196,7 @@ class H(BaseHTTPRequestHandler):
      if not c.execute('SELECT 1 FROM points WHERE uid=? AND source=? AND trip=? LIMIT 1',(u['id'],pair[0],pair[1])).fetchone():raise ValueError()
      if not isinstance(row,dict):raise ValueError()
      required={'date','boat','from','to','notes','role','days','miles','planned','tidal','small','overnight','confirmed'}
-     optional={'boatModel','boatLength','registration','crew','sailingTrip'}
+     optional={'boatModel','boatLength','registration','crew','sailingTrip','crewMood','crewMoment'}
      if set(row)-required-optional or required-set(row):raise ValueError()
      date=row['date']
      if not isinstance(date,str) or not re.fullmatch(r'\d{4}-\d\d-\d\d',date) or not __import__('datetime').date.fromisoformat(date):raise ValueError()
@@ -219,6 +219,12 @@ class H(BaseHTTPRequestHandler):
        clean_person['crewRef']=ref
       clean_crew.append(clean_person)
      clean['crew']=clean_crew
+     if 'crewMood' in row:
+      if row['crewMood'] not in ('','All smiles','In sync','All hands','Quiet watch','In awe','Worn out'):raise ValueError()
+      clean['crewMood']=row['crewMood']
+     if 'crewMoment' in row:
+      if not isinstance(row['crewMoment'],str) or len(row['crewMoment'])>280:raise ValueError()
+      clean['crewMoment']=row['crewMoment'].strip()
      if 'sailingTrip' in row:
       sailing=row['sailingTrip']
       if sailing is not None:
@@ -243,9 +249,9 @@ class H(BaseHTTPRequestHandler):
       c.rollback();self.err(409,'Logbook changed; reload before saving');return
      if previous.get('sailingTrip'):affected.add(previous['sailingTrip']['id'])
      if row.get('sailingTrip'):affected.add(row['sailingTrip']['id'])
-     next_row=dict(row)
-     if 'sailingTrip' not in next_row and 'sailingTrip' in previous:next_row['sailingTrip']=previous['sailingTrip']
-     existing[key]=next_row
+     for field in ('crewMood','crewMoment'):
+      if field not in row and field in previous:row[field]=previous[field]
+     existing[key]=row
     groups={}
     for row in existing.values():
      trip=row.get('sailingTrip')
