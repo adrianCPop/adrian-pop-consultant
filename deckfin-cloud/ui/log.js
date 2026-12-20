@@ -12,9 +12,16 @@ const DeckLog=(()=>{
     if(!Array.isArray(crew)||crew.length>30||!Number.isFinite(boatLength)||boatLength<0||boatLength>200)throw Error('Check boat length and crew size.');
     const members=crew.map(m=>{
       if(!m||typeof m.name!=='string'||!m.name.trim()||m.name.length>100||!['Skipper','First mate','Watch leader','Crew','Guest'].includes(m.role))throw Error('Check crew names and roles.');
-      return {name:m.name.trim(),role:m.role};
+      const member={name:m.name.trim(),role:m.role};
+      if(m.crewRef){
+        if(!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(m.crewRef))throw Error('Invalid crew reference.');
+        member.crewRef=m.crewRef;
+      }
+      return member;
     });
-    return {date,boatModel:text('boatModel'),boatLength,registration:text('registration'),crew:members,boat:text('boat'),from:text('from'),to:text('to'),notes:text('notes'),role:['Crew','Watch leader','Skipper'].includes(r.role)?r.role:'Crew',
+    const sailingTrip=r.sailingTrip??null;
+    if(sailingTrip&&(!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(sailingTrip.id)||typeof sailingTrip.name!=='string'||!sailingTrip.name.trim()||sailingTrip.name.length>100))throw Error('Check the sailing trip.');
+    return {date,sailingTrip:sailingTrip?{id:sailingTrip.id,name:sailingTrip.name.trim()}:null,boatModel:text('boatModel'),boatLength,registration:text('registration'),crew:members,boat:text('boat'),from:text('from'),to:text('to'),notes:text('notes'),role:['Crew','Watch leader','Skipper'].includes(r.role)?r.role:'Crew',
       days:r.days,miles:r.miles,planned:r.planned,tidal:r.tidal===true,small:r.small===true,overnight:r.overnight===true,confirmed:r.confirmed===true};
   }
   function progress(rows,now=Date.now()){

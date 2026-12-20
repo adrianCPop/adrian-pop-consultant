@@ -40,6 +40,8 @@ class SharingHTTPTests(unittest.TestCase):
             c.execute('DELETE FROM logbook') if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='logbook'").fetchone() else None
             c.execute('DELETE FROM shares') if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='shares'").fetchone() else None
             c.execute('DELETE FROM points')
+            c.execute('DELETE FROM invite_crew')
+            c.execute('DELETE FROM invites')
             c.execute('DELETE FROM sessions')
             c.execute('DELETE FROM users')
             self.admin = self._user(c, 'admin@test.invalid', 'admin')
@@ -115,6 +117,84 @@ class SharingHTTPTests(unittest.TestCase):
         self.assertEqual(self.call('GET', 'logbook', self.viewer_cookie, query=f'?owner={self.admin}')[1], snapshot)
         self.assertEqual(self.call('POST', 'logbook', self.viewer_cookie, {'account':'viewer@test.invalid','entries':[entry]}, query=f'?owner={self.admin}')[0], 403)
         self.assertEqual(self.call('POST', 'logbook', self.admin_cookie, {'account':'wrong@test.invalid','entries':[entry]})[0], 403)
+
+    def test_sailing_trip_validation_and_preservation(self):
+        entry = {'key': json.dumps(['simulation', 'Boat A'], separators=(',', ':')), 'row': {'date':'2026-01-02','boat':'Skiff','from':'A','to':'B','notes':'N','role':'Crew','days':1,'miles':12,'planned':0,'tidal':False,'small':False,'overnight':False,'confirmed':False}, 'version':0}
+        trip_id = '123e4567-e89b-42d3-a456-426614174000'
+        entry['row']['sailingTrip'] = {'id':trip_id,'name':'  Summer trip  '}
+        status, saved = self.call('POST','logbook',self.admin_cookie,{'account':'admin@test.invalid','entries':[entry]})
+        self.assertEqual(status,200)
+        self.assertEqual(saved['entries'][0]['row']['sailingTrip'],{'id':trip_id,'name':'Summer trip'})
+        update = dict(entry, version=1, row=dict(entry['row'],notes='new notes',miles=15))
+        update['row'].pop('sailingTrip')
+        self.assertEqual(self.call('POST','logbook',self.admin_cookie,{'account':'admin@test.invalid','entries':[update]})[0],409)
+        update['row']['sailingTrip'] = entry['row']['sailingTrip']
+        self.assertEqual(self.call('POST','logbook',self.admin_cookie,{'account':'admin@test.invalid','entries':[update]})[0],200)
+        for value in ({'id':trip_id.upper(),'name':'Name'}, {'id':'not-a-uuid','name':'Name'}, {'id':trip_id,'name':'  '}, {'id':trip_id,'name':'x'*101}, {'id':trip_id,'name':3}, {'id':trip_id,'name':'Name','extra':1}):
+            bad = dict(entry, version=2, row=dict(update['row'],sailingTrip=value))
+            self.assertEqual(self.call('POST','logbook',self.admin_cookie,{'account':'admin@test.invalid','entries':[bad]})[0],400, value)
+
+    def test_group_consistency_is_atomic_and_allows_leg_edits_and_disband(self):
+        keys = [json.dumps(['simulation','Boat A'],separators=(',',':')), json.dumps(['device:9','Boat B'],separators=(',',':'))]
+        group = {'id':'123e4567-e89b-42d3-a456-426614174000','name':'Trip'}
+        def row(boat='Skiff', notes='N'):
+            return {'date':'2026-01-02','boat':boat,'from':'A','to':'B','notes':notes,'role':'Crew','days':1,'miles':12,'planned':0,'tidal':False,'small':False,'overnight':False,'confirmed':False,'boatModel':'Wayfarer','boatLength':4.8,'registration':'AB-12','crew':[{'name':'Adi','role':'Skipper'}],'sailingTrip':group}
+        entries=[{'key':keys[i],'row':row(),'version':0} for i in range(2)]
+        self.assertEqual(self.call('POST','logbook',self.admin_cookie,{'account':'admin@test.invalid','entries':entries})[0],200)
+        bad=[dict(entries[0],version=1,row=row(notes='edited')),dict(entries[1],version=1,row=row(boat='Other'))]
+        self.assertEqual(self.call('POST','logbook',self.admin_cookie,{'account':'admin@test.invalid','entries':bad})[0],409)
+        status, snapshot=self.call('GET','logbook',self.admin_cookie)
+        self.assertEqual(status,200)
+        self.assertEqual({x['version'] for x in snapshot['entries']},{1})
+        good=[dict(entries[0],version=1,row=row(notes='edited'))]
+        self.assertEqual(self.call('POST','logbook',self.admin_cookie,{'account':'admin@test.invalid','entries':good})[0],200)
+        disband=[dict(entries[0],version=2,row=row(notes='edited')),dict(entries[1],version=1,row=dict(row(),sailingTrip=None))]
+        self.assertEqual(self.call('POST','logbook',self.admin_cookie,{'account':'admin@test.invalid','entries':disband})[0],200)
+
+    def test_pending_crew_persists_before_acceptance(self):
+        _,payload=self.call('POST','invite',self.admin_cookie,{})
+        ref=payload['crewRef']
+        key=json.dumps(['simulation','Boat A'],separators=(',',':'))
+        row={'date':'2026-01-02','boat':'Skiff','from':'A','to':'B','notes':'N','role':'Crew','days':1,'miles':12,'planned':0,'tidal':False,'small':False,'overnight':False,'confirmed':False,'crew':[{'name':'Pending sailor','role':'Crew','crewRef':ref}]}
+        self.assertEqual(self.call('POST','logbook',self.admin_cookie,{'account':'admin@test.invalid','entries':[{'key':key,'row':row,'version':0}]})[0],200)
+        self.app.init()
+        pending=next(i for i in self.call('GET','admin',self.admin_cookie)[1]['invites'] if i['crewRef']==ref)
+        self.assertEqual((pending['name'],pending['status']),('Pending sailor','pending'))
+        with self.app.db() as c:
+            other=self._user(c,'second-admin@test.invalid','admin')
+        other_cookie=self._session(other)
+        self.assertNotIn(pending['id'],[i['id'] for i in self.call('GET','admin',other_cookie)[1]['invites']])
+        self.assertEqual(self.call('POST','revoke-invite',other_cookie,{'id':pending['id']})[0],404)
+        self.assertEqual(self.call('POST','register',None,{'invite':payload['link'].split('#invite=')[1],'email':'sailor@test.invalid','password':'long-enough-password'})[0],200)
+        self.assertEqual(self.call('GET','logbook',self.admin_cookie)[1]['entries'][0]['row']['crew'],row['crew'])
+        self.assertFalse(any(u['shared'] for u in self.call('GET','admin',self.admin_cookie)[1]['users']))
+
+    def test_invite_crew_reference_lifecycle_and_shared_redaction(self):
+        legacy_token='legacy-secret-token'
+        with self.app.db() as c:
+            c.execute('INSERT INTO invites(hash,role,expires,used) VALUES(?,?,?,0)',(self.app.digest(legacy_token),'member',9999999999))
+        self.app.init()
+        status, admin=self.call('GET','admin',self.admin_cookie)
+        self.assertEqual(status,200)
+        legacy=next(x for x in admin['invites'] if x['id']==self.app.digest(legacy_token)[:16])
+        self.assertEqual(legacy['status'],'pending')
+        self.assertRegex(legacy['crewRef'],r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')
+        status, created=self.call('POST','invite',self.admin_cookie,{'name':'  Jo Crew  ','account':'admin@test.invalid'})
+        self.assertEqual(status,200)
+        self.assertRegex(created['crewRef'],r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')
+        invite_token=created['link'].split('#invite=')[1]
+        self.assertNotIn(invite_token,json.dumps(self.call('GET','admin',self.admin_cookie)[1]))
+        self.assertEqual(self.call('POST','register',None,{'invite':invite_token,'email':'newcrew@test.invalid','password':'long-enough-password'})[0],200)
+        status, admin=self.call('GET','admin',self.admin_cookie)
+        record=next(x for x in admin['invites'] if x['crewRef']==created['crewRef'])
+        self.assertEqual((record['status'],record['memberId']),('accepted',next(x['id'] for x in admin['users'] if x['email']=='newcrew@test.invalid')))
+        entry={'key':json.dumps(['simulation','Boat A'],separators=(',',':')),'version':0,'row':{'date':'2026-01-02','boat':'Skiff','from':'A','to':'B','notes':'N','role':'Crew','days':1,'miles':12,'planned':0,'tidal':False,'small':False,'overnight':False,'confirmed':False,'crew':[{'name':'Jo Crew','role':'Crew','crewRef':created['crewRef']}]}}
+        self.assertEqual(self.call('POST','logbook',self.admin_cookie,{'account':'admin@test.invalid','entries':[entry]})[0],200)
+        invalid=dict(entry,version=1,row=dict(entry['row'],crew=[{'name':'Jo Crew','role':'Crew','crewRef':'123e4567-e89b-42d3-a456-426614174099'}]))
+        self.assertEqual(self.call('POST','logbook',self.admin_cookie,{'account':'admin@test.invalid','entries':[invalid]})[0],400)
+        self.share()
+        shared=self.call('GET','logbook',self.viewer_cookie,query=f'?owner={self.admin}')[1]
+        self.assertEqual(shared['entries'][0]['row']['crew'],[{'name':'Jo Crew','role':'Crew'}])
 
     def test_owner_parameter_requires_active_grant_and_cannot_be_spoofed(self):
         self.assertEqual(self.call('GET', 'trips', self.viewer_cookie, query=f'?owner={self.admin}')[0], 403)

@@ -121,3 +121,10 @@ A change of course alone cannot identify a tack or a gybe. Unknown SOG alone can
 An invitation creates an independent member account. A named owner-to-member grant is required on each shared read, including the voyage list, individual track, passage log and device status. A crew name alone conveys no access. Keep boat and crew as voyage snapshots. When copying the crew to another passage, leave the original notes and logged mileage behind. Normalize the voyage key, check account identity and row versions on save, and never migrate local-only reviews into a shared account.
 
 The sharing UI requires the matching Deckfin service. The release preserves the existing data volume, tests the additive schema on a temporary database and keeps a separate checked backup. Reverting the frontend alone does not revoke service access.
+
+### FINDING-12: Crew membership can precede registration
+**Date** 2026-12-20
+
+Give each invitation a separate crew reference. Reuse it across voyages without copying the registration link or email into the logbook. Assign legacy pending invitations only when the owner is unambiguous. Scope invitation display, selection and revocation to that owner. Registration updates status without granting access to the logbook.
+
+Multi-leg edits use a single versioned batch to preserve each leg's own dates, mileage, eligibility and notes. Check the resulting group for consistent boat and crew and reject stale edits. Test both rejecting and accepting the replacement of an existing crew.

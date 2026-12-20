@@ -13,7 +13,7 @@ tag=${PWD##*.}
 tag=${tag,,}
 previous="deckfin-previous-$tag"
 image="deckfin-sharing:$tag"
-docker exec "$old" sha256sum /app/server.py | grep -q '^618d3274f86675d0140dd1fe0736df66535e11fecf6b91abe6d6fb99b61fc594 '
+docker exec "$old" sha256sum /app/server.py | grep -q '^c2de6fdaa759fcce1926705a518bbdd98a3b403a0e09aed2e7913ff76d3daaed '
 docker exec "$front" nginx -t
 docker exec -i "$front" sh -c 'cd /opt/deckfin-ui && sha256sum -c -' <activity.sha
 # Refuse to replace an unknown runtime. No environment values are logged.
@@ -49,7 +49,7 @@ python3 - <<'PY'
 import sqlite3
 c=sqlite3.connect("file:cloud.sqlite3?mode=ro&immutable=1",uri=True)
 if c.execute("PRAGMA integrity_check").fetchone()!=("ok",):raise SystemExit("Backup failed verification")
-for table in ("users","points","devices","sessions","invites"):
+for table in ("users","points","devices","sessions","invites","logbook","shares"):
  c.execute("SELECT 1 FROM "+table+" LIMIT 1")
 PY
 echo "Verified private database backup at $PWD/cloud.sqlite3"

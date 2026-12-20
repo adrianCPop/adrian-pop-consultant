@@ -55,22 +55,81 @@ window.addEventListener('pageshow',e=>{if(e.persisted&&!archive)location.reload(
 $('logout').onclick=async()=>{try{await api('logout',{});location.reload()}catch(e){msg(e)}};
 $('deviceForm').onsubmit=async e=>{e.preventDefault();try{const d=await api('device',{name:$('deviceName').value});$('deviceToken').textContent=d.token;$('deviceName').value='';await loadDevices()}catch(e){msg(e)}};
 async function loadDevices(){$('devices').replaceChildren();for(const d of await api(scoped('devices'))){let n=el('div','','item');n.append(el('span',d.name+(d.active?' · Active':' · Revoked')));if(!viewing&&d.active)n.append(button('Revoke',async()=>{if(confirm('Revoke device access?')){await api('revoke-device',{id:d.id});await loadDevices()}}));$('devices').append(n)}}
-async function admin(){const data=await api('admin');$('members').replaceChildren();$('invites').replaceChildren();for(const u of data.users){let n=el('div','','item');n.append(el('span',u.email+' · '+u.role+(u.active?'':' · Disabled')));
-    if(u.active&&u.role!=='admin'){
+function shareAction(u,done){
       const share=button(u.shared?'Revoke access':'Share account',async()=>{
         const prompt=u.shared?'Stop sharing with '+u.email+'?':'Let '+u.email+' read and export all current and future voyages and private log entries, and see device status?';
         if(!confirm(prompt))return;
         share.disabled=true;
-        try{await api('share',{id:u.id,enabled:!u.shared,account:user.email});await admin()}
+        try{await api('share',{id:u.id,enabled:!u.shared,account:user.email});await admin();if(done)done()}
         finally{share.disabled=false}
       });
       share.dataset.share=String(u.id);
+      share.type='button';
+      return share;
+}
+function inviteCrew(person,attach){
+  if(viewing||archive||user?.role!=='admin'||current?.source==='local')return;
+  const dialog=$('crewDialog'),email=$('crewEmail'),result=$('crewResult'),form=$('crewLookup');
+  let generation=0;
+  const reset=()=>{generation++;result.replaceChildren()};
+  $('crewTitle').textContent='Invite '+(person.trim()||'crew member');
+  $('closeCrew').onclick=()=>dialog.close();
+  dialog.onclose=()=>{reset();email.value=''};
+  email.oninput=reset;
+  form.onsubmit=async event=>{
+    event.preventDefault();reset();
+    const id=generation,address=email.value.trim().toLowerCase();
+    const info=text=>result.replaceChildren(el('p',text,'hint'));
+    try{
+      info('Checking accounts…');
+      const data=await api('admin');
+      if(id!==generation)return;
+      const member=data.users.find(u=>u.email.toLowerCase()===address);
+      if(member){
+        if(!member.active){info('Account disabled. Check Administration.');return}
+        if(member.role==='admin'){info('This is an administrator account.');return}
+        info(member.shared?'This member already has read access.':'This member already has an account. No invitation needed.');
+        if(!member.shared)result.append(shareAction(member,()=>info('Read access granted.')));
+        return;
+      }
+      info(address?'No account found. Send a private registration link.':'Create a private registration link. The recipient chooses their email.');
+      const create=button('Create invitation link',async()=>{
+        create.disabled=true;
+        try{
+          const {link,crewRef}=await api('invite',{name:person.trim(),account:user.email});
+          if(crewRef)attach(crewRef);
+          admin().catch(msg);
+          if(id!==generation)return;
+          const field=el('input','');field.readOnly=true;field.value=link;field.setAttribute('aria-label','One-use invitation link');
+          const copy=button('Copy link',async()=>{
+            try{await navigator.clipboard.writeText(link);copy.textContent='Copied'}
+            catch{field.select();copy.textContent='Copy selected link manually'}
+          });
+          result.replaceChildren(field,copy);
+          if(address){
+            const mail=el('a','Open email draft');
+            mail.href='mailto:'+encodeURIComponent(address).replace('%40','@')+'?subject=Deckfin%20Cloud&body='+encodeURIComponent('Join me on Deckfin Cloud. This one-use invitation expires in 24 hours.\n\n'+link);
+            result.append(mail);
+          }
+        }catch(e){if(id===generation)info(e.message)}
+      });
+      result.append(create);
+    }catch(e){if(id===generation)info(e.message)}
+  };
+  reset();dialog.showModal();email.focus();
+}
+async function admin(){
+  const data=await api('admin');
+  Passage.updateInvites(data);
+  $('members').replaceChildren();$('invites').replaceChildren();for(const u of data.users){let n=el('div','','item');n.append(el('span',u.email+' · '+u.role+(u.active?'':' · Disabled')));
+    if(u.active&&u.role!=='admin'){
+      const share=shareAction(u);
       if(u.shared)n.append(el('strong','Viewer · All voyages and private log'));
       n.append(share,button('Disable',async()=>{if(confirm('Disable this account?')){await api('disable-user',{id:u.id});await admin()}}));
     }
-    $('members').append(n)}for(const i of data.invites){let n=el('div','','item'),active=!i.used&&i.expires>Date.now()/1000;n.append(el('span',active?'Pending · '+new Date(i.expires*1000).toLocaleString():i.used?'Used / revoked':'Expired'));if(active)n.append(button('Revoke',async()=>{await api('revoke-invite',{id:i.id});$('inviteLink').replaceChildren();await admin()}));$('invites').append(n)}}
+    $('members').append(n)}for(const i of data.invites){let n=el('div','','item'),active=!i.used&&i.expires>Date.now()/1000;n.append(el('span',[i.name||'Unnamed invite',active?'Pending · '+new Date(i.expires*1000).toLocaleString():i.status||'Used / revoked'].join(' · ')));if(active)n.append(button('Revoke',async()=>{await api('revoke-invite',{id:i.id});$('inviteLink').replaceChildren();await admin()}));$('invites').append(n)}}
 if($('reloadMembers'))$('reloadMembers').onclick=()=>admin().catch(msg);
-$('invite').onclick=async()=>{try{const d=await api('invite',{});let a=el('input','');a.readOnly=true;a.value=d.link;let copy=button('Copy invite',async()=>{await navigator.clipboard.writeText(d.link);msg('Invitation copied.')});$('inviteLink').replaceChildren(a,copy);await admin()}catch(e){msg(e)}};
+$('invite').onclick=async()=>{try{const d=await api('invite',{account:user.email,name:$('inviteName')?.value.trim()||undefined});if($('inviteName'))$('inviteName').value='';let a=el('input','');a.readOnly=true;a.value=d.link;let copy=button('Copy invite',async()=>{await navigator.clipboard.writeText(d.link);msg('Invitation copied.')});$('inviteLink').replaceChildren(a,copy);await admin()}catch(e){msg(e)}};
 const archive=window.deckfinArchive;
 const {fields,analyse,label,fromFrame,segments,nearest}=Activity;
 let busy=false,profile=analyse([]),metric='sog',axis='time',timer,localRecord,request=0;
@@ -461,7 +520,20 @@ function showOverview(show){
 }
 async function loadOverview(){
   const id=++atlasRequest,status=$('atlasStatus'),list=$('routes');
-  const source=trips.filter(t=>['GPX','Device'].includes(label(t).kind));
+  const filter=$('tripFilter'),selected=filter?.value;
+  const recorded=trips.filter(t=>['GPX','Device'].includes(label(t).kind));
+  const groups=new Map();
+  for(const t of recorded){
+    const group=Passage.groupOf(t);
+    if(group)groups.set(group.id,group.name);
+  }
+  if(filter){
+    filter.replaceChildren(new Option('All voyages',''),...[...groups].map(([id,name])=>new Option(name,id)));
+    filter.value=groups.has(selected)?selected:'';
+    $('tripFilterLabel').hidden=!groups.size;
+    filter.onchange=()=>loadOverview().catch(msg);
+  }
+  const source=filter?.value?recorded.filter(t=>Passage.groupOf(t)?.id===filter.value):recorded;
   const rows=[];let failed=0;
   highlight=-1;atlasData=null;
   $('overviewStats').replaceChildren();list.replaceChildren();drawAtlas();
@@ -486,7 +558,7 @@ async function loadOverview(){
     const a=Activity.segment(data,0,data.length-1),b=button('',async()=>{showOverview(false);await select(trip)});
     const dot=el('i','');dot.style.background=routeColors[i%routeColors.length];
     b.append(dot,el('strong',label(trip).title),el('b',a.distance.toFixed(2)+' NM ↗'),
-      el('small',date(data[0].ts)+'  ·  '+duration(a.elapsed)+(same(total.longest,trip)?'  ·  Longest voyage':'')));
+      el('small',[Passage.groupOf(trip)?.name,date(data[0].ts)].filter(Boolean).join(' · ')+'  ·  '+duration(a.elapsed)+(same(total.longest,trip)?'  ·  Longest voyage':'')));
     b.onmouseenter=b.onfocus=()=>{highlight=i;drawAtlas()};
     b.onmouseleave=b.onblur=()=>{highlight=-1;drawAtlas()};
     list.append(b);

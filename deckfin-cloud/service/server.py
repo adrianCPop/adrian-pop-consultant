@@ -1,4 +1,4 @@
-import os, sqlite3, secrets, hashlib, hmac, time, json, math, sys, re, threading
+import os, sqlite3, secrets, hashlib, hmac, time, json, math, sys, re, threading, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
@@ -23,12 +23,17 @@ def init():
   c.executescript("""PRAGMA journal_mode=WAL;
   CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE,salt TEXT,pw TEXT,role TEXT,active INTEGER DEFAULT 1);
   CREATE TABLE IF NOT EXISTS invites(hash TEXT PRIMARY KEY,role TEXT,expires INTEGER,used INTEGER DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS invite_crew(hash TEXT PRIMARY KEY REFERENCES invites(hash),owner INTEGER NOT NULL REFERENCES users(id),crew_ref TEXT NOT NULL UNIQUE,name TEXT NOT NULL,redeemed_uid INTEGER REFERENCES users(id));
   CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,uid INTEGER,expires INTEGER);
   CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY,uid INTEGER,name TEXT,hash TEXT UNIQUE,active INTEGER DEFAULT 1);
   CREATE TABLE IF NOT EXISTS points(uid INTEGER,trip TEXT,ts INTEGER,lat REAL,lon REAL,sog REAL,cog REAL,hs REAL,roll REAL,source TEXT,PRIMARY KEY(uid,trip,source,ts));
   CREATE TABLE IF NOT EXISTS shares(owner INTEGER NOT NULL REFERENCES users(id),member INTEGER NOT NULL REFERENCES users(id),enabled INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(owner,member));
   CREATE TABLE IF NOT EXISTS logbook(uid INTEGER NOT NULL,key TEXT NOT NULL,row TEXT NOT NULL,version INTEGER NOT NULL,PRIMARY KEY(uid,key));
   """)
+  admins=c.execute("SELECT id FROM users WHERE role='admin' AND active=1").fetchall()
+  if len(admins)==1:
+   for row in c.execute("SELECT hash FROM invites WHERE role='member' AND used=0 AND expires>?",(int(time.time()),)).fetchall():
+    c.execute('INSERT OR IGNORE INTO invite_crew(hash,owner,crew_ref,name) VALUES(?,?,?,?)',(row['hash'],admins[0]['id'],str(uuid.uuid4()),''))
 def invite(c,role='member'):
  t=token(); c.execute('INSERT INTO invites(hash,role,expires) VALUES (?,?,?)',(digest(t),role,int(time.time())+86400)); return ORIGIN+BASE+'#invite='+t
 def bootstrap():
@@ -106,9 +111,19 @@ class H(BaseHTTPRequestHandler):
    if path==BASE+'api/logbook':
     owner=self.read_owner(c,u)
     if owner is None:return
-    self.send(200,{'entries':[dict(key=x['key'],row=json.loads(x['row']),version=x['version']) for x in c.execute('SELECT key,row,version FROM logbook WHERE uid=? ORDER BY key',(owner,))]});return
+    entries=[dict(key=x['key'],row=json.loads(x['row']),version=x['version']) for x in c.execute('SELECT key,row,version FROM logbook WHERE uid=? ORDER BY key',(owner,))]
+    if owner!=u['id']:
+     for entry in entries:
+      for person in entry['row'].get('crew',[]):
+       if isinstance(person,dict):person.pop('crewRef',None)
+    self.send(200,{'entries':entries});return
    if path==BASE+'api/admin' and u['role']=='admin':
-    self.send(200,{'users':[dict(x) for x in c.execute('SELECT u.id,u.email,u.role,u.active,coalesce(s.enabled,0) AS shared FROM users u LEFT JOIN shares s ON s.member=u.id AND s.owner=?',(u['id'],))],'invites':[dict(x) for x in c.execute("SELECT substr(hash,1,16) AS id,role,expires,used FROM invites WHERE role='member' ORDER BY expires DESC")]});return
+    invites=[]
+    now=int(time.time())
+    for x in c.execute("SELECT i.hash,i.role,i.expires,i.used,m.crew_ref AS crewRef,m.name,m.redeemed_uid AS memberId,u.active FROM invites i JOIN invite_crew m ON m.hash=i.hash AND m.owner=? LEFT JOIN users u ON u.id=m.redeemed_uid WHERE i.role='member' ORDER BY i.expires DESC",(u['id'],)):
+     status='accepted' if x['memberId'] is not None and x['active'] else ('disabled' if x['memberId'] is not None else ('revoked' if x['used'] else ('expired' if x['expires']<=now else 'pending')))
+     invites.append({'id':x['hash'][:16],'role':x['role'],'expires':x['expires'],'used':x['used'],'crewRef':x['crewRef'],'name':x['name'],'status':status,'memberId':x['memberId']})
+    self.send(200,{'users':[dict(x) for x in c.execute('SELECT u.id,u.email,u.role,u.active,coalesce(s.enabled,0) AS shared FROM users u LEFT JOIN shares s ON s.member=u.id AND s.owner=?',(u['id'],))],'invites':invites});return
    if path==BASE+'api/devices':
     owner=self.read_owner(c,u)
     if owner is None:return
@@ -140,7 +155,7 @@ class H(BaseHTTPRequestHandler):
      c.execute('BEGIN IMMEDIATE') if not c.in_transaction else None
      inv=c.execute('SELECT * FROM invites WHERE hash=? AND used=0 AND expires>?',(digest(data.get('invite','')),int(time.time()))).fetchone()
      if not inv:self.err(403,'Expired or invalid invite');return
-     salt=secrets.token_hex(16);cur=c.execute('INSERT INTO users(email,salt,pw,role) VALUES (?,?,?,?)',(email,salt,pw(password,salt),inv['role']));uid=cur.lastrowid;c.execute('UPDATE invites SET used=1 WHERE hash=?',(inv['hash'],))
+     salt=secrets.token_hex(16);cur=c.execute('INSERT INTO users(email,salt,pw,role) VALUES (?,?,?,?)',(email,salt,pw(password,salt),inv['role']));uid=cur.lastrowid;c.execute('UPDATE invites SET used=1 WHERE hash=?',(inv['hash'],));c.execute('UPDATE invite_crew SET redeemed_uid=? WHERE hash=?',(uid,inv['hash']))
     else:
      row=c.execute('SELECT * FROM users WHERE email=? AND active=1',(email,)).fetchone()
      if not row or not hmac.compare_digest(row['pw'],pw(password,row['salt'])):
@@ -181,7 +196,7 @@ class H(BaseHTTPRequestHandler):
      if not c.execute('SELECT 1 FROM points WHERE uid=? AND source=? AND trip=? LIMIT 1',(u['id'],pair[0],pair[1])).fetchone():raise ValueError()
      if not isinstance(row,dict):raise ValueError()
      required={'date','boat','from','to','notes','role','days','miles','planned','tidal','small','overnight','confirmed'}
-     optional={'boatModel','boatLength','registration','crew'}
+     optional={'boatModel','boatLength','registration','crew','sailingTrip'}
      if set(row)-required-optional or required-set(row):raise ValueError()
      date=row['date']
      if not isinstance(date,str) or not re.fullmatch(r'\d{4}-\d\d-\d\d',date) or not __import__('datetime').date.fromisoformat(date):raise ValueError()
@@ -196,15 +211,53 @@ class H(BaseHTTPRequestHandler):
      clean.update(boatModel=model,boatLength=length,registration=registration)
      clean_crew=[]
      for person in crew:
-      if not isinstance(person,dict) or set(person)!={'name','role'} or not isinstance(person['name'],str) or not 1<=len(person['name'].strip())<=100 or person['role'] not in ('Skipper','First mate','Watch leader','Crew','Guest'):raise ValueError()
-      clean_crew.append({'name':person['name'].strip(),'role':person['role']})
-     clean['crew']=clean_crew;cleaned.append((key,clean,version))
+      if not isinstance(person,dict) or set(person)-{'name','role','crewRef'} or not {'name','role'}<=set(person) or not isinstance(person['name'],str) or not 1<=len(person['name'].strip())<=100 or person['role'] not in ('Skipper','First mate','Watch leader','Crew','Guest'):raise ValueError()
+      clean_person={'name':person['name'].strip(),'role':person['role']}
+      if 'crewRef' in person:
+       ref=person['crewRef']
+       if not isinstance(ref,str) or not c.execute('SELECT 1 FROM invite_crew WHERE crew_ref=? AND owner=?',(ref,u['id'])).fetchone():raise ValueError()
+       clean_person['crewRef']=ref
+      clean_crew.append(clean_person)
+     clean['crew']=clean_crew
+     if 'sailingTrip' in row:
+      sailing=row['sailingTrip']
+      if sailing is not None:
+       if not isinstance(sailing,dict) or set(sailing)!={'id','name'} or not isinstance(sailing['id'],str) or not isinstance(sailing['name'],str):raise ValueError()
+       try: parsed=uuid.UUID(sailing['id'])
+       except (ValueError,AttributeError): raise ValueError()
+       name=sailing['name'].strip()
+       if str(parsed)!=sailing['id'] or parsed.version!=4 or not 1<=len(name)<=100:raise ValueError()
+       sailing={'id':sailing['id'],'name':name}
+      clean['sailingTrip']=sailing
+     cleaned.append((key,clean,version))
     c.execute('BEGIN IMMEDIATE')
     for key,row,version in cleaned:
      old=c.execute('SELECT version FROM logbook WHERE uid=? AND key=?',(u['id'],key)).fetchone()
      if (old['version'] if old else 0)!=version:
       c.rollback();self.err(409,'Logbook changed; reload before saving');return
+    affected=set()
+    existing={x['key']:json.loads(x['row']) for x in c.execute('SELECT key,row FROM logbook WHERE uid=?',(u['id'],))}
     for key,row,version in cleaned:
+     previous=existing.get(key,{})
+     if 'sailingTrip' not in row and previous.get('sailingTrip') is not None:
+      c.rollback();self.err(409,'Logbook changed; reload before saving');return
+     if previous.get('sailingTrip'):affected.add(previous['sailingTrip']['id'])
+     if row.get('sailingTrip'):affected.add(row['sailingTrip']['id'])
+     next_row=dict(row)
+     if 'sailingTrip' not in next_row and 'sailingTrip' in previous:next_row['sailingTrip']=previous['sailingTrip']
+     existing[key]=next_row
+    groups={}
+    for row in existing.values():
+     trip=row.get('sailingTrip')
+     if trip and trip['id'] in affected:
+      signature=(trip['name'],row.get('boat',''),row.get('boatLength',0),row.get('boatModel',''),row.get('registration',''),row.get('crew',[]))
+      prior=groups.setdefault(trip['id'],signature)
+      if prior!=signature:
+       c.rollback();self.err(409,'Sailing trip changed; reload before saving');return
+    for key,row,version in cleaned:
+     for person in row['crew']:
+      if 'crewRef' in person:
+       c.execute("UPDATE invite_crew SET name=? WHERE owner=? AND crew_ref=? AND name=''",(person['name'],u['id'],person['crewRef']))
      c.execute('INSERT INTO logbook(uid,key,row,version) VALUES(?,?,?,?) ON CONFLICT(uid,key) DO UPDATE SET row=excluded.row,version=excluded.version',(u['id'],key,json.dumps(row,allow_nan=False),version+1))
     c.commit();self.send(200,{'entries':[dict(key=x['key'],row=json.loads(x['row']),version=x['version']) for x in c.execute('SELECT key,row,version FROM logbook WHERE uid=? ORDER BY key',(u['id'],))]});return
    elif action=='logout':
@@ -218,8 +271,17 @@ class H(BaseHTTPRequestHandler):
    elif action in ('invite','revoke-invite','disable-user'):
     if u['role']!='admin':self.err(403,'Admin only');return
     if action=='invite':
-     link=invite(c);c.commit();self.send(200,{'link':link});return
-    if action=='revoke-invite':c.execute("UPDATE invites SET used=1 WHERE substr(hash,1,16)=? AND role='member'",(data['id'],))
+     if 'account' in data and data['account']!=u['email']:self.err(403,'Account mismatch');return
+     name=data.get('name','')
+     if not isinstance(name,str) or len(name.strip())>100 or ('name' in data and not name.strip()):raise ValueError()
+     link=invite(c);raw=link.split('#invite=',1)[1];ref=str(uuid.uuid4())
+     c.execute('INSERT INTO invite_crew(hash,owner,crew_ref,name) VALUES(?,?,?,?)',(digest(raw),u['id'],ref,name.strip()))
+     c.commit();self.send(200,{'link':link,'crewRef':ref});return
+    if action=='revoke-invite':
+     c.execute('BEGIN IMMEDIATE')
+     matches=c.execute("SELECT i.hash FROM invites i JOIN invite_crew m ON i.hash=m.hash WHERE substr(i.hash,1,16)=? AND i.role='member' AND m.owner=? AND i.used=0",(data['id'],u['id'])).fetchall()
+     if len(matches)!=1:self.err(404,'Active invitation not found');return
+     c.execute('UPDATE invites SET used=1 WHERE hash=?',(matches[0]['hash'],))
     else:
      c.execute("UPDATE users SET active=0 WHERE id=? AND role='member'",(int(data['id']),));c.execute('UPDATE shares SET enabled=0 WHERE member=?',(int(data['id']),));c.execute("DELETE FROM sessions WHERE uid IN(SELECT id FROM users WHERE active=0)")
     c.commit();self.send(200,{'ok':True});return

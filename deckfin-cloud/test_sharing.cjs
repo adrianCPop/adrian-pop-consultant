@@ -2,10 +2,13 @@
 const {JSDOM}=require('jsdom'),fs=require('node:fs'),assert=require('node:assert/strict');
 const html=fs.readFileSync(__dirname+'/ui/cloud.html','utf8').replace(/<script src="([^"]+)"><\/script>/g,(_,name)=>'<script>'+fs.readFileSync(__dirname+'/ui/'+name,'utf8')+'</script>');
 const trip={trip:'GPX 2026-01-01 00:00 UTC Test 0123456789abcdef',source:'simulation',count:3,latest:1767225720000};
+const second={...trip,trip:'Leg 2',source:'device:1',latest:trip.latest+86400000};
 const key=JSON.stringify([trip.source,trip.trip]),row={boat:'Test',date:'2026-01-01',role:'Crew',notes:'Watch',days:1,miles:1,planned:1};
 const ctx=new Proxy({measureText:()=>({width:10}),createLinearGradient:()=>({addColorStop(){}})},{get:(o,k)=>o[k]??(()=>{})});
 const wait=()=>new Promise(r=>setTimeout(r,45));
 let entries=[],shared=false;
+const invited={crewRef:'da476e59-3e5a-4056-85c1-a19f7c09da14',name:'Sailor',status:'pending',expires:Date.now()/1000+3600};
+const another='fbde6d06-4c5d-49b6-bf86-284a7850be32';
 async function page(role,legacy=false,query=''){
  const calls=[],email=role+'@example.invalid';
  const dom=new JSDOM(html,{url:'https://demo.invalid/deckfin/cloud/'+query,runScripts:'dangerously',beforeParse(w){
@@ -13,21 +16,27 @@ async function page(role,legacy=false,query=''){
   w.HTMLElement.prototype.scrollIntoView=()=>{};
   w.HTMLCanvasElement.prototype.getContext=()=>ctx;
   w.confirm=()=>true;
+  w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'))};
+  w.navigator.clipboard={writeText:async t=>{w.copied=t}};
   if(legacy)w.localStorage.setItem('deckfin.log.v1.'+email,JSON.stringify({format:'Deckfin log 1',entries:[[key,row],[JSON.stringify(['local','Private']),row]]}));
   w.fetch=async(path,opt)=>{
    calls.push(path);
    const name=path.split('?')[0],body=opt.body&&JSON.parse(opt.body);
-   if(body)assert.equal(body.account,email);
+   if(body&&name!=='api/invite')assert.equal(body.account,email);
    if(name==='api/share'){assert.equal(body.id,2);shared=body.enabled}
    if(name==='api/logbook'&&body){
-    assert.equal(body.entries.length,1);const entry=body.entries[0];assert.equal(entry.key,key);
-    if(entry.version!==(entries[0]?.version||0))return {ok:false,status:409,json:async()=>({error:'Conflict'})};
-    entries=[{...entry,version:entry.version+1}];
+    for(const entry of body.entries){
+    if(entry.version!==(entries.find(e=>e.key===entry.key)?.version||0))return {ok:false,status:409,json:async()=>({error:'Conflict'})};
+    }
+    const saved=new Map(entries.map(e=>[e.key,e]));
+    for(const entry of body.entries)saved.set(entry.key,{...entry,version:entry.version+1});
+    entries=[...saved.values()];
    }
    const data={'api/me':{email,role,sharedBy:role==='member'&&shared?[{id:1,email:'admin@example.invalid'}]:[]},
-   'api/admin':{users:[{id:2,email:'member@example.invalid',active:1,role:'member',shared}],invites:[]},
-   'api/trips':[trip,{...trip,trip:'Second'}],'api/track':[0,1,2].map(i=>({ts:trip.latest+(i-2)*60000,lat:28+i*.001,lon:-16,sog:4,cog:0})),
-   'api/logbook':{entries},'api/devices':[],'api/share':{ok:true}}[name];
+   'api/admin':{users:[{id:2,email:'member@example.invalid',active:1,role:'member',shared}],invites:[invited]},
+   'api/trips':[trip,second,{...trip,trip:'Canary demo 1'}],'api/track':[0,1,2].map(i=>({ts:(path.includes("Leg+2")?second:trip).latest+(i-2)*60000,lat:28+i*.001,lon:-16,sog:4,cog:0})),
+   'api/logbook':{entries},'api/devices':[],'api/invite':{crewRef:another,link:'https://demo.invalid/deckfin/cloud/#invite=example'},'api/share':{ok:true}}[name];
    return {ok:!!data,json:async()=>structuredClone(data)};
   };
  }});
@@ -41,11 +50,25 @@ async function page(role,legacy=false,query=''){
   assert.ok(a.$('syncLog')&&!a.$('syncLog').hidden,'Offer explicit migration for matching account entries');
   assert.equal(entries.length,0);
   a.$('syncLog').click();await wait();assert.equal(entries.length,1);
+  a.$('boatCrew').click();assert.equal(a.$('seaLog').hidden,false);
   a.form.elements.boatModel.value='Oceanis 40';
   a.form.elements.boatLength.value='12.1';
   a.$('addCrew').click();a.$('crewRows').querySelector('input').value='Guest One';
+  const invite=a.$('crewRows').querySelector('.crewInvite');
+  invite.click();assert.equal(a.$('crewDialog').open,true);
+  a.$('crewEmail').value='MEMBER@example.invalid';a.$('crewLookup').requestSubmit();await wait();
+  assert.ok(a.$('crewResult').querySelector('[data-share]'));
+  assert.ok(!a.calls.includes('api/invite')&&!shared);
+  a.$('crewEmail').value='new@example.invalid';a.$('crewLookup').requestSubmit();await wait();
+  a.$('crewResult').querySelector('button').click();await wait();
+  assert.equal(a.calls.filter(c=>c==='api/invite').length,1);
+  a.$('crewResult').querySelector('button').click();await wait();
+  assert.equal(a.form.ownerDocument.defaultView.copied,'https://demo.invalid/deckfin/cloud/#invite=example');
+  assert.match(a.$('crewResult').querySelector('a').href,/^mailto:new@example.invalid/);
+  a.$('crewDialog').close();assert.equal(a.$('crewResult').children.length,0);
+  assert.equal(entries[0].row.notes,'Watch');assert.equal(shared,false);
   a.form.elements.notes.value='New watch';a.form.requestSubmit();await wait();
-  assert.equal(entries[0].row.notes,'New watch');
+  assert.equal(entries[0].row.notes,'New watch');assert.equal(entries[0].row.crew[0].crewRef,another);
   a.$('members').querySelector('[data-share]').click();await wait();assert.equal(shared,true);
   const g=await page('member',true);
   try{
@@ -54,6 +77,8 @@ async function page(role,legacy=false,query=''){
    assert.equal(g.form.elements.boatModel.value,'Oceanis 40');
    assert.equal(g.$('crewRows').querySelector('input').value,'Guest One');
    assert.equal(g.$('addCrew').hidden,true);
+   assert.equal(g.$('crewRows').querySelector('.crewInvite'),null);
+   assert.doesNotMatch(JSON.stringify(entries),/example.invalid|#invite/);
    assert.match(g.$('aboard').textContent,/Oceanis 40/);
    assert.match(g.$('aboard').textContent,/1 crew/);
    assert.ok(g.form.elements.notes.disabled||g.form.elements.notes.readOnly);
@@ -69,7 +94,7 @@ async function page(role,legacy=false,query=''){
    assert.match(a.$('logMsg').textContent,/conflict|reload/i);
   }finally{b.close()}
   a.$('members').querySelector('[data-share]').click();await wait();assert.equal(shared,false);
-  a.$('trips').lastElementChild.click();await wait();
+  a.$('trips').children[1].click();await wait();
   assert.equal(a.$('reuseBoat').hidden,false);
   a.$('reuseBoat').selectedIndex=1;a.$('reuseBoat').dispatchEvent(new a.form.ownerDocument.defaultView.Event('change'));
   assert.equal(a.$('crewRows').querySelector('input').value,'Guest One');
@@ -78,5 +103,46 @@ async function page(role,legacy=false,query=''){
   const c=await page('member',false,'?view=1');
   try{assert.ok(!c.calls.some(p=>p.includes('owner=')))}finally{c.close()}
  }finally{a.close()}
+ entries=[];shared=false;
+ const t=await page('admin');
+ try{
+  t.$('boatCrew').click();
+  t.form.elements.boat.value='One boat';t.form.elements.notes.value='Leg one only';
+  t.$('invitedCrew').value=invited.crewRef;t.$('invitedCrew').onchange();
+  assert.equal(t.$('crewRows').querySelector('input').value,'Sailor');
+  assert.match(t.$('crewRows').textContent,/Pending/);
+  assert.equal(t.calls.includes('api/invite'),false);
+  t.$('tripName').value='Canaries';
+  const legs=t.$('tripLegs').querySelectorAll('input');
+  assert.equal(legs.length,2,'Only recorded voyages can be grouped');
+  assert.ok(legs[0].checked&&legs[0].disabled);legs[1].click();
+  t.form.requestSubmit();await wait();
+  assert.equal(entries.length,2);const [first,next]=entries;
+  assert.equal(first.row.sailingTrip.name,'Canaries');
+  assert.equal(next.row.sailingTrip.id,first.row.sailingTrip.id);
+  assert.equal(next.row.notes,'');assert.equal(next.row.date,'2026-01-02');
+  assert.equal(next.row.crew[0].name,'Sailor');
+  assert.equal(next.row.crew[0].crewRef,invited.crewRef);
+  assert.equal(first.row.crew[0].crewRef,invited.crewRef);
+  invited.status='accepted';invited.memberId=2;
+  t.$('refreshCrew').click();await wait();assert.match(t.$('crewRows').textContent,/Accepted/);assert.equal(next.row.confirmed,false);
+  t.$('overviewTab').click();await wait();
+  assert.equal(t.$('tripFilter').options.length,2);
+  t.$('tripFilter').value=first.row.sailingTrip.id;t.$('tripFilter').onchange();await wait();
+  assert.equal(t.$('routes').children.length,2);
+  t.$('replayTab').click();t.$('trips').children[1].click();await wait();
+  assert.equal(t.$('tripName').value,'Canaries');
+  t.form.elements.notes.value='Own notes';t.form.elements.boat.value='Updated boat';
+  t.form.ownerDocument.defaultView.confirm=()=>false;
+  t.form.requestSubmit();await wait();assert.equal(entries[0].row.boat,'One boat');
+  assert.equal(entries[1].row.notes,'');
+  t.form.ownerDocument.defaultView.confirm=()=>true;
+  t.form.requestSubmit();await wait();
+  assert.equal(entries[0].row.notes,'Leg one only');assert.equal(entries[0].row.boat,'Updated boat');
+  assert.equal(entries[1].row.notes,'Own notes');
+  t.$('tripLegs').querySelector('input:not(:disabled)').click();t.form.requestSubmit();await wait();
+  assert.ok(entries.every(e=>!e.row.sailingTrip));assert.equal(entries[0].row.notes,'Leg one only');
+ }finally{t.close()}
+ console.log('PASS: grouped voyages, boat and crew, overview, detaching legs');
  console.log('PASS: migration, independent browsers, concurrent edits, guest scope and revocation');
 })().catch(e=>{console.error(e);process.exitCode=1});

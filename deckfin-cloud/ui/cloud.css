@@ -211,3 +211,22 @@ input{accent-color:var(--teal)}
 .crewRow{display:grid;grid-template-columns:2fr 1fr auto;gap:8px;margin-top:8px}
 .crewBox .hint{margin:8px 0 0}
 @media(max-width:540px){.crewRow{grid-template-columns:1fr 1fr}.crewRow input{grid-column:1/-1}}
+#boatCrew,.crewInvite{color:var(--teal);border-color:var(--teal)}
+#crewDialog{color:var(--text);background:var(--panel);border:1px solid var(--border);border-radius:16px;width:min(460px,94vw);padding:20px;overflow-wrap:anywhere}
+#crewDialog::backdrop{background:#021018b8}
+#crewDialog input,#tripFilter{padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);max-width:100%;min-width:0}
+#crewDialog input{display:block;width:100%;margin:8px 0}
+#crewResult a{color:var(--teal);margin-left:12px}
+#crewResult,#tripLegs{margin-top:12px}
+.crewRow:has(.crewInvite){grid-template-columns: minmax(0,2fr) minmax(110px,1fr) auto auto}
+#tripEditor summary{cursor:pointer;color:var(--teal);font-weight:600}
+#tripLegs{max-height:255px;overflow:auto}
+#logForm #tripLegs label{justify-content:flex-start;padding:10px 0;gap:8px;border-top:1px solid var(--border);overflow-wrap:anywhere}
+#tripLegs label:has(:checked){color:var(--teal)}
+#tripFilterLabel{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0}
+#seaLog{scroll-margin:20px}
+@media(max-width:640px){.crewRow:has(.crewInvite){grid-template-columns:1fr 1fr}.crewRow:has(.crewInvite) input,.crewRow:has(.crewInvite) select{grid-column:1/-1}}
+#invitePicker{margin-top:12px}
+#logForm #invitedCrew{flex:1 1 200px;min-width:0;width:auto}
+#inviteName{color:inherit;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px;max-width:100%;margin-bottom:8px}
+.crewRow .crewInvite{white-space:normal;overflow-wrap:anywhere;max-width:180px}

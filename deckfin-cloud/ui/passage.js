@@ -5,6 +5,7 @@ const Passage=(()=>{
   const names={port:'Port turn',starboard:'Starboard turn',stop:'Stop',tack:'Possible tack',gybe:'Possible gybe'};
   function open(preserve){
     report=Sailing.summary(points);events=SailEvents.detect(points);bins=Sailing.polar(points);
+    if($('boatCrew'))$('boatCrew').disabled=false;
     $('passageCard').disabled=$('cockpitMode').disabled=false;
     const waves=Sailing.waves(points),motion=Sailing.heave(points),roll=profile.stats.roll;
     $('waveNote').textContent=motion?'Boat heave estimate from '+motion.count+' complete cycles. Vessel response can differ from actual waves.':'Wave readings require recorded estimates or continuous IMU heave samples in metres at 2 Hz or faster.';
@@ -125,6 +126,11 @@ const Passage=(()=>{
       for(const tab of tabs){tab.setAttribute('aria-pressed',tab===b);$(tab.dataset.panel).hidden=tab!==b}
       if(b.dataset.panel==='performance')drawPolar();
     };
+    if($('boatCrew'))$('boatCrew').onclick=()=>{
+      document.querySelector('[data-panel="seaLog"]').click();
+      if(!$('tripEditor').hidden)$('tripEditor').open=true;
+      $('seaLog').scrollIntoView({block:'start'});
+    };
     $('wxFile').onchange=async e=>{
       const file=e.target.files[0],trip=current;if(!file)return;
       try{
@@ -182,6 +188,36 @@ const Passage=(()=>{
       accept(data);
     }finally{writing=false}
   }
+  let invitations=new Map();
+  function updateInvites(data){
+    if(!$('invitePicker'))return;
+    if(data){
+      const users=new Map(data.users.map(u=>[u.id,u]));
+      invitations=new Map(data.invites.filter(i=>i.crewRef).map(i=>[i.crewRef,{...i,account:users.get(i.memberId)}]));
+    }
+    const show=current&&!viewing&&!isLocal()&&user?.role==='admin';
+    $('invitePicker').hidden=!show;
+    if(!show)return;
+    const occupied=new Set();
+    for(const line of $('crewRows').children){
+      const id=line.dataset.ref,invite=invitations.get(id),action=line.querySelector('.crewInvite');
+      if(!action)continue;
+      if(id)occupied.add(id);
+      const state=invite?.status;
+      action.textContent=state?state[0].toUpperCase()+state.slice(1):id?'Linked':'Invite';
+      action.disabled=state==='pending'||state==='disabled'||!!id&&!state;
+      if(state==='accepted')action.textContent+=invite.account?.shared?' · Viewer':' · Account';
+      if(state==='expired'||state==='revoked')action.textContent+=' · Invite again';
+    }
+    const select=$('invitedCrew');
+    select.replaceChildren(new Option('Add someone already invited…',''));
+    for(const i of invitations.values()){
+      if(occupied.has(i.crewRef)||!['pending','accepted'].includes(i.status))continue;
+      const title=i.name||i.account?.email||'Unnamed · expires '+new Date(i.expires*1000).toLocaleString();
+      select.add(new Option(title+' · '+i.status,i.crewRef));
+    }
+    select.disabled=select.options.length===1||$('crewRows').children.length>=30;
+  }
   function addCrew(member={name:'',role:'Crew'}){
     const rows=$('crewRows');
     if(rows.children.length>=30)return;
@@ -192,10 +228,88 @@ const Passage=(()=>{
     role.value=member.role;
     line.append(name,role);
     if(!viewing){
-      const remove=button('Remove',()=>{line.remove();$('addCrew').disabled=false});
+      if(!archive&&user?.role==='admin'&&current.source!=='local'&&$('crewDialog')){
+        if(member.crewRef)line.dataset.ref=member.crewRef;
+        const invite=button('Invite',()=>{
+          const existing=invitations.get(line.dataset.ref);
+          if(existing?.status==='accepted'){
+            $('admin').open=true;
+            const target=$('members').querySelector('[data-share="'+existing.memberId+'"]');
+            (target||$('members')).scrollIntoView({block:'center'});target?.focus();return;
+          }
+          if(!name.value.trim()){name.focus();$('logMsg').textContent='Enter the crew name before inviting.';return}
+          inviteCrew(name.value,ref=>{line.dataset.ref=ref;updateInvites()});
+        });
+        invite.type='button';invite.className='crewInvite';line.append(invite);
+      }
+      const remove=button('Remove',()=>{line.remove();$('addCrew').disabled=false;updateInvites()});
       remove.type='button';line.append(remove);
     }
-    rows.append(line);$('addCrew').disabled=rows.children.length>=30;
+    rows.append(line);$('addCrew').disabled=rows.children.length>=30;updateInvites();
+  }
+  const tripKey=t=>JSON.stringify([t.source,t.trip]);
+  const groupOf=t=>(archive?localBook:cloudBook)?.get(tripKey(t))?.sailingTrip;
+  function setupTrip(row){
+    const editor=$('tripEditor');
+    if(!editor)return;
+    const active=row?.sailingTrip,legs=$('tripLegs'),title=$('tripName');
+    const eligible=trips.filter(t=>['GPX','Device'].includes(label(t).kind));
+    editor.hidden=!!isLocal()||!eligible.some(t=>same(t,current))||(viewing?!active:eligible.length<2);
+    legs.replaceChildren();title.value=active?.name||'';
+    if(editor.hidden)return;
+    const update=()=>{
+      const count=legs.querySelectorAll('input:checked').length;
+      $('legCount').textContent=' · '+count+' selected';
+      $('tripHelp').textContent=viewing?'Read only':count>1?'Save entry updates the boat and crew on all selected voyages. Unchecked legs keep their own records.':active?'Saving will dissolve the group and keep every log entry.':'Choose at least one more voyage to create a trip.';
+      $('logForm').querySelector('[type=submit]').textContent=count>1?'Save trip · '+count+' legs':'Save entry';
+    };
+    for(const t of eligible){
+      const other=groupOf(t),self=same(t,current),included=!!active&&active.id===other?.id;
+      if(viewing&&!included)continue;
+      const option=el('label',''),input=el('input','');
+      input.type='checkbox';input.value=tripKey(t);
+      input.checked=self||included;input.disabled=!!viewing||self||!!other&&!included;
+      input.onchange=update;
+      const note=self?' · current':other&&!included?' · in '+other.name:'';
+      option.append(input,el('span',date(t.latest)+' · '+label(t).title+note));legs.append(option);
+    }
+    update();
+  }
+  const boatFields=({boat,boatModel,registration,boatLength,crew})=>({boat,boatModel,registration,boatLength,crew});
+  async function saveLegs(key,row){
+    const active=cloudBook.get(key)?.sailingTrip;
+    const selected=$('tripEditor')&&!$('tripEditor').hidden?[...$('tripLegs').querySelectorAll('input:checked')].map(n=>n.value):[key];
+    const title=$('tripName')?.value.trim();
+    if(selected.length>1&&!title){$('tripEditor').open=true;$('tripName').focus();throw Error('Name this sailing trip.')}
+    if(selected.length===1&&title&&!active&&!$('tripEditor').hidden){$('tripEditor').open=true;throw Error('Select another voyage or clear the trip name.')}
+    const group=selected.length>1?{id:active?.id||crypto.randomUUID(),name:title}:null;
+    const shared=boatFields(row),unchanged=old=>JSON.stringify(boatFields(old))===JSON.stringify(shared);
+    const previous=active?[...cloudBook].filter(([,r])=>r.sailingTrip?.id===active.id):[];
+    const removed=previous.filter(([k])=>!selected.includes(k));
+    const replaced=selected.filter(k=>k!==key&&cloudBook.has(k)&&!unchanged(cloudBook.get(k)));
+    if((removed.length||replaced.length)&&!confirm('Update this trip? '+replaced.length+' other saved voyages will receive the boat and crew above. '+removed.length+' will leave the trip. Their own log notes and mileage will stay unchanged.'))return;
+    const updates=[[key,{...row,sailingTrip:group}]];
+    for(const [k,r] of removed)updates.push([k,{...r,sailingTrip:null}]);
+    for(const k of selected){
+      if(k===key)continue;
+      let saved=cloudBook.get(k);
+      if(!saved){
+        const t=trips.find(t=>tripKey(t)===k);
+        if(!t)throw Error('Refresh your voyage list and try again.');
+        const samples=await fetchTrack(t);
+        if(!samples.length||samples.length<t.count)throw Error('Incomplete track for '+label(t).title+'. Review and save its own log first.');
+        saved=DeckLog.clean({date:date(samples[0].ts),days:0,miles:Number(analyse(samples).distance.toFixed(2)),planned:0,role:row.role});
+      }
+      if(!unchanged(saved)||saved.sailingTrip?.name!==group.name||saved.sailingTrip?.id!==group.id)
+        updates.push([k,{...saved,...shared,sailingTrip:group}]);
+    }
+    if(key!==logKey())throw Error('Voyage changed. Reopen the log before saving.');
+    await store(updates);
+    if(key===logKey()){
+      setupTrip(cloudBook.get(key));
+      $('logMsg').textContent=group?'Saved '+selected.length+' legs to '+title+'.':'Saved to your account.';
+      $('syncLog').hidden=!candidates(legacy).length;
+    }
   }
   function loadLog(){
     if(!viewing&&!localBook){
@@ -231,6 +345,8 @@ const Passage=(()=>{
       if(['checkbox','select-one'].includes(input.type))input.disabled=!!viewing;
       else input.readOnly=!!viewing;
     }
+    form.querySelector('[type=submit]').textContent='Save entry';
+    setupTrip(row);updateInvites();
     form.elements.namedItem('confirmed').disabled=!!viewing||!recorded;
     const n=viewing||isLocal()?0:candidates(legacy).length;
     $('syncLog').hidden=!n;$('syncLog').textContent='Sync local entries ('+n+')';
@@ -241,7 +357,7 @@ const Passage=(()=>{
   function showProgress(){
     const saved=book.get(logKey());
     $('aboard').hidden=!saved?.boat;
-    $('aboard').textContent=saved?[saved.boat,saved.boatModel,saved.boatLength?saved.boatLength+' m':'',saved.crew.length?saved.crew.length+' crew':''].filter(Boolean).join(' · '):'';
+    $('aboard').textContent=saved?[saved.sailingTrip?.name,saved.boat,saved.boatModel,saved.boatLength?saved.boatLength+' m':'',saved.crew.length?saved.crew.length+' crew':''].filter(Boolean).join(' · '):'';
     const totals=DeckLog.progress([...book.values()]);
     $('progressLog').replaceChildren(...[
       ['Miles','miles',2500],['Tidal NM · under 24 m','tidal',1250],['Sea days','days',50],['Skipper days','skipperDays',5],
@@ -255,6 +371,19 @@ const Passage=(()=>{
       el('p',[r.date,r.boat,r.role,[r.from,r.to].filter(Boolean).join(' → '),r.miles+' NM'].filter(Boolean).join(' · '),'hint')));
   }
   function bindLog(){
+    if($('invitedCrew')){
+      $('invitedCrew').onchange=()=>{
+        const person=invitations.get($('invitedCrew').value);
+        if(!person||viewing||isLocal()||user.role!=='admin')return;
+        addCrew({name:person.name||'',crewRef:person.crewRef,role:'Crew'});
+        $('crewRows').lastElementChild?.querySelector('input').focus();
+      };
+      $('refreshCrew').onclick=()=>admin().catch(msg);
+      setInterval(()=>{
+        if(!archive&&!viewing&&user?.role==='admin'&&!document.hidden&&!$('seaLog').hidden&&
+          [...invitations.values()].some(i=>i.status==='pending'))admin().catch(msg);
+      },30000);
+    }
     $('reuseBoat').onchange=e=>{
       const row=book.get(e.target.value),form=$('logForm');
       e.target.selectedIndex=0;
@@ -262,7 +391,7 @@ const Passage=(()=>{
       if((form.elements.boat.value||$('crewRows').children.length)&&!confirm('Replace the boat and crew in this draft? Notes, dates and mileage will stay unchanged.'))return;
       for(const k of ['boat','boatModel','registration','boatLength'])form.elements[k].value=row[k]||'';
       $('crewRows').replaceChildren();$('addCrew').disabled=false;
-      for(const m of row.crew)addCrew(m);
+      for(const m of row.crew)addCrew(m);updateInvites();
       $('logMsg').textContent='Boat and crew copied. Review and save the entry.';
     };
     $('addCrew').onclick=()=>addCrew();
@@ -277,15 +406,15 @@ const Passage=(()=>{
       e.preventDefault();if(viewing||writing)return;
       try{
         const data=Object.fromEntries(new FormData(e.target));
-        data.crew=[...$('crewRows').children].map(line=>({name:line.querySelector('input').value,role:line.querySelector('select').value}));
+        data.crew=[...$('crewRows').children].map(line=>({name:line.querySelector('input').value,role:line.querySelector('select').value,crewRef:line.dataset.ref}));
         for(const k of ['days','miles','planned','boatLength'])data[k]=Number(data[k]);
         for(const k of ['tidal','small','confirmed','overnight'])data[k]=data[k]==='on';
         const row=DeckLog.clean(data),key=logKey();
         if(isLocal()){book.set(key,row);$('logMsg').textContent=saveBook()}
         else{
-          await store([[key,row]]);
-          if(key===logKey())$('logMsg').textContent='Saved to your account.';
-          $('syncLog').hidden=isLocal()||!candidates(legacy).length;
+          if(e.target.inert)return;
+          e.target.inert=true;
+          try{await saveLegs(key,row)}finally{e.target.inert=false}
         }
         showProgress();
       }catch(err){$('logMsg').textContent=err.message}
@@ -312,5 +441,5 @@ const Passage=(()=>{
       }catch(err){$('logMsg').textContent=err.message}finally{e.target.value=''}
     };
   }
-  return {mount,open,tick,sync};
+  return {mount,open,tick,sync,groupOf,updateInvites};
 })();
