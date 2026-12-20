@@ -295,11 +295,7 @@ const Together=(()=>{
     $('memoriesTab').onclick=()=>memories().catch(msg);
     $('crewTab').onclick=()=>manage(room.id).catch(msg);
     $('memoryForm').onsubmit=save;$('cancelMemory').onclick=()=>compose(null);
-    $('relive').onclick=async()=>{
-      const first=room.legs[0],t=first&&loadedTrips().find(x=>x.trip===first.trip&&x.source===first.source);
-      if(!t)return;
-      showOverview(false);await select(t);seek(0);$('map').scrollIntoView({block:'center'});$('play').click();
-    };
+    $('relive').onclick=()=>Cinema.open(room).catch(msg);
     $('toMemories').onclick=()=>$('room').scrollIntoView({block:'start',behavior:'smooth'});
     $('roomAccess').onclick=()=>manage(room.id).catch(msg);
     $('accessForm').onsubmit=submit;$('accessForm').elements.who.onchange=pick;

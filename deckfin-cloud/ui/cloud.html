@@ -347,6 +347,18 @@
     <p id="pastMsg" class="full" role="alert"></p>
     <div class="actions full"><button class="primary">Save voyage</button><button id="nextPast" type="submit">Save and add another</button><button id="cancelPast" type="button">Cancel</button></div></form>
 </dialog>
+<section id="cinema" role="dialog" aria-modal="true" aria-labelledby="cinemaTitle" hidden>
+  <canvas id="cinemaMap" aria-label="Animated replay of the adventure"></canvas>
+  <div class="cinemaTop"><div><div class="eyebrow" id="cinemaTitle"></div><h2 id="cinemaLeg"></h2><p id="cinemaTime"></p></div>
+    <div class="actions"><label class="cinemaToggle"><input type="checkbox" id="cinemaTiles"> Map</label><button id="cinemaFull" type="button" aria-label="Full screen">⛶</button><button id="cinemaClose" type="button" aria-label="Close replay">✕</button></div></div>
+  <div id="cinemaCard" aria-live="polite" hidden></div>
+  <div class="cinemaBar">
+    <div class="cinemaNumbers"><div><small>Distance</small><b id="cinemaMiles"></b></div><div><small>GPS speed</small><b id="cinemaSpeed"></b></div><div><small>Course</small><b id="cinemaCourse"></b></div></div>
+    <div class="cinemaControls"><button id="cinemaPlay" class="primary" type="button" aria-label="Play">▶</button>
+      <input id="cinemaScrub" type="range" min="0" max="1000" value="0" aria-label="Position in the adventure">
+      <select id="cinemaRate" aria-label="Playback speed"><option value=".5">0.5×</option><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></div>
+  </div>
+</section>
 <dialog id="peopleDialog" class="sheet" aria-labelledby="peopleTitle">
   <form id="peopleForm"><div class="full"><div class="eyebrow">People aboard</div><h2 id="peopleTitle"></h2><p id="peopleWhen" class="hint"></p></div>
     <div id="peopleRows" class="full"></div><div class="full"><button type="button" id="addPerson">+ Add person</button></div>
@@ -441,4 +453,4 @@
   <form id="crewLookup"><label>Email address<input id="crewEmail" type="email" placeholder="Optional for a new link" autocomplete="off" maxlength="240"></label><button class="primary">Continue</button></form>
   <div id="crewResult" aria-live="polite"></div>
   <p class="hint">Invitations expire in 24 hours. Anyone with the link can register once. Verify the account with your friend before sharing your private log.</p>
-</dialog><article id="cv" aria-hidden="true"></article><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="theme.js"></script><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="adventures.js"></script><script src="planner.js"></script><script src="exif.js"></script><script src="gallery.js"></script><script src="crew.js"></script><script src="debrief.js"></script><script src="itinerary.js"></script><script src="pastlog.js"></script><script src="passport.js"></script><script src="logbook.js"></script><script src="cloud.js"></script></body></html>
+</dialog><article id="cv" aria-hidden="true"></article><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="theme.js"></script><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="adventures.js"></script><script src="planner.js"></script><script src="exif.js"></script><script src="gallery.js"></script><script src="crew.js"></script><script src="debrief.js"></script><script src="cinema.js"></script><script src="itinerary.js"></script><script src="pastlog.js"></script><script src="passport.js"></script><script src="logbook.js"></script><script src="cloud.js"></script></body></html>

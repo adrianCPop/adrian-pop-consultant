@@ -510,7 +510,7 @@ function basemap(g,w,h,ox,oy,level=zoom,enabled=$('tiles').checked,marine=false)
         if(!img){
           if(cache.size>=Math.max(360,4*(2+w/256)*(2+h/256)))cache.delete(cache.keys().next().value);
           img=new Image();img.referrerPolicy='origin';
-          img.onload=()=>{if($('passport')&&Passport.onMap())Passport.map();else if(views&&!views.hidden)drawAtlas();else drawMap()};
+          img.onload=()=>{if($('cinema')&&Cinema.visible()){Cinema.redraw();return}if($('passport')&&Passport.onMap())Passport.map();else if(views&&!views.hidden)drawAtlas();else drawMap()};
           img.src=(sea?'https://t1.openseamap.org/seamark/':'https://tile.openstreetmap.org/')+key.slice(4)+'.png';
           cache.set(key,img);
         }
@@ -857,7 +857,7 @@ for(const n of $('importMenu').querySelectorAll('input,button'))n.addEventListen
 document.addEventListener('click',e=>{if(!$('importMenu').contains(e.target))$('importMenu').open=false});
 if($('passage'))Passage.mount();
 if($('planDialog'))Planner.mount();
-if($('room')){Together.mount();Debrief.mount();Itinerary.mount();Gallery.mount()}
+if($('room')){Together.mount();Debrief.mount();Cinema.mount();Itinerary.mount();Gallery.mount()}
 if(archive)$('passportTab').hidden=true;else{Passport.mount();Logbook.mount()}
 $('localGoals').hidden=!archive;
 if(archive){

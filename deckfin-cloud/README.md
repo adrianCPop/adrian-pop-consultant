@@ -74,6 +74,10 @@ Only me hides a photo from everyone else, including the owner. Crew can react an
 
 The rules live in `service/adventures.py` and `service/photos.py`. Run `python3 -B deckfin-cloud/seed_test_server.py 8791` for a local preview with synthetic accounts.
 
+## Relive the trip
+
+Relive the trip on an adventure opens a full-screen film of all its legs in date order. The boat moves along the GPS track and the camera follows it. Time is sailing time: pauses over five minutes play as one minute and nights in port disappear, so a week plays in about a minute and a half at 1×. Distance, GPS speed and course come from the track. Night is shaded where the sun had set at that position. Photos and debrief markers appear when the boat reaches them and hold for a moment. A leg without GPS is a card over the whole route, with no track. Legs recorded twice play one after another, as their sum in the adventure's total does. Weather is not shown, because the service keeps no weather data. Space plays and pauses, arrows step, Escape closes. `ui/cinema.js` builds the timeline, `tests/deckfin-cinema.test.mjs` checks it.
+
 ## Logbook
 
 Logbook is the list of every trip, newest first and grouped by year. An adventure, a paper entry and a single recording are each one trip. Recorded legs, legs without GPS and passages sit inside their trip. A paper line covering days of a recorded trip is shown inside it and never added again until the person chooses No, count both. All miles is the sum of every trip: the person's own figure where there is one, otherwise GPS. `ui/logbook.js` builds trips and totals, `tests/deckfin-logbook.test.mjs` checks them. Adventures shows the same lifetime total under All voyages.

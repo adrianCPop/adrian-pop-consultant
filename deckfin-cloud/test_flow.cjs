@@ -35,6 +35,19 @@ run('import, mark, share and keep',async({base,page})=>{
   scrub.value=50;scrub.oninput();assert.notEqual(skipper.text('timestamp'),moment);
   skipper.$('markerList').querySelector('.markerGo').click();assert.equal(skipper.text('timestamp'),moment);
 
+  // The whole adventure as a film: it reaches the marker, pauses on it, and Escape returns.
+  skipper.$('overviewTab').click();await until('relive',()=>!skipper.$('roomHead').hidden&&skipper.$('relive'));
+  skipper.$('relive').click();await until('cinema',()=>!skipper.$('cinema').hidden&&skipper.text('cinemaLeg'));
+  assert.equal(skipper.$('room').ownerDocument.activeElement,skipper.$('cinemaPlay'));assert.equal(skipper.$('dashboard').closest('main').hasAttribute('inert'),true,'Nothing behind the film takes focus');
+  skipper.$('cinemaRate').value='4';skipper.$('cinemaRate').onchange({target:skipper.$('cinemaRate')});
+  await until('marker shown',()=>/We took a reef/.test(skipper.text('cinemaCard'))&&!skipper.$('cinemaCard').hidden);
+  assert.match(skipper.text('cinemaMiles'),/^\d+\.\d \/ \d+\.\d NM$/);assert.match(skipper.text('cinemaTime'),/UTC$/);
+  skipper.$('cinemaPlay').click();assert.equal(skipper.$('cinemaPlay').getAttribute('aria-label'),'Play');
+  skipper.$('cinemaScrub').value='1000';skipper.$('cinemaScrub').oninput({target:skipper.$('cinemaScrub')});
+  skipper.$('cinema').dispatchEvent(new (win(skipper).KeyboardEvent)('keydown',{key:'Escape',bubbles:true}));
+  assert.ok(skipper.$('cinema').hidden);
+  assert.equal(skipper.$('dashboard').closest('main').hasAttribute('inert'),false,'The page is usable again');
+
   // 3. Invite through the existing flow.
   skipper.$('crewTab').click();await until('access',()=>skipper.$('accessDialog').open);
   const f=skipper.$('accessForm').elements;f.who.value=[...f.who.options].find(o=>o.text.startsWith('Ana')).value;f.who.onchange();f.ownerName.value='Adrian';

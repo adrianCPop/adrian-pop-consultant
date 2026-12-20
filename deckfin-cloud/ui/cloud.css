@@ -468,3 +468,18 @@ input{accent-color:var(--teal)}
   #toMemories{display:inline-flex}
 }
 @media(max-width:420px){#viewTabs button{font-size:10.5px}}
+#cinema{position:fixed;inset:0;z-index:100;background:#040e14;color:#e7f2ef;overflow:hidden}body.cinemaOpen{overflow:hidden}
+#cinemaMap{position:absolute;inset:0;width:100%;height:100%}
+.cinemaTop{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:max(16px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) 40px max(18px,env(safe-area-inset-left));background:linear-gradient(#040e14e6,#040e1400)}
+.cinemaTop h2{font-size:clamp(22px,3.4vw,38px);letter-spacing:-.8px;margin:4px 0}.cinemaTop p{margin:0;color:#c6d8da;font-variant-numeric:tabular-nums}.cinemaTop .eyebrow{color:#92e5d8}
+#cinema button,#cinema select{background:#0c2431cc;color:#e7f2ef;border-color:#ffffff33}#cinema .primary{background:#ff854c;color:#14282c}
+.cinemaToggle{display:flex;align-items:center;gap:6px;font-size:13px;background:#0c2431cc;padding:8px 10px;border-radius:8px}
+#cinemaCard{position:absolute;right:max(18px,env(safe-area-inset-right));top:120px;width:min(380px,calc(100% - 36px));background:#081a23f2;border:1px solid #ffffff2a;border-radius:16px;padding:14px;box-shadow:0 18px 50px #0009;cursor:pointer;animation:cinemaIn .35s ease-out}
+#cinemaCard img{display:block;width:100%;max-height:42vh;object-fit:cover;border-radius:10px}#cinemaCard small{color:#92e5d8;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;font-size:11px}#cinemaCard strong{display:block;font-size:22px;letter-spacing:-.4px;margin:4px 0}#cinemaCard p{margin:8px 0 0;white-space:pre-line}
+@keyframes cinemaIn{from{opacity:0;transform:translateY(10px)}}
+.cinemaBar{position:absolute;left:0;right:0;bottom:0;padding:40px max(18px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));background:linear-gradient(#040e1400,#040e14ee 45%)}
+.cinemaNumbers{display:flex;gap:28px;margin-bottom:12px;font-variant-numeric:tabular-nums}.cinemaNumbers small{display:block;color:#a9c5c6;font-size:11px}.cinemaNumbers b{font-size:clamp(18px,2.4vw,26px)}
+.cinemaControls{display:flex;align-items:center;gap:12px}#cinemaScrub{flex:1;accent-color:#ff854c;min-width:0}#cinemaPlay{width:48px;height:48px;border-radius:50%;padding:0;font-size:16px}
+@media(max-width:560px){#cinemaCard{top:auto;bottom:150px}.cinemaNumbers{gap:18px}.cinemaTop h2{font-size:22px}}
+@media(prefers-reduced-motion:reduce){#cinemaCard{animation:none}}
+@media(max-height:500px){#cinemaCard{top:12px;bottom:auto;max-height:calc(100vh - 150px);overflow:auto}#cinemaCard img{max-height:30vh}.cinemaTop{padding-bottom:12px}.cinemaTop h2{font-size:20px}.cinemaBar{padding-top:16px}.cinemaNumbers{margin-bottom:6px}}
