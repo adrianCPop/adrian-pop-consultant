@@ -26,14 +26,41 @@ const DeckLog=(()=>{
     const crewMood=r.crewMood??'',crewMoment=r.crewMoment??'';
     if((crewMood!==''&&!moods.includes(crewMood))||typeof crewMoment!=='string'||crewMoment.length>280)throw Error('Check the crew moment.');
     return {date,crewMood,crewMoment:crewMoment.trim(),sailingTrip:sailingTrip?{id:sailingTrip.id,name:sailingTrip.name.trim()}:null,boatModel:text('boatModel'),boatLength,registration:text('registration'),crew:members,boat:text('boat'),from:text('from'),to:text('to'),notes:text('notes'),role:['Crew','Watch leader','Skipper'].includes(r.role)?r.role:'Crew',
-      days:r.days,miles:r.miles,planned:r.planned,tidal:r.tidal===true,small:r.small===true,overnight:r.overnight===true,confirmed:r.confirmed===true};
+      days:r.days,miles:r.miles,planned:r.planned,tidal:r.tidal===true,small:boatLength>0?boatLength<24:r.small===true,overnight:r.overnight===true,confirmed:r.confirmed===true};
   }
-  function progress(rows,now=Date.now()){
-    const out={miles:0,tidal:0,days:0,skipperDays:0,passages:0,overnights:0,skipper:0};
+  function* recent(rows,now){
     const lower=new Date(now);lower.setUTCHours(0,0,0,0);lower.setUTCFullYear(lower.getUTCFullYear()-10);
     for(const row of rows){
       const r=clean(row),ts=Date.parse(r.date);
-      if(!r.confirmed||ts<lower.getTime()||ts>now)continue;
+      if(r.confirmed&&ts>=lower.getTime()&&ts<=now)yield r;
+    }
+  }
+  function tidalReview(rows,now=Date.now()){
+    const out={declared:0,eligible:0,pending:0,large:0};
+    for(const r of recent(rows,now)){
+      if(!r.tidal)continue;
+      out.declared+=r.miles;
+      out[r.small?'eligible':r.boatLength>=24?'large':'pending']+=r.miles;
+    }
+    return out;
+  }
+  function explain(rows){
+    const t=tidalReview(rows),nm=n=>Number(n.toFixed(2))+' NM';
+    return [nm(t.declared)+' marked tidal',nm(t.eligible)+' under 24 m',
+      t.pending?nm(t.pending)+' need a length or confirmation under 24 m':'',
+      t.large?nm(t.large)+' on boats 24 m or longer':''].filter(Boolean).join(' · ');
+  }
+  function lengthControl(f,length=+f.boatLength.value){
+    f.small.disabled=length>0;
+    if(length>0)f.small.checked=length<24;
+    if(f.boatLength)f.boatLength.oninput=()=>{
+      f.small.checked=false;
+      lengthControl(f);
+    };
+  }
+  function progress(rows,now=Date.now()){
+    const out={miles:0,tidal:0,days:0,skipperDays:0,passages:0,overnights:0,skipper:0};
+    for(const r of recent(rows,now)){
       out.miles+=r.miles;out.days+=r.days;
       if(r.tidal&&r.small)out.tidal+=r.miles;
       if(r.role==='Skipper'&&r.small)out.skipperDays+=r.days;
@@ -65,6 +92,6 @@ const DeckLog=(()=>{
     return result;
   }
   function weatherAt(data,ts){return data?.get(Math.floor(ts/3600000)*3600000)??null}
-  return {moods,goals,progress,clean,weather,weatherURL,weatherAt};
+  return {moods,goals,recent,progress,tidalReview,explain,lengthControl,clean,weather,weatherURL,weatherAt};
 })();
 if(typeof module!=='undefined')module.exports=DeckLog;

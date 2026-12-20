@@ -284,6 +284,11 @@ const Passage=(()=>{
     update();
   }
   const boatFields=({boat,boatModel,registration,boatLength,crew})=>({boat,boatModel,registration,boatLength,crew});
+  function applyBoat(saved,boat){
+    const sameBoat=['boat','boatModel','registration'].every(k=>saved[k]===boat[k]);
+    const small=boat.boatLength>0?boat.boatLength<24:!!(sameBoat&&!saved.boatLength&&saved.small);
+    return {...saved,...boatFields(boat),small};
+  }
   async function saveLegs(key,row){
     const active=cloudBook.get(key)?.sailingTrip;
     const selected=$('tripEditor')&&!$('tripEditor').hidden?[...$('tripLegs').querySelectorAll('input:checked')].map(n=>n.value):[key];
@@ -311,7 +316,7 @@ const Passage=(()=>{
         saved=DeckLog.clean({date:date(samples[0].ts),days:0,miles:Number(analyse(samples).distance.toFixed(2)),planned:0,role:row.role});
       }
       if(!unchanged(saved)||saved.sailingTrip?.name!==group.name||saved.sailingTrip?.id!==group.id)
-        updates.push([k,{...saved,...shared,sailingTrip:group}]);
+        updates.push([k,{...applyBoat(saved,shared),sailingTrip:group}]);
     }
     if(key!==logKey())throw Error('Voyage changed. Reopen the log before saving.');
     await store(updates);
@@ -357,6 +362,7 @@ const Passage=(()=>{
       else input.readOnly=!!viewing;
     }
     form.querySelector('[type=submit]').textContent='Save entry';
+    if(!viewing)DeckLog.lengthControl(form.elements);
     setupTrip(row);updateInvites();
     form.elements.namedItem('confirmed').disabled=!!viewing||!recorded;
     const n=viewing||isLocal()?0:candidates(legacy).length;
@@ -370,6 +376,7 @@ const Passage=(()=>{
     $('aboard').hidden=!saved?.boat;
     $('aboard').textContent=saved?[saved.sailingTrip?.name,saved.boat,saved.boatModel,saved.boatLength?saved.boatLength+' m':'',saved.crew.length?saved.crew.length+' crew':''].filter(Boolean).join(' · '):'';
     const totals=DeckLog.progress([...book.values()]);
+    if($('logTides'))$('logTides').textContent=DeckLog.explain([...book.values()]);
     $('progressLog').replaceChildren(...DeckLog.goals.map(([label,key,max])=>{
       const cell=el('div',''),bar=el('progress','');
       bar.max=max;bar.value=totals[key];bar.setAttribute('aria-label',label);
@@ -405,6 +412,7 @@ const Passage=(()=>{
       if((form.elements.boat.value||$('crewRows').children.length)&&!confirm('Replace the boat and crew in this draft? Notes, dates and mileage will stay unchanged.'))return;
       for(const k of ['boat','boatModel','registration','boatLength'])form.elements[k].value=row[k]||'';
       $('crewRows').replaceChildren();$('addCrew').disabled=false;
+      form.elements.small.checked=row.small;DeckLog.lengthControl(form.elements);
       for(const m of row.crew)addCrew(m);updateInvites();
       $('logMsg').textContent='Boat and crew copied. Review and save the entry.';
     };
@@ -415,6 +423,7 @@ const Passage=(()=>{
       if(boat)for(const k of ['boatModel','boatLength','registration']){
         e.target.form.elements[k].value=boat[k]||'';
       }
+      e.target.form.elements.small.checked=!!boat?.small;DeckLog.lengthControl(e.target.form.elements);
     };
     $('logForm').onsubmit=async e=>{
       e.preventDefault();if(viewing||writing)return;
@@ -455,5 +464,5 @@ const Passage=(()=>{
       }catch(err){$('logMsg').textContent=err.message}finally{e.target.value=''}
     };
   }
-  return {mount,repaint:drawPolar,open,tick,sync,groupOf,logOf,updateInvites,store,tripKey,boatFields,loadLog,showProgress};
+  return {mount,repaint:drawPolar,open,tick,sync,groupOf,logOf,updateInvites,store,tripKey,boatFields,applyBoat,loadLog,showProgress};
 })();

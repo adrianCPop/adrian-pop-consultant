@@ -3,6 +3,16 @@ import unittest
 from release.patch import patched, detect
 
 class Routes(unittest.TestCase):
+    def test_marine_upgrade_only_touches_cloud_csp(self):
+        from release.patch import marine
+        provider=' https://t1.openseamap.org'
+        new=patched('server {\nlocation ^~ /deckfin/cloud/ { proxy_pass http://cloud; }\n}')
+        self.assertEqual(new.count(provider),3)
+        extra='\n# img-src https://tile.openstreetmap.org;'
+        self.assertEqual(marine(new.replace(provider,'')+extra),new+extra)
+        self.assertEqual(marine(new),new)
+        with self.assertRaises(SystemExit):marine('server {}')
+
     def test_detect_live_config_and_ignore_stock_or_commented_locations(self):
         for path in ('/etc/nginx/nginx.conf','/etc/nginx/conf.d/site.conf','/etc/nginx/conf.d/default.conf'):
             dump=('# configuration file /etc/nginx/conf.d/unused.conf:\n'

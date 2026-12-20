@@ -85,6 +85,17 @@ class JournalTests(Sailed):
         for bad in ({'night': -1, 'notes': ''}, {'night': 1, 'notes': 'x' * 4001}, {'notes': ''}, {'night': True, 'notes': ''}):
             self.assertEqual(self.claim(leg, version=1, journal=bad)[0], 400)
 
+    def test_passage_only(self):
+        for changes in ({'passageOnly': 1}, {'passageOnly': True, 'planned': 0, 'miles': 0}):
+            self.assertEqual(self.add(self.past(**changes))[0], 400)
+        single = self.past(passageOnly=True, planned=67, overnight=True, separate=True)
+        status, data = self.add(single)
+        self.assertEqual(status, 200)
+        l = next(x for x in data['legs'] if x['past'])
+        self.assertEqual((l['confirmed'], l['counts'], l['nightMs'], l['log']['planned']), (0, False, 0, 67))
+        self.assertEqual(self.add({**single, 'miles': 0, 'days': 0})[1]['skipped'], 1)
+        self.assertEqual(self.post('experience-move', 'admin', id=l['leg'], adventure=ADV)[0], 409)
+
     def test_past_experience_counts_as_confirmed_not_gps(self):
         before = self.passport()
         status, data = self.add(self.past(), self.past(start='2021-05-01', end='2021-05-02', miles=30, days=2))

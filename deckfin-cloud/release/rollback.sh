@@ -13,7 +13,7 @@ conf=$(cat nginx-path.ref)
 [[ "$conf" =~ ^/etc/nginx/(nginx\.conf|conf\.d/[A-Za-z0-9_-][A-Za-z0-9_.-]*\.conf)$ ]] || exit 1
 docker cp "$id:$conf" rollback-current.conf
 if [[ -f upgrade ]]; then
-  cmp rollback-current.conf original-nginx.conf
+  cmp -s rollback-current.conf original-nginx.conf || cmp rollback-current.conf nginx.conf
   for f in cloud.html cloud.js cloud.css; do
     docker cp "$id:/opt/deckfin-ui/$f" "rollback-$f"
     cmp -s "rollback-$f" "original/$f" || cmp "rollback-$f" "ui/$f"
@@ -23,7 +23,8 @@ if [[ -f upgrade ]]; then
     docker cp "original/$f" "$id:$tmp"
     docker exec "$id" mv "$tmp" "/opt/deckfin-ui/$f"
   done
-elif cmp -s rollback-current.conf nginx.conf; then
+fi
+if ! cmp -s original-nginx.conf nginx.conf && cmp -s rollback-current.conf nginx.conf; then
   docker cp original-nginx.conf "$id:$conf.restore"
   docker exec "$id" mv "$conf.restore" "$conf"
 elif ! cmp -s rollback-current.conf original-nginx.conf; then
@@ -31,7 +32,7 @@ elif ! cmp -s rollback-current.conf original-nginx.conf; then
   exit 1
 fi
 if [[ "$live" != "$prev" ]]; then docker tag "$backup" "$image"; fi
-if [[ ! -f upgrade ]]; then
+if ! cmp -s original-nginx.conf nginx.conf; then
   docker exec "$id" nginx -t
   docker exec "$id" nginx -s reload
 fi

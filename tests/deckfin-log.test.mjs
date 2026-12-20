@@ -27,3 +27,12 @@ test('weather export link is coarse and hourly estimates have explicit units and
  assert.throws(()=>weather({...data,hourly_units:{}},route));
  assert.throws(()=>weather(data,route.map(p=>({...p,ts:p.ts+86400000}))));
 });
+test('tidal review splits unknown length, eligible and large boats without converting estimates',()=>{
+ const {tidalReview}=createRequire(import.meta.url)('../deckfin-cloud/ui/log.js');
+ const rows=[309,285,264,185].map(miles=>({...row,miles,small:false}));
+ assert.deepEqual(tidalReview(rows,now),{declared:1043,pending:1043,large:0,eligible:0});
+ rows[0].boatLength=13.7;rows[1].small=true;rows[2].boatLength=24;rows[2].small=true;
+ rows.push({...row,confirmed:false},{...row,date:'2015-01-01'},{...row,tidal:false});
+ assert.deepEqual(tidalReview(rows,now),{declared:1043,pending:185,large:264,eligible:594});
+ assert.equal(progress(rows,now).tidal,594);
+});

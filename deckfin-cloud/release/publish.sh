@@ -72,7 +72,7 @@ if [[ -f upgrade ]]; then
   grep -Fq 'root /opt/deckfin-ui;' original-nginx.conf
   (cat activity.sha; sha256sum original-nginx.conf prior-landing.html | sed "s|  original-nginx.conf$|  $conf|;s|  prior-landing.html$|  $web/index.html|") |
     docker run --rm -i --network none -w /opt/deckfin-ui --entrypoint sha256sum "$before" -c -
-  cp original-nginx.conf nginx.conf
+  python3 patch.py --marine original-nginx.conf nginx.conf
   chmod 644 original/cloud.{html,css,js}
 else
   docker exec "$id" test ! -e /opt/deckfin-ui || { echo 'Existing UI directory found. No changes applied.';exit 1; }
@@ -133,6 +133,8 @@ else
   echo 'Updating only the Cloud UI and gracefully reloading nginx'
   docker cp build/ui "$id:/opt/deckfin-ui"
   touch ui-installed
+fi
+if ! cmp -s original-nginx.conf nginx.conf; then
   docker cp build/nginx.conf "$id:$conf.pending"
   docker exec "$id" mv "$conf.pending" "$conf"
   docker exec "$id" nginx -t

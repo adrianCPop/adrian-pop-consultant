@@ -118,7 +118,7 @@ async function page(role,legacy=false,query=''){
  const t=await page('admin');
  try{
   t.$('boatCrew').click();
-  t.form.elements.boat.value='Little Mia';t.form.elements.notes.value='Leg one only';
+  t.form.elements.boatLength.value='12';t.form.elements.boat.value='Little Mia';t.form.elements.notes.value='Leg one only';
   t.$('invitedCrew').value=invited.crewRef;t.$('invitedCrew').onchange();
   assert.equal(t.$('crewRows').querySelector('input').value,'Sailor');
   assert.match(t.$('crewRows').textContent,/Pending/);
@@ -165,6 +165,7 @@ async function page(role,legacy=false,query=''){
   }finally{viewer.close();shared=false}
   t.$('replayTab').click();t.$('trips').children[1].click();await wait();
   assert.equal(t.$('tripName').value,'Canaries');
+  t.form.elements.boatLength.value='';t.form.elements.boatLength.oninput();
   t.form.elements.crewMood.value='In sync';t.form.elements.notes.value='Own notes';t.form.elements.boat.value='Updated boat';
   t.form.ownerDocument.defaultView.confirm=()=>false;
   t.form.requestSubmit();await wait();assert.equal(entries[0].row.boat,'Little Mia');
@@ -173,6 +174,7 @@ async function page(role,legacy=false,query=''){
   t.form.requestSubmit();await wait();
   assert.equal(entries[0].row.notes,'Leg one only');assert.equal(entries[0].row.boat,'Updated boat');
   assert.equal(entries[1].row.notes,'Own notes');
+  assert.ok(entries.every(e=>!e.row.small),'Clear the previous derived under-24 flag across the group');
   assert.equal(entries[0].row.crewMoment,'Everybody saw the whales!');
   t.$('overviewTab').click();await wait();
   assert.equal(t.$('routes').querySelector('h2').textContent,'Adventure on Updated boat');

@@ -205,6 +205,20 @@ class PhotoTests(Base):
         data = self.edit(photo, version=2, place='none')[1]
         self.assertEqual(data['photos'][0]['lat'], None)
 
+    def test_reposition_requires_current_public_cover_and_owner(self):
+        photo, _ = self.ready()
+        def move(x=28, y=12, user='admin'):
+            return self.act('cover-position', user, photo=photo, x=x, y=y)
+        self.assertIn(move()[0], (404, 409))
+        self.assertEqual(self.act('adventure-cover', 'admin', photo=photo)[1]['coverPosition'], [50, 50])
+        self.assertEqual(move()[1]['coverPosition'], [28, 12])
+        self.assertEqual(self.get('adventure', 'admin', id=ADV)[1]['coverPosition'], [28, 12])
+        for x in (False, None, 1.5, '8', -1, 101):
+            self.assertEqual(move(x=x)[0], 400)
+        self.assertIn(move(user='member')[0], (400, 403, 404))
+        self.assertEqual(self.act('adventure-cover', 'admin', photo=None)[1]['cover'], None)
+        self.assertEqual(move()[0], 409)
+
     def test_cover_is_chosen_by_the_owner(self):
         photo, _ = self.ready()
         self.assertIn(self.act('adventure-cover', photo=photo)[0], (400, 404))

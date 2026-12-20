@@ -36,3 +36,7 @@ test('the template imports as it is',()=>{
   const {entries,errors}=P.read('\ufeff'+P.template);
   assert.equal(entries.length,1);assert.deepEqual(errors,[]);assert.equal(entries[0].miles,145);
 });
+test('passage only CSV requires a distance and does not add mileage on preview',()=>{
+ const r=P.read('Date,Miles,Planned NM,Passage only\n2025-01-02,80,67,yes\n2025-02-02,0,0,yes\n2025-03-02,80,67,maybe');
+ assert.equal(r.entries.length,1);assert.equal(r.entries[0].passageOnly,true);assert.equal(r.errors.length,2);
+});

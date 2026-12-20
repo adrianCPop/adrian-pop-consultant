@@ -104,7 +104,7 @@ run('import, mark, share and keep',async({base,page})=>{
 
   // Past experience: by hand, from CSV, and a private page.
   ana.$('importPast').click();ana.$('csvPrompt').click();await until('prompt',()=>/Prompt copied/.test(ana.text('csvSummary')));assert.match(win(ana).copied,/Never invent/);
-  const csv='Date,Boat,From,To,Role,Days,Miles\n06/07/2019,Wild Rose,Split,Vis,Crew,7,145\n31/02/2020,Bad,,,Crew,1,10\n';
+  const csv='Date,Boat,From,To,Role,Days,Miles,Tidal\n06/07/2019,Wild Rose,Split,Vis,Crew,7,145,yes\n31/02/2020,Bad,,,Crew,1,10\n';
   for(const expected of [/1 past voyages imported/,/0 past voyages imported. 1 were already there/]){
     ana.$('importPast').click();await pick(ana,'csvFile',file(ana,'rya.csv',csv));
     assert.match(ana.text('csvSummary'),/1 voyage ready, 145.0 NM. 1 rows need attention/);assert.match(ana.text('csvErrors'),/Row 3/);
@@ -112,9 +112,21 @@ run('import, mark, share and keep',async({base,page})=>{
   }
   assert.match(ana.text('history'),/Split – Vis.*Logged by you/);
   const W=win(ana),photo=new W.File([new W.Uint8Array(tiny)],'page.jpg',{type:'image/jpeg'});
+  assert.match(ana.text('passportTides'),/145 NM need/);
+  ana.$('confirmLengths').click();
+  await until('bulk lengths',()=>ana.$('confirmLengths').hidden);
+  assert.match(ana.text('passportTides'),/145 NM under/);
+  assert.equal(ana.text('history').match(/Wild Rose/g).length,1);
   await pick(ana,'pageFiles',photo);await until('page',()=>ana.$('pageGrid').children.length===1&&/1 page added/.test(ana.text('pastStatus')));
   ana.$('pageGrid').firstElementChild.click();ana.$('pageEntry').click();assert.ok(ana.$('pastDialog').open&&!ana.$('pastPage').hidden);
   const p=ana.$('pastForm').elements;p.start.value=p.end.value='2018-05-01';p.namedItem('boat').value='Dinghy';p.days.value='1';p.miles.value='6';ana.$('pastForm').requestSubmit();
   await until('past entry',()=>!ana.$('pastDialog').open&&/Dinghy/.test(ana.text('history')));
+  const totals=ana.text('passportTotals');
+  ana.$('addPassage').click();p.start.value=p.end.value='2019-07-07';
+  p.namedItem('boat').value='Wild Rose';p.miles.value='71';p.planned.value='67';p.overnight.checked=true;p.role.value='Skipper';
+  p.from.value='Port A';p.to.value='Port B';ana.$('pastForm').requestSubmit();
+  await until('passage only',()=>/Passage only/.test(ana.text('history')));
+  assert.equal(ana.text('passportTotals'),totals);
+  assert.match(ana.text('longPassages'),/1 passage/);
   assert.match(ana.text('cv'),/Split – Vis/);
 });

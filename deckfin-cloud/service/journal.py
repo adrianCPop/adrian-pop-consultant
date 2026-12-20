@@ -35,7 +35,7 @@ def number(value, limit):
 
 
 def entry(c, u, row):
-    if not isinstance(row, dict) or set(row) != FIELDS or row['role'] not in ROLES:
+    if not isinstance(row, dict) or (set(row) - {'passageOnly'}) != FIELDS or row['role'] not in ROLES:
         raise ValueError()
     out = {}
     for k in ('start', 'end'):
@@ -53,6 +53,12 @@ def entry(c, u, row):
         raise ValueError()
     out.update({k: row[k] for k in ('role', 'days', 'tidal', 'small', 'overnight', 'separate')})
     out.update(miles=number(row['miles'], 50000), planned=number(row['planned'], 50000), night=number(row['night'], 8784), boatLength=number(row['boatLength'], 200))
+    if not isinstance(row.get('passageOnly', False), bool):
+        raise ValueError()
+    if row.get('passageOnly'):
+        if not (out['planned'] or out['miles']):
+            raise ValueError()
+        out.update(passageOnly=True, separate=False)
     out['page'] = row['page']
     if row['page'] is not None and not c.execute('SELECT 1 FROM log_pages WHERE id=? AND uid=?', (identifier(row['page']), u['id'])).fetchone():
         raise ValueError()
@@ -62,6 +68,8 @@ def entry(c, u, row):
 def same(row):
     """The sail itself, so importing one file twice adds nothing."""
     parts = [row[k].casefold() if isinstance(row[k], str) else float(row[k]) for k in ('start', 'end', 'boat', 'from', 'to', 'miles', 'days')]
+    if row.get('passageOnly'):
+        parts = ['passage'] + parts[:5]
     return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()
 
 
@@ -84,9 +92,11 @@ def save(app, c, u, data):
                 continue
             c.execute('INSERT INTO experience VALUES(?,?,?,?,?,1)', (str(uuid.uuid4()), u['id'], same(row), same(row), json.dumps(row, allow_nan=False)))
             continue
-        old = c.execute('SELECT version FROM experience WHERE id=? AND uid=?', (identifier(item['id']), u['id'])).fetchone()
+        old = c.execute('SELECT version,row FROM experience WHERE id=? AND uid=?', (identifier(item['id']), u['id'])).fetchone()
         if not old:
             raise Refused(404, 'Entry not found')
+        if 'passageOnly' not in item['row'] and json.loads(old['row']).get('passageOnly'):
+            raise Refused(409, 'Reload to edit passage-only records')
         if old['version'] != version:
             raise Refused(409, 'This entry changed. Reload before saving.')
         if twin and twin['id'] != item['id']:
@@ -117,6 +127,8 @@ def into_adventure(app, c, u, data):
     if not found:
         raise Refused(404, 'Entry not found')
     row = json.loads(found['row'])
+    if row.get('passageOnly'):
+        raise Refused(409, 'Passage miles are already included in a voyage')
     if not row['from'] or not row['to']:
         raise Refused(409, 'Add where this voyage started and ended first')
     leg = adventures.add_manual(c, u['id'], ident, {'date': row['start'], 'end': row['end'], 'from': row['from'], 'to': row['to'], 'miles': row['miles'], 'hours': None, 'night': row['night'] or None, 'note': ''})
@@ -142,7 +154,7 @@ def past(c, u, legs):
         first, last = date.fromisoformat(row['start']), date.fromisoformat(row['end'])
         clash = any(first <= d <= last for d in recorded) or any(
             any(first <= d <= last for d in days) and (abs(x['typed']['miles'] - row['miles']) <= .1 * row['miles'] or (x['from'].casefold(), x['to'].casefold()) == (row['from'].casefold(), row['to'].casefold())) for days, x in typed)
-        counts = row['separate'] or not clash
+        counts = not row.get('passageOnly') and (row['separate'] or not clash)
         at = (first.toordinal() - 719163) * 86400000
         result.append({'leg': x['id'], 'own': False, 'kept': False, 'past': True, 'manual': False, 'typed': None, 'title': ' – '.join(v for v in (row['from'], row['to']) if v) or row['boat'] or 'Past voyage', 'adventure': None, 'date': row['start'], 'endDate': row['end'],
                        **{k: row[k] for k in ('boat', 'boatModel', 'boatLength', 'from', 'to', 'role')}, 'crew': [], 'aboard': True, 'version': x['version'], 'row': row, 'sameDays': clash,

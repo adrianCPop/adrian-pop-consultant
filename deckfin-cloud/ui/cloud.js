@@ -217,7 +217,7 @@ async function select(t,preserve=false){
   if(!preserve)stop();
   if(!preserve){
     $('tiles').checked=!archive&&t.source!=='local'&&cloudTiles;
-    $('attribution').hidden=!$('tiles').checked;
+    marineOn('tiles');$('attribution').hidden=!$('tiles').checked;
   }
   current=t;points=result;profile=analyse(points);
   const {kind,title}=label(t);
@@ -459,7 +459,7 @@ new ResizeObserver(drawChart).observe(chart);
 
 const c=$('canvas'),cache=new Map();
 let cloudTiles=!archive;
-$('atlasTiles').checked=cloudTiles;$('atlasCredit').hidden=!cloudTiles;
+$('atlasTiles').checked=cloudTiles;marineOn('atlasTiles');$('atlasCredit').hidden=!cloudTiles;
 let zoom=10,center=[.45,.42],drag=null,coords=[],followFit=true;
 const proj=(lat,lon)=>[(lon+180)/360,(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2];
 function setupMap(refit){
@@ -475,7 +475,22 @@ function fit(){
   const sx=(c.clientWidth-64)/Math.max(right-left,.000001),sy=(c.clientHeight-95)/Math.max(bottom-top,.000001);
   zoom=Math.max(1,Math.min(18,Math.floor(Math.log2(Math.max(1,Math.min(sx,sy))/256))));
 }
-function basemap(g,w,h,ox,oy,level=zoom,enabled=$('tiles').checked){
+function marineOn(id){
+  const check=$(id+'Marine'),base=$(id);
+  if(!check)return false;
+  check.disabled=!base.checked;
+  if(!base.checked)check.checked=false;
+  $(id+'Source').hidden=!check.checked;
+  return check.checked;
+}
+for(const id of ['tiles','atlasTiles','passportTiles']){
+  const toggle=$(id+'Marine');
+  if(!toggle)continue;
+  toggle.checked=false;
+  toggle.onchange=()=>{marineOn(id);$(id).onchange?.()};
+  $(id).addEventListener('change',()=>marineOn(id));
+}
+function basemap(g,w,h,ox,oy,level=zoom,enabled=$('tiles').checked,marine=false){
   g.fillStyle=Theme.pick('#0c2431','#dceaec');g.fillRect(0,0,w,h);
   g.strokeStyle=Theme.pick('#1b3a47','#c6d9dd');g.lineWidth=1;g.beginPath();
   for(let x=-(ox%48);x<w;x+=48){g.moveTo(x,0);g.lineTo(x,h)}
@@ -485,21 +500,29 @@ function basemap(g,w,h,ox,oy,level=zoom,enabled=$('tiles').checked){
   const n=2**level;
   for(let x=Math.floor(ox/256);x<=Math.floor((ox+w)/256);x++){
     for(let y=Math.max(0,Math.floor(oy/256));y<=Math.min(n-1,Math.floor((oy+h)/256));y++){
-      const key=level+'/'+((x%n+n)%n)+'/'+y;
-      let img=cache.get(key);
-      if(!img){
-        if(cache.size>=180)cache.delete(cache.keys().next().value);
-        img=new Image();img.referrerPolicy='origin';img.onload=()=>{if($('passport')&&Passport.visible())Passport.map();else if(views&&!views.hidden)drawAtlas();else drawMap()};
-        img.src='https://tile.openstreetmap.org/'+key+'.png';cache.set(key,img);
+      const dx=Math.round(x*256-ox),dy=Math.round(y*256-oy);
+      for(const sea of marine?[false,true]:[false]){
+        // The seamark set ends at 18 levels. Crop a parent at higher zoom.
+        const z=sea?Math.min(level,17):level,ratio=2**(level-z),size=256/ratio;
+        const col=(x%n+n)%n;
+        const key=(sea?'sea/':'map/')+z+'/'+Math.floor(col/ratio)+'/'+Math.floor(y/ratio);
+        let img=cache.get(key);
+        if(!img){
+          if(cache.size>=Math.max(360,4*(2+w/256)*(2+h/256)))cache.delete(cache.keys().next().value);
+          img=new Image();img.referrerPolicy='origin';
+          img.onload=()=>{if($('passport')&&Passport.visible())Passport.map();else if(views&&!views.hidden)drawAtlas();else drawMap()};
+          img.src=(sea?'https://t1.openseamap.org/seamark/':'https://tile.openstreetmap.org/')+key.slice(4)+'.png';
+          cache.set(key,img);
+        }
+        if(img.complete&&img.naturalWidth)g.drawImage(img,col%ratio*size,y%ratio*size,size,size,dx,dy,256,256);
       }
-      if(img.complete&&img.naturalWidth)g.drawImage(img,Math.round(x*256-ox),Math.round(y*256-oy),256,256);
     }
   }
 }
 function drawMap(){
   const {pen:g,w,h}=surface(c);if(!w||!h)return;
   const scale=256*2**zoom,ox=center[0]*scale-w/2,oy=center[1]*scale-h/2;
-  basemap(g,w,h,ox,oy,zoom,!!points.length&&$('tiles').checked);
+  basemap(g,w,h,ox,oy,zoom,!!points.length&&$('tiles').checked,marineOn('tiles'));
   if(!points.length)return;
   const idx=+$('scrub').value,X=i=>coords[i][0]*scale-ox,Y=i=>coords[i][1]*scale-oy;
   g.lineJoin='round';g.lineCap='round';
@@ -594,7 +617,7 @@ async function loadOverview(){
     if(id!==atlasRequest)return;
   }
   const total=Activity.overview(rows);
-  statRow($('overviewStats'),[['Voyages',total.count],['Total distance',total.distance.toFixed(2),'NM'],['Elapsed time',duration(total.elapsed)],['Peak speed',number(total.peak,'sog'),'kn']]);
+  statRow($('overviewStats'),[['Recorded voyages',total.count],['GPS distance',total.distance.toFixed(2),'NM'],['Elapsed time',duration(total.elapsed)],['Peak speed',number(total.peak,'sog'),'kn']]);
   atlasData=Atlas.routes(rows);
   const notes=[];
   if(!rows.length)notes.push('Import a GPX or record a device voyage to see it here.');
@@ -616,7 +639,7 @@ function drawAtlas(){
   const level=Math.max(0,Math.min(18,Math.floor(Math.log2(scale/256))));
   const units=$('atlasTiles').checked?256*2**level:scale;
   const ox=(a.left+a.right)*units/2-w/2,oy=(a.top+a.bottom)*units/2-h/2;
-  basemap(g,w,h,ox,oy,level,$('atlasTiles').checked);
+  basemap(g,w,h,ox,oy,level,$('atlasTiles').checked,marineOn('atlasTiles'));
   g.lineJoin=g.lineCap='round';
   a.lines.forEach((paths,i)=>{
     const color=routeColor(i);

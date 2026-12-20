@@ -34,6 +34,7 @@ REACTIONS = ('❤️', '😂', '🐋', '⛵', '👏')
 def init(c):
     c.executescript("""
   CREATE TABLE IF NOT EXISTS photos(id TEXT PRIMARY KEY,owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,author INTEGER NOT NULL REFERENCES users(id),digest TEXT NOT NULL,taken INTEGER,place TEXT NOT NULL CHECK(place IN ('track','set','none')),lat REAL,lon REAL,caption TEXT NOT NULL,private INTEGER NOT NULL DEFAULT 0,width INTEGER NOT NULL,height INTEGER NOT NULL,bytes INTEGER NOT NULL,created INTEGER NOT NULL,version INTEGER NOT NULL,UNIQUE(owner,adventure,author,digest));
+  CREATE TABLE IF NOT EXISTS photo_framing(photo TEXT PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,x INTEGER NOT NULL CHECK(x BETWEEN 0 AND 100),y INTEGER NOT NULL CHECK(y BETWEEN 0 AND 100));
   CREATE TABLE IF NOT EXISTS adventure_covers(owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,photo TEXT NOT NULL,PRIMARY KEY(owner,adventure));
   CREATE TABLE IF NOT EXISTS reactions(target TEXT NOT NULL,uid INTEGER NOT NULL REFERENCES users(id),emoji TEXT NOT NULL,PRIMARY KEY(target,uid));
   CREATE TABLE IF NOT EXISTS comments(id TEXT PRIMARY KEY,target TEXT NOT NULL,author INTEGER NOT NULL REFERENCES users(id),body TEXT NOT NULL,created INTEGER NOT NULL);
@@ -200,8 +201,10 @@ def attach(c, u, owner, ident, rows, names, result):
         lat, lon = (p['lat'], p['lon']) if p['place'] == 'set' else near[1:3] if near and p['place'] == 'track' else (None, None)
         photos.append({'id': p['id'], 'author': names.get(p['author'], 'Crew member'), 'mine': p['author'] == u['id'], 'taken': p['taken'], 'place': p['place'], 'lat': lat, 'lon': lon, 'leg': near[3] if near else None, 'trackTs': near[4] if near and p['place'] != 'none' else None, 'caption': p['caption'], 'private': bool(p['private']), 'width': p['width'], 'height': p['height'], 'created': p['created'], 'version': p['version']})
     result['photos'] = photos
-    cover = c.execute('SELECT v.photo FROM adventure_covers v JOIN photos p ON p.id=v.photo AND p.private=0 WHERE v.owner=? AND v.adventure=?', (owner, ident)).fetchone()
+    cover = c.execute('SELECT v.photo,f.x,f.y FROM adventure_covers v JOIN photos p ON p.id=v.photo AND p.private=0 LEFT JOIN photo_framing f ON f.photo=v.photo WHERE v.owner=? AND v.adventure=?', (owner, ident)).fetchone()
     result['cover'] = cover['photo'] if cover else None
+    if cover:
+        result['coverPosition'] = [cover['x'], cover['y']] if cover['x'] is not None else [50, 50]
     if owner == u['id']:
         result['leftovers'] = len(c.execute(LEFTOVER, (owner, ident)).fetchall())
     for item in result['memories'] + photos:
@@ -349,6 +352,7 @@ def delete(app, c, u, data):
 
 def remove(c, photo):
     c.execute('DELETE FROM photos WHERE id=?', (photo,))
+    c.execute('DELETE FROM photo_framing WHERE photo=?', (photo,))
     c.execute('DELETE FROM adventure_covers WHERE photo=?', (photo,))
     forget(c, photo)
 
@@ -376,6 +380,22 @@ def purge(app, c, u, data):
     result = adventures.view(c, u, u['id'], ident)
     unlink(app, c, photos)
     return result
+
+
+def position(app, c, u, data):
+    if set(data) - {'account', 'id', 'photo', 'x', 'y'}:
+        raise ValueError()
+    ident, photo = identifier(data['id']), identifier(data['photo'])
+    x, y = whole(data['x']), whole(data['y'])
+    if max(x, y) > 100:
+        raise ValueError()
+    owner = u['id']
+    adventures.access(c, u, owner, ident)
+    current = c.execute('SELECT photo FROM adventure_covers WHERE owner=? AND adventure=?', (owner, ident)).fetchone()
+    if not current or current['photo'] != photo or find(c, u, owner, ident, photo)['private']:
+        raise Refused(409, 'Cover changed. Refresh the adventure.')
+    c.execute('INSERT INTO photo_framing VALUES(?,?,?) ON CONFLICT(photo) DO UPDATE SET x=excluded.x,y=excluded.y', (photo, x, y))
+    return adventures.view(c, u, owner, ident)
 
 
 def cover(app, c, u, data):
@@ -437,4 +457,4 @@ def delete_comment(app, c, u, data):
     return adventures.view(c, u, owner, ident)
 
 
-WRITES = {'photo-save': save, 'photo-delete': delete, 'photo-purge': purge, 'adventure-cover': cover, 'reaction': react, 'comment-save': comment, 'comment-delete': delete_comment}
+WRITES = {'photo-save': save, 'photo-delete': delete, 'photo-purge': purge, 'adventure-cover': cover, 'cover-position': position, 'reaction': react, 'comment-save': comment, 'comment-delete': delete_comment}

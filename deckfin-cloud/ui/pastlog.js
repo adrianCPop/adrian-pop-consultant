@@ -7,7 +7,7 @@ const PastLog=(()=>{
     boatLength:['loa','loam','length','lengthm','lengthmetres','lengthoverall'],from:['from','departure','departureport','startport','portfrom'],to:['to','arrival','arrivalport','destination','endport','portto'],
     voyage:['voyage','passage','route','detailsofvoyage','voyagedetails','area','detailsofpassage'],role:['role','capacity','rank','position','roleonboard'],
     days:['days','seadays','daysonboard','daysaboard','noofdays','numberofdays','daysatsea'],miles:['miles','nm','distance','distancenm','nauticalmiles','logged','distancelogged','distancesailed','milesonboard','loggednm','confirmednm'],
-    planned:['planned','plannednm','passagelength'],night:['night','nighthours','hoursatnight','nighthrs'],tidal:['tidal','tidalwaters'],overnight:['overnight','overnightpassage'],small:['under24m','small'],notes:['notes','remarks','comments','reflections']
+    planned:['planned','plannednm','passagelength'],night:['night','nighthours','hoursatnight','nighthrs'],tidal:['tidal','tidalwaters'],overnight:['overnight','overnightpassage'],passageOnly:['passageonly'],passageNM:['passagenm'],small:['under24m','small'],notes:['notes','remarks','comments','reflections']
   };
   const columns=['Start date','End date','Boat','Model','LOA m','From','To','Role','Days','Miles','Planned NM','Night hours','Tidal','Overnight','Notes'];
   const template=columns.join(',')+'\r\n2019-07-06,2019-07-13,Example boat,Bavaria 40,12.2,Split,Vis,Crew,7,145,0,4,no,no,Delete this example row\r\n';
@@ -92,6 +92,13 @@ After the CSV, list every value you could not read with certainty, with its date
       let from=v('from'),to=v('to'),notes=v('notes');
       if(v('voyage')&&!from&&!to){const p=v('voyage').split(/\s+(?:-|–|to)\s+|\s*–\s*/i);if(p.length===2)[from,to]=p;else notes=[v('voyage'),notes].filter(Boolean).join('\n')}
       const row={start,end,boat:v('boat'),boatModel:v('boatModel'),boatLength:num.boatLength,from,to,role,days:num.days,miles:num.miles,planned:num.planned,night:num.night,tidal:flag(v('tidal')),overnight:flag(v('overnight')),small:flag(v('small'))===true||num.boatLength>0&&num.boatLength<24,notes,separate:false,page:null};
+      const only=flag(v('passageOnly'));
+      if(only===null||(!only&&v('passageNM')))bad.push('Passage only');
+      if(only){
+        row.passageOnly=true;
+        if(v('passageNM'))row.miles=amount(v('passageNM'));
+        if(!(row.miles>=0&&row.miles<=50000)||!(row.miles||row.planned))bad.push('passage distance');
+      }
       for(const k of ['boat','boatModel','from','to'])if(row[k].length>100)bad.push(k+' is too long');
       for(const k of ['tidal','overnight'])if(row[k]===null)bad.push(k+' "'+v(k)+'"');
       if(notes.length>1500)bad.push('notes are too long');

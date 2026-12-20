@@ -36,12 +36,29 @@ def patched(source):
         add_header X-Content-Type-Options "nosniff" always;
         add_header X-Frame-Options "DENY" always;
         add_header Referrer-Policy "no-referrer" always;
-        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org https://t1.openseamap.org; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
     }}''')
     return source[:match.start()]+'    '+'\n    '.join(parts)+'\n'+source[match.start():]
+
+def marine(source):
+    """Update only image sources inside the three existing Deckfin UI locations."""
+    matches=list(EXACT.finditer(source))
+    if len(matches)!=3:
+        raise SystemExit('Unexpected Cloud locations. No changes made.')
+    old="img-src 'self' data: https://tile.openstreetmap.org;"
+    new=old[:-1]+" https://t1.openseamap.org;"
+    for match in reversed(matches):
+        a,b=match.end(),source.index('}',match.end())
+        body=source[a:b]
+        if '{' in body or 'root /opt/deckfin-ui;' not in body or body.count(old)+body.count(new)!=1:
+            raise SystemExit('Unexpected Cloud image policy. No changes made.')
+        source=source[:a]+body.replace(old,new)+source[b:]
+    return source
 
 if __name__=='__main__':
     if sys.argv[1:] == ['--detect']:
         print(detect(sys.stdin.read()))
+    elif sys.argv[1]=="--marine":
+        Path(sys.argv[3]).write_text(marine(Path(sys.argv[2]).read_text()))
     else:
         Path(sys.argv[2]).write_text(patched(Path(sys.argv[1]).read_text()))

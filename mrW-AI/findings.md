@@ -177,3 +177,12 @@ Log notes of an account are readable by its account viewers, and memories by the
 **Date** 2026-12-20
 
 `UPDATE OR IGNORE` on a person's entry leaves the old row behind when the target exists, and it then counts again. Merge the rows, delete the old one and refresh its snapshot. Test every move with an entry on neither, one and both sides, and after the source or the access is gone.
+
+### FINDING-19: Keep logged passages separate from voyage mileage
+**Date** 2026-12-20
+
+A passage can already be included in a longer log entry, even outside its recorded dates. Keep its explicit passage-only flag, preserve logged and planned distances separately and suppress extra days, hours and mileage. Use the same ten-year window for tidal totals and the held-mileage explanation. A zero LOA is unknown. A derived length flag must be cleared when changing boats.
+
+### FINDING-20: Cloud image sources have two policies
+
+The local Cloud service and the deployed nginx exact locations each supply a CSP. Check both when adding map layers. Updating only the JS leaves the new map provider blocked in production. Test fresh installation, static upgrades with and without policy changes, and rollback.

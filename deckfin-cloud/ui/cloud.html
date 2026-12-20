@@ -29,17 +29,26 @@
     <div class="sidehead overviewHead"><label id="tripFilterLabel" hidden>Sailing trip <select id="tripFilter"></select></label><button id="reloadAtlas">Refresh</button></div>
     <section id="roomHead" aria-labelledby="roomTitle" hidden>
       <div class="sidehead roomHero">
-        <img id="roomCover" alt="" hidden>
+        <img id="roomCover" alt="" hidden draggable="false">
+        <button id="positionCover" type="button" hidden>↕ Reposition cover</button>
         <div><div class="eyebrow" id="roomDates"></div><h2 id="roomTitle"></h2><p id="roomFacts"></p><p class="hint" id="roomMeta"></p></div>
         <div class="actions"><button id="relive" class="primary">▶ Relive the trip</button><button id="roomAccess">Invite crew</button></div>
       </div>
+      <fieldset id="coverTools" hidden>
+        <legend>Drag the photo or adjust the frame</legend>
+        <label>Left to right <input type="range" min="0" max="100" id="coverX"></label>
+        <label>Top to bottom <input type="range" min="0" max="100" id="coverY"></label>
+        <div class="actions"><button id="centerPosition">Center</button><button id="cancelPosition">Cancel</button><button class="primary" id="savePosition">Save position</button></div>
+        <span id="positionMsg" role="status"></span>
+      </fieldset>
     </section>
     <div id="overviewStats" class="summary"></div>
     <div class="atlasGrid">
       <div id="atlasMap">
         <canvas id="atlas" aria-label="Recorded routes, north up. Open the legs of an adventure to replay a voyage."></canvas>
-        <label class="basemap"><input type="checkbox" id="atlasTiles"> Map tiles</label>
-        <a id="atlasCredit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" hidden>© OpenStreetMap contributors</a>
+        <div class="basemap"><label><input type="checkbox" id="atlasTiles"> Map tiles</label>
+          <label title="Show seamarks. Shares the viewed area with OpenSeaMap. For review only."><input type="checkbox" id="atlasTilesMarine"> Marine</label></div>
+        <span id="atlasCredit" hidden><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a><span id="atlasTilesSource" hidden> · <a href="https://openseamap.org/en/imprint" target="_blank" rel="noopener">OpenSeaMap</a> <a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC BY-SA 2.0</a></span></span>
       </div>
       <div id="routes" aria-label="Sailing adventures"></div>
     </div>
@@ -62,7 +71,7 @@
       <div class="sidehead"><h2>Planned adventures</h2><small>Private · Excluded from sailing totals</small></div>
       <div id="planList"></div>
     </section>
-    <p class="hint">Only GPX and device tracks count toward totals. Map tiles share the viewed area with OpenStreetMap.</p>
+    <p class="hint">GPS totals exclude manual legs. Map tiles share the viewed area with OpenStreetMap. Marine adds OpenSeaMap seamarks where available, for review only.</p>
   </section>
   <section id="passport" aria-labelledby="passportName" hidden>
     <div class="passportHead">
@@ -74,17 +83,22 @@
     <div id="passportTotals" class="tiles"></div>
     <p class="hint">GPS miles are automatic estimates from your recordings and the adventures you sailed as crew. Every recorded hour counts once, even with several recordings. Only voyages you confirm count as experience.</p>
     <div id="passportWorld"><canvas id="passportMap" aria-label="Map of all your voyages, north up"></canvas>
-      <label class="basemap"><input type="checkbox" id="passportTiles"> Map tiles</label>
+      <div class="basemap"><label><input type="checkbox" id="passportTiles"> Map tiles</label>
+          <label title="Show seamarks. Shares the viewed area with OpenSeaMap. For review only."><input type="checkbox" id="passportTilesMarine"> Marine</label></div>
       <div class="tools"><button id="worldFit">Fit</button><button id="worldOut" aria-label="Zoom out">−</button><button id="worldIn" aria-label="Zoom in">+</button></div>
-      <a id="passportCredit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a></div>
+      <span id="passportCredit"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a><span id="passportTilesSource" hidden> · <a href="https://openseamap.org/en/imprint" target="_blank" rel="noopener">OpenSeaMap</a> <a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC BY-SA 2.0</a></span></span></div>
     <div class="passportGrid">
       <section><h3>Records</h3><div id="recordList" class="tiles"></div></section>
       <section><h3>Sailed together</h3><div id="mates"></div></section>
       <section><h3>Boats</h3><div id="fleet"></div></section>
       <section><h3>Ports and places</h3><div id="visited"></div><div id="placeList"></div><p class="hint">Places are where voyages start and end. Name each one once.</p></section>
     </div>
-    <section><h3>Yachtmaster Offshore · Sail</h3><div id="passportGoals"></div><p class="hint">Personal targets from your confirmed voyages in the past 10 years. Verify eligibility against the RYA requirements.</p></section>
-    <section><div class="sidehead"><h3>Past experience</h3><div class="actions"><button id="addPast">+ Past voyage</button><button id="importPast">Import CSV</button><label class="file" id="addPages">+ Logbook photos<input id="pageFiles" type="file" accept="image/jpeg,image/png,image/webp" multiple></label></div></div>
+    <section><h3>Yachtmaster Offshore · Sail</h3><div id="passportGoals"></div><p class="hint" id="passportTides"></p>
+      <button id="confirmLengths" hidden>Confirm boats under 24 m</button>
+      <details class="passageSummary"><summary id="longPassages"></summary><div id="passageReview"></div>
+        <p class="hint">Logged distance is separate from the shortest navigable route used for RYA planning. Only planned distances over 60 NM advance the target above.</p>
+      </details><p class="hint">Personal targets from your confirmed voyages in the past 10 years, after overlap checks. Tidal waters are marked by you. A known LOA takes precedence over the checkbox. Verify eligibility against the RYA requirements.</p></section>
+    <section><div class="sidehead"><h3>Past experience</h3><div class="actions"><button id="addPassage">+ Passage only</button><button id="addPast">+ Past voyage</button><button id="importPast">Import CSV</button><label class="file" id="addPages">+ Logbook photos<input id="pageFiles" type="file" accept="image/jpeg,image/png,image/webp" multiple></label></div></div>
       <p class="hint">Bring in voyages from your RYA or paper logbook. Photos of pages stay private and help you copy the entries. Deckfin does not read handwriting.</p><p id="pastStatus" class="hint" role="status"></p><div id="pageGrid"></div></section>
     <section><div class="sidehead"><h3>Sailing history</h3><div class="actions"><button id="printCv" class="primary" disabled>Sailing CV · PDF</button><button id="logCsv" disabled>Logbook CSV</button></div></div><div id="history"></div></section>
   </section>
@@ -109,11 +123,12 @@
       <div class="scene">
         <div id="map">
           <canvas id="canvas" aria-label="Voyage map"></canvas>
-          <label class="basemap"><input type="checkbox" id="tiles"> Map tiles</label>
+          <div class="basemap"><label><input type="checkbox" id="tiles"> Map tiles</label>
+          <label title="Show seamarks. Shares the viewed area with OpenSeaMap. For review only."><input type="checkbox" id="tilesMarine"> Marine</label></div>
           <div class="tools"><button id="fit">Fit</button><button id="minus" aria-label="Zoom out">−</button><button id="plus" aria-label="Zoom in">+</button></div>
           <div class="mapkey" id="routeKey"><i></i> Travelled <i></i> Ahead</div>
           <div class="mapkey" id="speedKey" hidden></div>
-          <a id="attribution" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" hidden>© OpenStreetMap contributors</a>
+          <span id="attribution" hidden><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a><span id="tilesSource" hidden> · <a href="https://openseamap.org/en/imprint" target="_blank" rel="noopener">OpenSeaMap</a> <a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC BY-SA 2.0</a></span></span>
         </div>
         <div class="snapshot"><div class="eyebrow">At cursor <span id="lightState"></span></div><div id="timestamp">—</div>
           <div class="navigation">
@@ -234,8 +249,8 @@
             </form>
             <p id="logMsg" class="hint" role="status"></p>
             <h3>Yachtmaster Offshore · Sail</h3>
-            <div id="progressLog"></div>
-            <p class="hint">Personal targets for a first certificate. Includes only entries you mark for the past 10 years. Verify sea days, tidal experience, vessel and passage eligibility against the <a href="https://www.rya.org.uk/training/certificates-of-competence/yachtmaster-offshore-exam/" target="_blank" rel="noopener noreferrer">RYA requirements</a>. GPS track length and night hours alone do not qualify a passage.</p>
+            <div id="progressLog"></div><p class="hint" id="logTides"></p>
+            <p class="hint">Recorded log entries only, before overlap checks. See Passport for personal totals including past voyages and shared trips. Verify sea days, tidal experience, vessel and passage eligibility against the <a href="https://www.rya.org.uk/training/certificates-of-competence/yachtmaster-offshore-exam/" target="_blank" rel="noopener noreferrer">RYA requirements</a>. GPS track length and night hours alone do not qualify a passage.</p>
             <div id="logList"></div>
           </section>
           <section id="pastWeather" hidden>
@@ -250,7 +265,7 @@
         <section id="instruments"><div class="sidehead"><h3>Instruments</h3><span class="hint" id="coverage"></span></div><div id="sensors"></div></section>
         <details id="details" hidden><summary>Black Box events &amp; targets at cursor</summary><pre id="frame"></pre></details>
       </section>
-      <p class="hint">For review only. Enabling map tiles shares the viewed map area with OpenStreetMap.</p>
+      <p class="hint">For review only. Enabling map tiles shares the viewed map area with OpenStreetMap and, if Marine is on, OpenSeaMap.</p>
     </article>
   </div>
 <details class="settings"><summary>Device connections</summary><p id="deviceHint">Create a device token for CAN Node or Pocket. Store it securely; it is displayed only once.</p><form id="deviceForm"><label>Device name<input id="deviceName" required maxlength="80"></label><button>Create device token</button></form><pre id="deviceToken"></pre><div id="devices"></div></details>
@@ -306,6 +321,8 @@
 <dialog id="pastDialog" class="sheet" aria-labelledby="pastTitle">
   <div id="pastPage" hidden><img alt="Logbook page"></div>
   <form id="pastForm"><div class="full"><div class="eyebrow">Past experience</div><h2 id="pastTitle">Past voyage</h2></div>
+    <label class="check full"><input name="passageOnly" type="checkbox"> Passage only · miles already in a voyage</label>
+    <p id="onlyHint" class="hint full" hidden>Counts as a separate passage. Adds no miles, days or night hours. Enter logged distance and, if known, planned distance.</p>
     <label>Start date<input name="start" type="date" required></label><label>End date<input name="end" type="date" required></label>
     <label>Boat<input name="boat" maxlength="100"></label><label>Make and model<input name="boatModel" maxlength="100"></label>
     <label>Length overall (m)<input name="boatLength" type="number" step="any" min="0" max="200"></label><label>My role<select name="role"><option>Crew</option><option>Watch leader</option><option>Skipper</option></select></label>

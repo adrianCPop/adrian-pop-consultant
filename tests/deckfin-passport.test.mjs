@@ -44,3 +44,27 @@ test('the CSV keeps estimates apart and defuses formulas',()=>{
   const out=P.csv([leg({title:'=HYPERLINK("x")',from:'A, B'}),leg({leg:'b',confirmed:9,log:{days:1}})]).split('\r\n');
   assert.equal(out.length,3);assert.match(out[1],/"'=HYPERLINK\(""x""\)"/);assert.match(out[1],/"A, B".*GPS estimate$/);assert.match(out[2],/,9,1,.*Confirmed$/);
 });
+test('passport carries LOA to tidal checks, skips overlaps and counts confirmed days at zero miles',()=>{
+ const log={role:'Crew',days:1,miles:25,planned:0,tidal:true,small:false,overnight:false};
+ const l=leg({log,boatLength:14,confirmed:25});
+ const rows=P.logRows([l,{...l,past:true,counts:false,distance:0,confirmed:0},{...l,manual:true,confirmed:0,distance:0,log:{...log,miles:0}}]);
+ assert.deepEqual(rows.map(r=>[r.boatLength,r.miles,r.days]),[[14,25,1],[14,0,1]]);
+});
+test('a passage inside the trip adds only passage credit, once',()=>{
+ const L=require('../deckfin-cloud/ui/log.js');
+ const log={days:7,miles:185,role:'Skipper',tidal:true,small:true,overnight:true,planned:0};
+ const trip=leg({confirmed:185,log}),only=leg({past:true,counts:false,distance:0,confirmed:0,row:{passageOnly:true},log:{...log,planned:67}});
+ const rows=P.logRows([trip,only,only]);
+ assert.deepEqual(P.totals([trip,only]),P.totals([trip]));
+ assert.deepEqual(L.progress(rows,Date.UTC(2026,11,20)),{miles:185,tidal:185,days:7,skipperDays:7,passages:1,skipper:1,overnights:1});
+ assert.equal(L.progress(P.logRows([{...trip,log:only.log},only]),Date.UTC(2026,11,20)).passages,1);
+});
+test('round trip preserves passage date, overnight and length; planned takes precedence',()=>{
+ const L=require('../deckfin-cloud/ui/log.js'),csv=require('../deckfin-cloud/ui/pastlog.js');
+ const log={days:0,miles:77,role:'Skipper',tidal:true,small:true,overnight:true,planned:0};
+ const l=leg({past:true,log,confirmed:0,distance:0,counts:false,endDate:'2026-12-06',row:{passageOnly:true,miles:77}});
+ const r=csv.read(P.csv([l])).entries[0];
+ assert.deepEqual([r.end,r.overnight,r.miles,r.passageOnly],[l.endDate,true,77,true]);
+ const other={...l,log:{...log,planned:66}};
+ assert.equal(L.progress(P.logRows([l,other]),Date.UTC(2026,11,20)).passages,1);
+});

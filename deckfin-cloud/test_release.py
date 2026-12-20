@@ -110,6 +110,7 @@ class Release(unittest.TestCase):
             if mode.startswith('upgrade'):
                 from release.patch import patched
                 original=patched(original)
+                if mode!='upgrade-js':original=original.replace(' https://t1.openseamap.org','')
                 assets=root/'opt/deckfin-ui'
                 assets.mkdir()
                 for f in ('cloud.html','cloud.css','cloud.js'):(assets/f).write_text('v3-'+f)
@@ -148,7 +149,8 @@ class Release(unittest.TestCase):
                     self.assertIn('Previous frontend restored',result.stdout,result.stderr)
                 for f in ('cloud.html','cloud.css','cloud.js'):
                     self.assertEqual((assets/f).read_bytes(),before[f])
-                self.assertNotIn('nginx -s reload',(root/'calls').read_text())
+                reloads=(root/'calls').read_text().count('nginx -s reload')
+                self.assertEqual(reloads,2 if mode in ('upgrade','upgrade-fail') else 0)
             elif mode in ('ok','stuck'):
                 self.assertEqual(result.returncode,0,result.stdout+result.stderr)
                 self.assertTrue((root/'reloaded').exists())
@@ -165,7 +167,7 @@ class Release(unittest.TestCase):
             self.assertEqual(config.read_text(),original)
             self.assertEqual(stock.read_text(),'server { listen 80; }')
             if mode!='upgrade-none':self.assertIn('COPY nginx.conf /etc/nginx/nginx.conf',(out/'build/Dockerfile').read_text())
-            self.assertFalse((root/'reloaded').exists())
+            self.assertEqual((root/'reloaded').exists(),mode in ('upgrade','upgrade-fail'))
             self.assertEqual((root/'tag').read_text().strip(),'previous')
             calls=(root/'calls').read_text()
             self.assertNotIn('compose -f',calls)

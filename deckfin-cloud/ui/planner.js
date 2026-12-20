@@ -137,7 +137,7 @@ const Planner=(()=>{
           if(!samples.length||samples.length<t.count)throw Error('Review the incomplete recording and save its log entry first.');
           log=DeckLog.clean({date:date(samples[0].ts),days:0,miles:Number(analyse(samples).distance.toFixed(2)),planned:0});
         }
-        rows.push([Passage.tripKey(t),{...log,...Passage.boatFields(r),sailingTrip:{id,name:r.name}}]);
+        rows.push([Passage.tripKey(t),{...Passage.applyBoat(log,r),sailingTrip:{id,name:r.name}}]);
       }
       if(rows.length){
         rows.sort((a,b)=>a[1].date.localeCompare(b[1].date));
