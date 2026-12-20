@@ -140,3 +140,10 @@ Group by the saved sailing trip ID. The server requires a common boat and crew a
 A plan has no GPS points and is visible only to its owner. Attaching real tracks converts the plan atomically using version checks. Preserve the ID on single-leg edits, allow detaching that leg explicitly, and leave GPS mileage unconfirmed. Plan-only saves must not advance the version of an unrelated open log draft.
 
 Default to tiles on each authenticated map and keep the attribution visible. A local recording retains the opt-in behaviour and must not overwrite the Cloud map preference.
+
+### FINDING-13: Adventure access is resolved from the logbook, not copied
+**Date** 2026-12-20
+
+Adventure members never use the account-level endpoints. `service/adventures.py` builds an allowlisted view from the owner's current legs on each request, so regrouping legs cannot leave stale access. Keep new member-visible fields in that allowlist and add them to the secrets check in `test_adventures.py`. Both invitation tables share one link hash: revoking in Administration must close the adventure link too.
+
+jsdom reports `document.hidden` as true unless `pretendToBeVisual` is set, which silently skips every visibility-driven refresh in UI tests.

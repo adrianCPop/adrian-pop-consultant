@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Deckfin Cloud · Voyage analysis</title><link rel="stylesheet" href="cloud.css"></head><body>
 <header><a href="/deckfin/" class="brand"><svg width="32" height="27" viewBox="0 0 34 29" aria-hidden="true"><path fill="#ff854c" d="M1 22 17 2v17zm19-19 11 19-11-3zM0 24h34l-6 4H5z"/></svg>Deckfin <span>Cloud</span></a><nav id="nav" hidden><a href="/deckfin/simulator.html">AIS lab</a><a href="/deckfin/voyage.html">Black Box</a><button id="logout">Sign out</button></nav></header>
-<main><section id="auth" class="auth"><div class="eyebrow">PRIVATE WORKSPACE</div><h1 id="authTitle">Welcome aboard.</h1><p id="authCopy">Sign in to view your tracks, instrument readings and simulator.</p><form id="authForm"><label>Email<input id="email" type="email" autocomplete="email" required></label><label>Password<input id="password" type="password" autocomplete="current-password" minlength="12" maxlength="256" required></label><button class="primary" id="authButton">Sign in</button></form><p id="authError" role="alert"></p><small>New accounts require an invitation from Adrian.</small></section>
+<main><section id="auth" class="auth"><div class="eyebrow">PRIVATE WORKSPACE</div><h1 id="authTitle">Welcome aboard.</h1><p id="authCopy">Sign in to view your tracks, instrument readings and simulator.</p><form id="authForm"><label>Email<input id="email" type="email" autocomplete="email" required></label><label>Password<input id="password" type="password" autocomplete="current-password" minlength="12" maxlength="256" required></label><button class="primary" id="authButton">Sign in</button></form><button id="authSwitch" type="button" hidden></button><p id="authError" role="alert"></p><small>New accounts require an invitation from Adrian.</small></section>
 <section id="dashboard" hidden>
   <div class="head">
     <div><h1 id="workspaceTitle">Your voyages</h1><p id="identity"></p><label hidden id="workspaceLabel">Viewing <select id="workspace"></select></label></div>
@@ -12,6 +12,7 @@
       <label class="file">Import Black Box<input id="import" type="file" accept=".json,application/json"></label>
     </div>
   </div>
+  <div id="joinBanner" hidden><span id="joinText"></span><div class="actions"><button id="joinNow" class="primary">Join adventure</button><button id="joinLater">Not now</button></div></div>
   <p id="message" role="status"></p>
   <div id="viewTabs" class="switch" aria-label="Voyage views">
     <button id="overviewTab" aria-pressed="false">Overview</button>
@@ -33,6 +34,19 @@
       <div id="routes" aria-label="Sailing adventures"></div>
     </div>
     <p id="atlasStatus" class="hint" role="status"></p>
+    <section id="room" aria-labelledby="roomTitle" hidden>
+      <div class="sidehead">
+        <div><div class="eyebrow">Crew memories</div><h2 id="roomTitle"></h2><p class="hint" id="roomMeta"></p></div>
+        <button id="roomAccess">Invite crew</button>
+      </div>
+      <form id="memoryForm">
+        <label class="memoryText">Your memory<textarea name="body" rows="3" maxlength="2000" required placeholder="The night watch under the stars, the first whale, coffee at sunrise…"></textarea></label>
+        <label>About<select name="leg"></select></label>
+        <div class="actions"><button id="saveMemory" class="primary">Share memory</button><button id="cancelMemory" type="button" hidden>Cancel</button></div>
+      </form>
+      <p id="roomMsg" class="hint" role="status"></p>
+      <div id="memoryList"></div>
+    </section>
     <p class="hint">Only GPX and device tracks count toward totals. Map tiles share the viewed area with OpenStreetMap.</p>
   </section>
   <div class="workspace" id="replayView">
@@ -224,10 +238,26 @@
     </div>
   </form>
 </dialog>
+<dialog id="accessDialog" aria-labelledby="accessTitle">
+  <div class="sidehead"><div><div class="eyebrow">Crew access</div><h2 id="accessTitle"></h2></div><button id="closeAccess" type="button" aria-label="Close">✕</button></div>
+  <p class="hint">They see this adventure only: its routes, crew names, crew moments and memories. Your log notes, other voyages, plans and devices stay private.</p>
+  <div id="accessList"></div>
+  <form id="accessForm">
+    <label>Who<select name="who"></select></label>
+    <label id="accessNameLabel">Name<input name="name" maxlength="100" autocomplete="off"></label>
+    <label>Access<select name="access"><option value="crew">Crew · can add memories</option><option value="guest">Guest · view only</option></select></label>
+    <label id="accountLabel" hidden>Existing account<select name="account"></select></label>
+    <label>Your name, as they see it<input name="ownerName" maxlength="100" required autocomplete="name"></label>
+    <label id="relinkLabel" class="check" hidden><input name="relink" type="checkbox"> Wrong account? Send a new link instead</label>
+    <button id="sendAccess" class="primary">Create invitation link</button>
+  </form>
+  <p id="accessMsg" role="alert"></p>
+  <div id="accessLink" aria-live="polite"></div>
+</dialog>
 <dialog id="crewDialog" aria-labelledby="crewTitle">
   <div class="sidehead"><h3 id="crewTitle">Invite crew</h3><button id="closeCrew" type="button" aria-label="Close">✕</button></div>
   <p class="hint">Check for an existing account or create a one-use link. The email is used here only and stays out of the log.</p>
   <form id="crewLookup"><label>Email address<input id="crewEmail" type="email" placeholder="Optional for a new link" autocomplete="off" maxlength="240"></label><button class="primary">Continue</button></form>
   <div id="crewResult" aria-live="polite"></div>
   <p class="hint">Invitations expire in 24 hours. Anyone with the link can register once. Verify the account with your friend before sharing your private log.</p>
-</dialog><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="adventures.js"></script><script src="planner.js"></script><script src="cloud.js"></script></body></html>
+</dialog><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="adventures.js"></script><script src="planner.js"></script><script src="crew.js"></script><script src="cloud.js"></script></body></html>

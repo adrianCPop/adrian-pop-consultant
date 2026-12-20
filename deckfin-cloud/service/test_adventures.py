@@ -1,0 +1,423 @@
+"""Adventure-level access, exercised over HTTP with separate synthetic accounts."""
+import importlib.util
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE))
+ADV = '123e4567-e89b-42d3-a456-426614174000'
+OTHER = '223e4567-e89b-42d3-a456-426614174000'
+PASSWORD = 'synthetic password'
+
+
+def key(source, trip):
+    return json.dumps([source, trip], separators=(',', ':'))
+
+
+class Base(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        os.environ['DECKFIN_DB'] = str(Path(cls.temp.name) / 'test.sqlite3')
+        spec = importlib.util.spec_from_file_location('deckfin_adventure_server', HERE / 'server.py')
+        cls.app = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = cls.app
+        spec.loader.exec_module(cls.app)
+        cls.app.init()
+        cls.app.init()
+        cls.http = ThreadingHTTPServer(('127.0.0.1', 0), cls.app.H)
+        threading.Thread(target=cls.http.serve_forever, daemon=True).start()
+        cls.base = f'http://127.0.0.1:{cls.http.server_port}/deckfin/cloud/api/'
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.http.shutdown()
+        cls.http.server_close()
+        cls.temp.cleanup()
+
+    def setUp(self):
+        self.app.rates.clear()
+        with self.app.db() as c:
+            for (name,) in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name<>'service_keys'").fetchall():
+                c.execute(f'DELETE FROM {name}')
+            self.admin = self.user(c, 'admin', 'admin')
+            self.member = self.user(c, 'member')
+            self.viewer = self.user(c, 'viewer')
+            self.stranger = self.user(c, 'stranger')
+            for uid, trip, source in [(self.admin, 'Leg A', 'simulation'), (self.admin, 'Leg B', 'device:9'), (self.admin, 'Private leg', 'simulation'), (self.admin, 'Other leg', 'simulation'), (self.member, 'Own leg', 'simulation')]:
+                for ts in (1000, 2000):
+                    c.execute('INSERT INTO points VALUES(?,?,?,?,?,?,?,?,?,?)', (uid, trip, ts, 1, 2, 3, 4, 5, 6, source))
+        self.log('admin', [('simulation', 'Leg A', ADV), ('device:9', 'Leg B', ADV), ('simulation', 'Private leg', None), ('simulation', 'Other leg', OTHER)])
+
+    def user(self, c, name, role='member'):
+        uid = c.execute('INSERT INTO users(email,salt,pw,role,active) VALUES(?,?,?,?,1)', (name + '@test.invalid', '00' * 16, 'unused', role)).lastrowid
+        c.execute('INSERT INTO sessions VALUES(?,?,?)', (self.app.digest(name), uid, 9999999999))
+        return uid
+
+    def row(self, adventure, crew=None):
+        return {'date': '2026-01-02', 'boat': 'Skiff', 'from': 'A', 'to': 'B', 'notes': 'SECRET NOTES', 'role': 'Skipper', 'days': 1, 'miles': 12, 'planned': 0, 'tidal': False, 'small': False, 'overnight': False, 'confirmed': True, 'boatModel': 'Wayfarer', 'boatLength': 4.8, 'registration': 'SECRET-REG', 'crew': crew or [{'name': 'Adi', 'role': 'Skipper'}, {'name': 'Ana', 'role': 'Crew'}], 'crewMood': 'In awe', 'crewMoment': 'Whales',
+                'sailingTrip': {'id': adventure, 'name': 'Winter' if adventure == ADV else 'Hidden trip'} if adventure else None}
+
+    def log(self, who, legs):
+        status, data = self.post('logbook', who, entries=[{'key': key(s, t), 'row': self.row(a), 'version': 0} for s, t, a in legs])
+        self.assertEqual(status, 200, data)
+
+    def call(self, method, path, who=None, body=None, headers=None, raw=False, **query):
+        head = {'Origin': self.app.ORIGIN, 'X-Deckfin': '1', 'Cookie': 'df_session=' + (who or '')}
+        data = None
+        if body is not None:
+            head['Content-Type'] = 'application/json'
+            data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        head.update(headers or {})
+        url = self.base + path + ('?' + urlencode(query) if query else '')
+        try:
+            with urlopen(Request(url, data=data, headers=head, method=method)) as res:
+                self.response = res.headers
+                content = res.read()
+                return res.status, content if raw else json.loads(content)
+        except HTTPError as e:
+            with e:
+                return e.code, json.loads(e.read())
+
+    def get(self, path, who=None, **query):
+        return self.call('GET', path, who, **query)
+
+    def post(self, path, who=None, **body):
+        return self.call('POST', path, who, {'account': (who or '') + '@test.invalid', **body})
+
+    def invite(self, who='admin', name='Ana', access='crew', adventure=ADV, **extra):
+        return self.post('adventure-invite', who, id=adventure, name=name, access=access, ownerName='Adrian', **extra)
+
+    def token(self, data):
+        return data['link'].split('=', 1)[1]
+
+    def grant(self, name='Ana', access='crew', who='member'):
+        status, data = self.invite(name=name, access=access)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(self.post('adventure-join', who, invite=self.token(data))[0], 200)
+        return data['ref']
+
+    def seen(self, who='member', adventure=ADV):
+        return self.get('adventure', who, owner=self.admin, id=adventure)
+
+    def note(self, who='member', body='Dolphins at dawn', **extra):
+        target = {} if who == 'admin' else {'host': self.admin}
+        return self.post('memory-save', who, id=ADV, memory={'id': None, 'version': 0, 'leg': None, 'body': body, **extra}, **target)
+
+
+class AccessTests(Base):
+    def test_registration_through_link_joins_crew_and_adventure(self):
+        status, data = self.invite(name='Mihai')
+        self.assertEqual(status, 200, data)
+        log = self.get('logbook', 'admin')[1]['entries']
+        crews = [e['row']['crew'] for e in log if (e['row']['sailingTrip'] or {}).get('id') == ADV]
+        self.assertEqual(len(crews), 2)
+        self.assertEqual(crews[0], crews[1])
+        self.assertEqual([m['name'] for m in crews[0]], ['Adi', 'Ana', 'Mihai'])
+        self.assertTrue(crews[0][2]['crewRef'])
+        for entry in log:
+            if (entry['row']['sailingTrip'] or {}).get('id') != ADV:
+                self.assertEqual(len(entry['row']['crew']), 2)
+                self.assertEqual(entry['version'], 1)
+        self.assertEqual(self.get('adventure', 'admin', id=ADV)[1]['members'][0]['status'], 'pending')
+        body = {'email': 'mihai@test.invalid', 'password': PASSWORD, 'invite': self.token(data)}
+        self.assertEqual(self.call('POST', 'register', None, body)[0], 200)
+        session = self.response['Set-Cookie'].split('=', 1)[1].split(';')[0]
+        me = self.get('me', session)[1]
+        self.assertEqual(me['sharedBy'], [])
+        self.assertEqual([(a['id'], a['name'], a['access']) for a in me['adventures']], [(ADV, 'Winter', 'crew')])
+        self.assertEqual(self.seen(session)[0], 200)
+        self.assertEqual(self.get('trips', session, owner=self.admin)[0], 403)
+        member = self.get('adventure', 'admin', id=ADV)[1]['members'][0]
+        self.assertEqual((member['status'], member['email'], member['name']), ('active', 'mihai@test.invalid', 'Mihai'))
+        person = next(i for i in self.get('admin', 'admin')[1]['invites'] if i['name'] == 'Mihai')
+        self.assertEqual(person['status'], 'accepted')
+        self.assertEqual(self.call('POST', 'register', None, {**body, 'email': 'again@test.invalid'})[0], 403)
+
+    def test_existing_account_joins_and_link_is_single_use(self):
+        token = self.token(self.invite()[1])
+        self.assertEqual(self.post('adventure-join', None, invite=token)[0], 401)
+        self.assertEqual(self.post('adventure-join', 'admin', invite=token)[0], 409)
+        self.assertEqual(self.post('adventure-join', 'member', invite=token)[1], {'owner': self.admin, 'id': ADV})
+        self.assertEqual(self.post('adventure-join', 'stranger', invite=token)[0], 403)
+        self.assertEqual(self.call('POST', 'register', None, {'email': 'x@test.invalid', 'password': PASSWORD, 'invite': token})[0], 403)
+        self.assertEqual(self.seen('stranger')[0], 404)
+        crew = self.get('logbook', 'admin')[1]['entries'][0]['row']['crew']
+        self.assertEqual([m['name'] for m in crew], ['Adi', 'Ana'], 'The existing crew entry is linked, not duplicated')
+        self.assertTrue(crew[1]['crewRef'])
+
+    def test_plain_account_invitation_gives_no_adventure_access(self):
+        link = self.post('invite', 'admin', name='Plain')[1]['link']
+        self.assertEqual(self.post('adventure-join', 'member', invite=link.split('=')[1])[0], 403)
+        self.assertEqual(self.get('me', 'member')[1]['adventures'], [])
+
+    def test_member_sees_only_safe_fields_of_the_adventure(self):
+        self.grant()
+        status, data = self.seen()
+        self.assertEqual(status, 200)
+        text = json.dumps(data)
+        for secret in ('SECRET', 'Private leg', 'Other leg', 'Hidden trip', 'crewRef', '@test.invalid', '"device:9"', 'confirmed', 'miles', 'Skipper', OTHER):
+            self.assertNotIn(secret, text)
+        self.assertNotIn('members', data)
+        self.assertEqual({leg['trip'] for leg in data['legs']}, {'Leg A', 'Leg B'})
+        self.assertEqual((data['access'], data['ownerName'], data['crew']), ('crew', 'Adrian', ['Adi', 'Ana']))
+        for leg in data['legs']:
+            status, points = self.get('adventure-track', 'member', owner=self.admin, id=ADV, leg=leg['leg'])
+            self.assertEqual((status, len(points)), (200, 2))
+        for path in ('trips', 'logbook', 'devices'):
+            self.assertEqual(self.get(path, 'member', owner=self.admin)[0], 403)
+        self.assertEqual(self.get('track', 'member', owner=self.admin, trip='Leg A', source='simulation')[0], 403)
+        self.assertEqual(self.get('admin', 'member')[0], 404)
+        self.assertEqual(self.seen(adventure=OTHER)[0], 404)
+
+    def test_tracks_outside_the_adventure_are_refused(self):
+        self.grant()
+        private = self.app.adventures.leg_id(self.admin, key('simulation', 'Private leg'))
+        self.assertEqual(self.get('adventure-track', 'member', owner=self.admin, id=ADV, leg=private)[0], 404)
+        leg = self.seen()[1]['legs'][0]['leg']
+        self.assertEqual(self.get('adventure-track', 'stranger', owner=self.admin, id=ADV, leg=leg)[0], 404)
+        self.assertEqual(self.get('adventure-track', 'member', owner=self.admin, id=OTHER, leg=leg)[0], 404)
+
+    def test_removing_a_leg_removes_access_to_it(self):
+        self.grant()
+        entry = next(e for e in self.get('logbook', 'admin')[1]['entries'] if e['key'] == key('simulation', 'Leg A'))
+        leg = next(x['leg'] for x in self.seen()[1]['legs'] if x['trip'] == 'Leg A')
+        entry['row']['sailingTrip'] = None
+        self.assertEqual(self.post('logbook', 'admin', entries=[entry])[0], 200)
+        self.assertEqual([x['trip'] for x in self.seen()[1]['legs']], ['Leg B'])
+        self.assertEqual(self.get('adventure-track', 'member', owner=self.admin, id=ADV, leg=leg)[0], 404)
+
+    def test_anonymous_and_unrelated_accounts_are_refused(self):
+        self.grant()
+        for who, code in ((None, 401), ('stranger', 404)):
+            self.assertEqual(self.seen(who)[0], code)
+            for action, extra in (('memory-save', {'memory': {'id': None, 'version': 0, 'leg': None, 'body': 'x'}}), ('memory-delete', {'memory': ADV}), ('adventure-revoke', {'ref': ADV}), ('adventure-access', {'ref': ADV, 'access': 'crew'}), ('adventure-invite', {'name': 'x', 'access': 'crew', 'ownerName': 'x'})):
+                self.assertEqual(self.post(action, who, id=ADV, **extra)[0], code, action)
+        self.assertEqual(self.post('memory-save', 'stranger', host=self.admin, id=ADV, memory={'id': None, 'version': 0, 'leg': None, 'body': 'x'})[0], 404)
+
+    def test_members_cannot_manage_access(self):
+        ref = self.grant()
+        for action, extra in (('adventure-revoke', {'ref': ref}), ('adventure-access', {'ref': ref, 'access': 'crew'}), ('adventure-invite', {'name': 'Friend', 'access': 'crew', 'ownerName': 'x'})):
+            self.assertEqual(self.post(action, 'member', id=ADV, **extra)[0], 404)
+            self.assertIn(self.post(action, 'member', id=ADV, host=self.admin, **extra)[0], (400, 404))
+            self.assertEqual(self.post(action, 'member', id=ADV, owner=self.admin, **extra)[0], 403)
+        self.assertEqual(self.get('adventure', 'admin', id=ADV)[1]['members'][0]['status'], 'active')
+
+    def test_revoked_membership_stops_reads_and_writes_at_once(self):
+        ref = self.grant()
+        memory = self.note()[1]['memories'][0]
+        self.assertEqual(self.post('adventure-revoke', 'admin', id=ADV, ref=ref)[0], 200)
+        self.assertEqual(self.seen()[0], 404)
+        self.assertEqual(self.get('me', 'member')[1]['adventures'], [])
+        self.assertEqual(self.note()[0], 404)
+        self.assertEqual(self.note(id=memory['id'], version=1)[0], 404)
+        kept = self.get('adventure', 'admin', id=ADV)[1]
+        self.assertEqual([(m['body'], m['author']) for m in kept['memories']], [('Dolphins at dawn', 'Ana')])
+        self.assertEqual(kept['members'], [])
+        self.assertIn('Ana', kept['crew'])
+
+    def test_revoked_pending_invitation_cannot_be_used(self):
+        data = self.invite()[1]
+        self.assertEqual(self.post('adventure-revoke', 'admin', id=ADV, ref=data['ref'])[0], 200)
+        self.assertEqual(self.post('adventure-join', 'member', invite=self.token(data))[0], 403)
+        self.assertEqual(self.call('POST', 'register', None, {'email': 'x@test.invalid', 'password': PASSWORD, 'invite': self.token(data)})[0], 403)
+
+    def test_revoking_one_adventure_keeps_the_other(self):
+        first = self.invite()[1]
+        crew = next(e for e in self.get('logbook', 'admin')[1]['entries'] if e['key'] == key('simulation', 'Leg A'))['row']['crew'][1]
+        entry = next(e for e in self.get('logbook', 'admin')[1]['entries'] if e['key'] == key('simulation', 'Other leg'))
+        entry['row']['crew'] = [crew]
+        self.assertEqual(self.post('logbook', 'admin', entries=[entry])[0], 200)
+        second = self.invite(adventure=OTHER, crewRef=crew['crewRef'])[1]
+        self.assertEqual(self.post('adventure-join', 'member', invite=self.token(first))[0], 403, 'A newer link replaces the first')
+        self.post('adventure-revoke', 'admin', id=ADV, ref=first['ref'])
+        self.assertEqual(self.post('adventure-join', 'member', invite=self.token(second))[0], 200)
+        self.assertEqual([a['id'] for a in self.get('me', 'member')[1]['adventures']], [OTHER])
+
+    def test_expired_link_is_refused_and_can_be_renewed(self):
+        data = self.invite()[1]
+        with self.app.db() as c:
+            for table in ('invites', 'adventure_links'):
+                c.execute(f'UPDATE {table} SET expires=?', (int(time.time()) - 1,))
+        self.assertEqual(self.post('adventure-join', 'member', invite=self.token(data))[0], 403)
+        person = self.get('adventure', 'admin', id=ADV)[1]['members'][0]
+        self.assertEqual(person['status'], 'expired')
+        status, again = self.invite(ref=person['ref'])
+        self.assertEqual((status, again['ref']), (200, data['ref']))
+        self.assertEqual(self.post('adventure-join', 'member', invite=self.token(again))[0], 200)
+
+    def test_admin_invitation_list_revokes_the_adventure_link(self):
+        data = self.invite()[1]
+        pending = next(i for i in self.get('admin', 'admin')[1]['invites'] if i['name'] == 'Ana')
+        self.assertEqual(self.post('revoke-invite', 'admin', id=pending['id'])[0], 200)
+        self.assertEqual(self.post('adventure-join', 'member', invite=self.token(data))[0], 403)
+
+    def test_known_crew_account_gets_access_without_a_second_link(self):
+        ref = self.grant()
+        self.post('adventure-revoke', 'admin', id=ADV, ref=ref)
+        crew = self.get('logbook', 'admin')[1]['entries'][0]['row']['crew'][1]
+        status, data = self.invite(crewRef=crew['crewRef'])
+        self.assertEqual((status, data['link']), (200, None))
+        self.assertEqual(self.seen()[0], 200)
+        self.assertEqual(self.invite(crewRef=crew['crewRef'])[0], 409)
+
+    def test_link_opened_by_the_wrong_account_can_be_replaced(self):
+        ref = self.grant(who='stranger')
+        self.post('adventure-revoke', 'admin', id=ADV, ref=ref)
+        ana = next(p for p in self.get('adventure', 'admin', id=ADV)[1]['people'] if p['name'] == 'Ana')
+        self.assertEqual((ana['email'], ana['joined']), ('stranger@test.invalid', False))
+        status, data = self.invite(crewRef=ana['crewRef'], relink=True)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(self.post('adventure-join', 'member', invite=self.token(data))[0], 200)
+        self.assertEqual(self.seen('stranger')[0], 404)
+        ana = next(p for p in self.get('adventure', 'admin', id=ADV)[1]['people'] if p['name'] == 'Ana')
+        self.assertEqual((ana['email'], ana['joined']), ('member@test.invalid', True))
+        self.assertNotIn('people', self.seen()[1])
+
+    def test_admin_can_pick_an_account_but_a_member_owner_cannot(self):
+        status, data = self.invite(uid=self.member)
+        self.assertEqual((status, data['link']), (200, None))
+        self.assertEqual(self.seen()[0], 200)
+        self.log('member', [('simulation', 'Own leg', ADV)])
+        self.assertEqual(self.invite('member', name='Bob', uid=self.stranger)[0], 403)
+
+    def test_member_owner_invites_accounts_but_opens_no_registrations(self):
+        self.log('member', [('simulation', 'Own leg', ADV)])
+        status, data = self.invite('member', name='Bob')
+        self.assertEqual(status, 200, data)
+        self.assertEqual(self.call('POST', 'register', None, {'email': 'x@test.invalid', 'password': PASSWORD, 'invite': self.token(data)})[0], 403)
+        self.assertEqual(self.post('adventure-join', 'stranger', invite=self.token(data))[0], 200)
+        status, seen = self.get('adventure', 'stranger', owner=self.member, id=ADV)
+        self.assertEqual((status, [x['trip'] for x in seen['legs']]), (200, ['Own leg']), 'Equal IDs of two owners stay apart')
+        self.assertEqual(self.seen('stranger')[0], 404)
+        log = self.get('logbook', 'member')[1]['entries']
+        self.assertEqual(self.post('logbook', 'member', entries=log)[0], 200, 'The linked crew entry stays valid on later saves')
+
+    def test_guest_is_read_only_and_not_added_to_the_crew(self):
+        ref = self.grant(name='Mum', access='guest')
+        self.assertEqual(len(self.get('logbook', 'admin')[1]['entries'][0]['row']['crew']), 2)
+        self.assertEqual(self.seen()[1]['access'], 'guest')
+        self.assertEqual(self.note()[0], 403)
+        self.assertEqual(self.post('adventure-access', 'admin', id=ADV, ref=ref, access='crew')[0], 200)
+        self.assertEqual(self.note()[0], 200)
+        memory = self.seen()[1]['memories'][0]
+        self.post('adventure-access', 'admin', id=ADV, ref=ref, access='guest')
+        self.assertEqual(self.note(id=memory['id'], version=1)[0], 403)
+
+    def test_a_guest_can_accept_a_crew_invitation(self):
+        self.grant(name='Mum', access='guest')
+        self.assertEqual(self.post('adventure-join', 'member', invite=self.token(self.invite()[1]))[0], 200)
+        self.assertEqual(self.seen()[1]['access'], 'crew')
+        data = self.get('adventure', 'admin', id=ADV)[1]
+        self.assertEqual(len(data['members']), 1)
+        self.assertTrue(next(p for p in data['people'] if p['name'] == 'Ana')['joined'])
+
+    def test_crew_references_stay_readable_for_the_previous_release(self):
+        self.assertEqual(self.invite(name='Picked', uid=self.member)[0], 200)
+        self.log('member', [('simulation', 'Own leg', ADV)])
+        self.assertEqual(self.invite('member', name='Bob')[0], 200)
+        with self.app.db() as c:
+            for x in c.execute('SELECT uid,row FROM logbook').fetchall():
+                for person in json.loads(x['row'])['crew']:
+                    if 'crewRef' in person:
+                        self.assertTrue(c.execute('SELECT 1 FROM invite_crew WHERE owner=? AND crew_ref=?', (x['uid'], person['crewRef'])).fetchone())
+
+    def test_leg_ids_do_not_reveal_device_numbers(self):
+        self.grant()
+        leg = next(x['leg'] for x in self.seen()[1]['legs'] if x['trip'] == 'Leg B')
+        self.assertNotEqual(leg, self.app.digest(f"leg:{self.admin}:{key('device:9', 'Leg B')}")[:24])
+        before = self.app.adventures.LEG_KEY
+        self.app.init()
+        self.assertEqual((len(before), self.app.adventures.LEG_KEY), (32, before))
+
+    def test_account_sharing_is_unchanged_and_separate(self):
+        self.post('share', 'admin', id=self.viewer, enabled=True)
+        self.assertEqual(len(self.get('trips', 'viewer', owner=self.admin)[1]), 4)
+        self.assertEqual(self.seen('viewer')[0], 404)
+        self.grant(who='viewer')
+        self.post('share', 'admin', id=self.viewer, enabled=False)
+        self.assertEqual(self.get('trips', 'viewer', owner=self.admin)[0], 403)
+        self.assertEqual(self.seen('viewer')[0], 200)
+
+    def test_disabled_accounts_lose_access(self):
+        self.grant()
+        with self.app.db() as c:
+            c.execute('UPDATE users SET active=0 WHERE id=?', (self.admin,))
+        self.assertEqual(self.seen()[0], 404)
+        with self.app.db() as c:
+            c.execute('UPDATE users SET active=1 WHERE id=?', (self.admin,))
+        self.post('disable-user', 'admin', id=self.member)
+        self.assertEqual(self.seen()[0], 401)
+        self.assertEqual(self.get('adventure', 'admin', id=ADV)[1]['members'][0]['status'], 'disabled')
+
+    def test_plans_stay_private(self):
+        plan = '323e4567-e89b-42d3-a456-426614174000'
+        self.assertEqual(self.post('logbook', 'admin', entries=[], plan={'id': plan, 'version': 0, 'row': {'name': 'Next year'}})[0], 200)
+        self.assertEqual(self.invite(adventure=plan)[0], 404)
+        self.grant()
+        self.assertNotIn('Next year', json.dumps([self.seen()[1], self.get('me', 'member')[1]]))
+
+    def test_invalid_input(self):
+        for extra in ({'name': ' '}, {'name': 'x' * 101}, {'access': 'admin'}, {'access': 'owner'}, {'adventure': 'nope'}, {'crewRef': ADV}, {'uid': True}):
+            self.assertIn(self.invite(**extra)[0], (400, 404), extra)
+        self.assertEqual(self.call('POST', 'adventure-invite', 'admin', {'account': 'member@test.invalid', 'id': ADV, 'name': 'x', 'access': 'crew', 'ownerName': 'x'})[0], 403)
+        self.assertEqual(self.call('POST', 'adventure-invite', 'admin', {}, headers={'Origin': 'https://evil.invalid'})[0], 403)
+        self.assertEqual(self.get('adventure', 'admin', id=ADV, extra='1')[0], 400)
+
+
+class MemoryTests(Base):
+    def test_several_crew_members_contribute_their_own_memories(self):
+        self.grant()
+        self.grant(name='Mihai', who='stranger')
+        leg = self.seen()[1]['legs'][0]['leg']
+        self.assertEqual(self.note(leg=leg)[0], 200)
+        self.assertEqual(self.note('stranger', 'Coffee on watch')[0], 200)
+        self.assertEqual(self.note('admin', 'Welcome aboard')[0], 200)
+        data = self.seen()[1]
+        self.assertEqual({(m['author'], m['body'], m['mine']) for m in data['memories']}, {('Ana', 'Dolphins at dawn', True), ('Mihai', 'Coffee on watch', False), ('Adrian', 'Welcome aboard', False)})
+        self.assertEqual(next(m for m in data['memories'] if m['mine'])['leg'], leg)
+
+    def test_only_the_author_edits_and_stale_edits_conflict(self):
+        self.grant()
+        self.grant(name='Mihai', who='stranger')
+        memory = self.note()[1]['memories'][0]
+        edit = {'id': memory['id'], 'version': 1}
+        self.assertEqual(self.note('stranger', 'Changed', **edit)[0], 404)
+        self.assertEqual(self.note('admin', 'Changed', **edit)[0], 404)
+        self.assertEqual(self.note('member', 'Two dolphins', **edit)[0], 200)
+        self.assertEqual(self.note('member', 'Stale', **edit)[0], 409)
+        self.assertEqual([m['body'] for m in self.seen()[1]['memories']], ['Two dolphins'])
+
+    def test_author_and_owner_can_remove_but_others_cannot(self):
+        self.grant()
+        self.grant(name='Mihai', who='stranger')
+        first = self.note()[1]['memories'][0]['id']
+        second = next(m['id'] for m in self.note(body='Second')[1]['memories'] if m['body'] == 'Second')
+        self.assertEqual(self.post('memory-delete', 'stranger', host=self.admin, id=ADV, memory=first)[0], 404)
+        self.assertEqual(self.post('memory-delete', 'member', host=self.admin, id=ADV, memory=first)[0], 200)
+        self.assertEqual(self.post('memory-delete', 'admin', id=ADV, memory=second)[0], 200)
+        self.assertEqual(self.seen()[1]['memories'], [])
+
+    def test_memory_cannot_move_between_adventures_or_legs_outside(self):
+        self.grant()
+        memory = self.note()[1]['memories'][0]
+        private = self.app.adventures.leg_id(self.admin, key('simulation', 'Private leg'))
+        self.assertEqual(self.note(leg=private)[0], 400)
+        self.assertEqual(self.post('memory-save', 'admin', id=OTHER, memory={'id': memory['id'], 'version': 1, 'leg': None, 'body': 'x'})[0], 404)
+        self.assertEqual(self.post('memory-delete', 'admin', id=OTHER, memory=memory['id'])[0], 404)
+        for body in ('', '   ', 'x' * 2001, 5, None):
+            self.assertEqual(self.note(body=body)[0], 400)
+
+
+if __name__ == '__main__':
+    unittest.main()

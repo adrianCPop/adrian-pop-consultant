@@ -1,7 +1,19 @@
 'use strict';
 const $=id=>document.getElementById(id);
-let invite=new URLSearchParams(location.hash.slice(1)).get('invite'), user, trips=[],points=[],current=null,seq=0;
+let invite=new URLSearchParams(location.hash.slice(1)).get('invite'),joining=new URLSearchParams(location.hash.slice(1)).get('join'),newAccount=true, user, trips=[],points=[],current=null,seq=0;
 if(invite){history.replaceState(null,'',location.pathname);$('authTitle').textContent='Accept your invitation.';$('authCopy').textContent='Choose your account email and password (at least 12 characters).';$('authButton').textContent='Create account';$('password').autocomplete='new-password'}
+if(joining){
+  history.replaceState(null,'',location.pathname);
+  const mode=()=>{
+    $('authTitle').textContent='Join the adventure.';
+    $('authCopy').textContent=newAccount?'Choose your account email and password (at least 12 characters).':'Sign in to add this adventure to your account.';
+    $('authButton').textContent=newAccount?'Create account & join':'Sign in & join';
+    $('password').autocomplete=newAccount?'new-password':'current-password';
+    $('authSwitch').textContent=newAccount?'I already have an account':'I need a new account';
+    $('authError').textContent='';
+  };
+  $('authSwitch').hidden=false;$('authSwitch').onclick=()=>{newAccount=!newAccount;mode()};mode();
+}
 let viewing=null;
 function scoped(name,params={}){
   const q=new URLSearchParams(params);
@@ -12,19 +24,20 @@ function leaveView(){
   document.body.replaceChildren();
   location.replace(location.pathname+'?view=mine');
 }
-async function api(name,data){const r=await fetch('api/'+name,data===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json','X-Deckfin':'1'},body:JSON.stringify(data)});if(!r.ok){if(viewing&&[401,403].includes(r.status))leaveView();const e=await r.json().catch(()=>({}));throw Error(e.error||'Request failed')}return r.json()}
+async function api(name,data){const r=await fetch('api/'+name,data===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json','X-Deckfin':'1'},body:JSON.stringify(data)});if(!r.ok){const e=await r.json().catch(()=>({}));if(viewing&&([401,403].includes(r.status)&&data===undefined||viewing.adventure&&e.error==='Adventure not found')){leaveView();return new Promise(()=>{})}throw Error(e.error||'Request failed')}return r.json()}
 function msg(e){$('message').textContent=e instanceof Error?e.message:e}
 function el(tag,text,cls){let n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n}
 function button(text,fn){let n=el('button',text);n.onclick=()=>Promise.resolve(fn()).catch(msg);return n}
-$('authForm').onsubmit=async e=>{e.preventDefault();$('authError').textContent='';$('authButton').disabled=true;try{await api(invite?'register':'login',{email:$('email').value,password:$('password').value,invite});invite=null;$('password').value='';await start()}catch(e){$('authError').textContent=e.message}finally{$('authButton').disabled=false}};
+$('authForm').onsubmit=async e=>{e.preventDefault();$('authError').textContent='';$('authButton').disabled=true;try{const signup=invite||(joining&&newAccount);await api(signup?'register':'login',{email:$('email').value,password:$('password').value,invite:signup?invite||joining:null});$('password').value='';const token=joining;invite=joining=null;if(token&&!signup){user=await api('me');try{await Together.join(token);return}catch(err){await start();msg(err);return}}await start()}catch(e){$('authError').textContent=e.message}finally{$('authButton').disabled=false}};
 async function start(){
   user=await api('me');
   const grants=user.sharedBy||[],requested=new URLSearchParams(location.search).get('view');
-  viewing=(requested===null?grants[0]:grants.find(g=>String(g.id)===requested))||null;
-  if($('workspace')&&grants.length){
+  const invited=(user.adventures||[]).map(a=>({id:a.owner,adventure:a.id,name:a.name,key:Together.viewKey(a)}));
+  viewing=(requested===null?grants[0]||invited[0]:grants.find(g=>String(g.id)===requested)||invited.find(a=>a.key===requested))||null;
+  if($('workspace')&&(grants.length||invited.length)){
     const select=$('workspace');
-    select.replaceChildren(new Option('My account','mine'),...grants.map(g=>new Option(g.email+' · Read only',g.id)));
-    select.value=viewing?String(viewing.id):'mine';
+    select.replaceChildren(new Option('My account','mine'),...invited.map(a=>new Option('Adventure · '+a.name,a.key)),...grants.map(g=>new Option(g.email+' · Read only',g.id)));
+    select.value=viewing?viewing.key||String(viewing.id):'mine';
     select.onchange=()=>location.assign(location.pathname+'?view='+encodeURIComponent(select.value));
     $('workspaceLabel').hidden=false;
   }
@@ -36,19 +49,32 @@ async function start(){
     $('imports').hidden=$('deviceForm').hidden=$('importHint').hidden=true;
     $('deviceHint').textContent='Shared device status · Read only';
   }
+  if(viewing?.adventure){
+    $('workspaceTitle').textContent=viewing.name;
+    $('devices').closest('.settings').hidden=$('boatCrew').hidden=true;
+    document.querySelector('[data-panel="seaLog"]').hidden=true;
+  }
+  if(joining){const token=joining;joining=null;Together.offer(token)}
   try{
     await Passage.sync();
-    await loadTrips();await loadDevices();
+    await loadTrips();if(!viewing?.adventure)await loadDevices();
     if(!$('admin').hidden)await admin();
-    if(!trips.length)showOverview(true);
+    if(!trips.length||viewing?.adventure)showOverview(true);
   }catch(e){msg(e)}
 }
 async function checkView(){
   if(!viewing)return;
   try{
     const me=await api('me');
-    if(me.email!==user.email||!me.sharedBy?.some(g=>g.id===viewing.id))leaveView();
-    else await Passage.sync();
+    const open=viewing.adventure?me.adventures?.some(a=>Together.viewKey(a)===viewing.key):me.sharedBy?.some(g=>g.id===viewing.id);
+    if(me.email!==user.email||!open)leaveView();
+    else{
+      const legs=()=>viewing.adventure?Together.trips().map(t=>t.leg).sort().join():'';
+      const before=legs();
+      await Passage.sync();
+      if(legs()!==before){Together.keepDraft();location.reload()}
+      else await Together.refresh();
+    }
   }catch(e){msg(e)}
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkView()});
@@ -168,7 +194,7 @@ function list(){
 }
 async function loadTrips(){
   const id=++request;
-  const data=archive||await api(scoped('trips'));
+  const data=archive||(viewing?.adventure?Together.trips():await api(scoped('trips')));
   if(id!==request)return;
   trips=data;
   list();
@@ -508,7 +534,7 @@ const views=$('overview'),atlasCanvas=$('atlas');
 const routeColors=['#78e3cc','#ff9665','#9ebeff','#e7c468','#dda0fd','#85d7fc'];
 let atlasData=null,atlasRequest=0,highlight=-1;
 function fetchTrack(t){
-  return t.data||api(scoped('track',{trip:t.trip,source:t.source}));
+  return t.data||(viewing?.adventure?Together.track(t):api(scoped('track',{trip:t.trip,source:t.source})));
 }
 function statRow(target,items){
   target.replaceChildren(...items.map(([name,v,u])=>{
@@ -536,7 +562,7 @@ async function loadOverview(){
   if(filter){
     filter.replaceChildren(new Option('All voyages',''),...[...groups].map(([id,name])=>new Option(name,id)));
     filter.value=groups.has(selected)?selected:'';
-    $('tripFilterLabel').hidden=!groups.size;
+    $('tripFilterLabel').hidden=!groups.size||!!viewing?.adventure;
     filter.onchange=()=>loadOverview().catch(msg);
   }
   const source=filter?.value?recorded.filter(t=>Passage.groupOf(t)?.id===filter.value):recorded;
@@ -562,6 +588,7 @@ async function loadOverview(){
   status.textContent=notes.join(' ');
   Adventures.render(list,rows,filter?.value);
   drawAtlas();
+  await Together.show(filter?.value||(groups.size===1?[...groups.keys()][0]:null));
 }
 function drawAtlas(){
   if(!atlasCanvas||views.hidden)return;
@@ -730,6 +757,7 @@ if($('gpxFile')){
 
 if($('passage'))Passage.mount();
 if($('planDialog'))Planner.mount();
+if($('room'))Together.mount();
 if(archive){
   $('auth').hidden=true;$('dashboard').hidden=false;
   for(const selector of ['.settings','#refresh','#demo','#importHint','#import'])document.querySelectorAll(selector).forEach(n=>(n.id==='import'?n.parentElement:n).hidden=true);

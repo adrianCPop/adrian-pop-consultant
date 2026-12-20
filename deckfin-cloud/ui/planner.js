@@ -58,8 +58,8 @@ const Planner=(()=>{
     if(m.role&&!['Crew','Skipper'].includes(m.role))line.dataset.originalRole=m.role;
     role.onchange=()=>{delete line.dataset.originalRole};
     line.append(name,role);
+    if(m.crewRef)line.dataset.ref=m.crewRef;
     if(user.role==='admin'){
-      if(m.crewRef)line.dataset.ref=m.crewRef;
       const invite=button('Invite',()=>{
         if(!name.value.trim()){name.focus();return}
         inviteCrew(name.value,ref=>{line.dataset.ref=ref;invites()},true);

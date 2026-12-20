@@ -1,0 +1,444 @@
+"""Adventure-level access: invited crew, read-only guests and their memories.
+
+An adventure is the set of the owner's logbook entries that carry the same
+sailingTrip ID. Access is resolved from those entries on every request, so a
+leg taken out of the adventure is out of reach at once. Application access
+(owner, crew, guest) is independent of the sailing role in the crew list.
+Only the allowlisted fields built here ever reach a member.
+"""
+import hashlib
+import hmac
+import json
+import re
+import secrets
+import sqlite3
+import sys
+import time
+import uuid
+
+LINK_SECONDS = 86400
+ACCESS = ('crew', 'guest')
+LEG_KEY = b''
+
+
+class Refused(Exception):
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status = status
+
+
+def missing():
+    # The same answer for "does not exist" and "not yours".
+    return Refused(404, 'Adventure not found')
+
+
+def init(c):
+    global LEG_KEY
+    c.executescript("""
+  CREATE TABLE IF NOT EXISTS service_keys(name TEXT PRIMARY KEY,value TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS adventures(owner INTEGER NOT NULL REFERENCES users(id),id TEXT NOT NULL,owner_name TEXT NOT NULL,PRIMARY KEY(owner,id));
+  CREATE TABLE IF NOT EXISTS adventure_members(ref TEXT PRIMARY KEY,owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,uid INTEGER REFERENCES users(id),crew_ref TEXT NOT NULL,name TEXT NOT NULL,access TEXT NOT NULL CHECK(access IN ('crew','guest')),revoked INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL);
+  CREATE UNIQUE INDEX IF NOT EXISTS adventure_account ON adventure_members(owner,adventure,uid) WHERE revoked=0 AND uid IS NOT NULL;
+  CREATE UNIQUE INDEX IF NOT EXISTS adventure_person ON adventure_members(owner,adventure,crew_ref) WHERE revoked=0;
+  CREATE INDEX IF NOT EXISTS adventure_by_account ON adventure_members(uid) WHERE revoked=0;
+  CREATE TABLE IF NOT EXISTS adventure_links(hash TEXT PRIMARY KEY,owner INTEGER NOT NULL REFERENCES users(id),crew_ref TEXT NOT NULL,expires INTEGER NOT NULL,used INTEGER NOT NULL DEFAULT 0,redeemed_uid INTEGER REFERENCES users(id));
+  CREATE INDEX IF NOT EXISTS adventure_link_person ON adventure_links(owner,crew_ref);
+  CREATE TABLE IF NOT EXISTS memories(id TEXT PRIMARY KEY,owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,author INTEGER NOT NULL REFERENCES users(id),leg TEXT,body TEXT NOT NULL,created INTEGER NOT NULL,updated INTEGER NOT NULL,version INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS memory_adventure ON memories(owner,adventure);
+  """)
+    c.execute("INSERT OR IGNORE INTO service_keys VALUES('legs',?)", (secrets.token_hex(32),))
+    LEG_KEY = bytes.fromhex(c.execute("SELECT value FROM service_keys WHERE name='legs'").fetchone()['value'])
+
+
+# Input -----------------------------------------------------------------------
+def identifier(value):
+    if not isinstance(value, str) or not re.fullmatch(r'[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}', value):
+        raise ValueError()
+    return value
+
+
+def words(value, limit):
+    if not isinstance(value, str) or not 1 <= len(value.strip()) <= limit:
+        raise ValueError()
+    return value.strip()
+
+
+def whole(value):
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value < 10**18:
+        raise ValueError()
+    return value
+
+
+# Lookups ---------------------------------------------------------------------
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def leg_id(owner, key):
+    # Keyed, so a member cannot guess device numbers from the ID.
+    return hmac.new(LEG_KEY, f'{owner}:{key}'.encode(), hashlib.sha256).hexdigest()[:24]
+
+
+def entries(c, owner, ident):
+    return [(x['key'], json.loads(x['row']), x['version']) for x in c.execute("SELECT key,row,version FROM logbook WHERE uid=? AND json_extract(row,'$.sailingTrip.id')=? ORDER BY key", (owner, ident))]
+
+
+def access(c, u, owner, ident):
+    """Return (access, log entries), or refuse."""
+    level = 'owner'
+    if owner != u['id']:
+        found = c.execute('SELECT m.access FROM adventure_members m JOIN users o ON o.id=m.owner WHERE m.owner=? AND m.adventure=? AND m.uid=? AND m.revoked=0 AND o.active=1', (owner, ident, u['id'])).fetchone()
+        if not found:
+            raise missing()
+        level = found['access']
+    rows = entries(c, owner, ident)
+    if not rows:
+        raise missing()
+    return level, rows
+
+
+def known_ref(c, ref, uid):
+    return isinstance(ref, str) and bool(c.execute('SELECT 1 FROM invite_crew WHERE crew_ref=? AND owner=?', (ref, uid)).fetchone())
+
+
+def account_of(c, owner, ref):
+    """The account that accepted an invitation for this crew reference."""
+    for sql in ('SELECT redeemed_uid AS uid FROM adventure_links WHERE owner=? AND crew_ref=? AND redeemed_uid IS NOT NULL',
+                'SELECT redeemed_uid AS uid FROM invite_crew WHERE owner=? AND crew_ref=? AND redeemed_uid IS NOT NULL'):
+        row = c.execute(sql, (owner, ref)).fetchone()
+        if row:
+            return row['uid']
+    return None
+
+
+# Reading ---------------------------------------------------------------------
+def joined(c, u):
+    result = []
+    for m in c.execute('SELECT m.owner,m.adventure,m.access FROM adventure_members m JOIN users o ON o.id=m.owner WHERE m.uid=? AND m.revoked=0 AND o.active=1 ORDER BY m.created', (u['id'],)).fetchall():
+        rows = entries(c, m['owner'], m['adventure'])
+        if rows:
+            result.append({'owner': m['owner'], 'id': m['adventure'], 'name': rows[0][1]['sailingTrip']['name'], 'access': m['access'], 'ownerName': owner_name(c, m['owner'], m['adventure'])})
+    return result
+
+
+def owner_name(c, owner, ident):
+    row = c.execute('SELECT owner_name FROM adventures WHERE owner=? AND id=?', (owner, ident)).fetchone()
+    return row['owner_name'] if row else 'Adventure owner'
+
+
+def member_list(c, owner, ident):
+    result = []
+    now = int(time.time())
+    for m in c.execute('SELECT m.*,u.email,u.active FROM adventure_members m LEFT JOIN users u ON u.id=m.uid WHERE m.owner=? AND m.adventure=? AND m.revoked=0 ORDER BY m.created,m.name', (owner, ident)).fetchall():
+        link = c.execute('SELECT expires FROM adventure_links WHERE owner=? AND crew_ref=? AND used=0 AND expires>?', (owner, m['crew_ref'], now)).fetchone()
+        status = ('active' if m['active'] else 'disabled') if m['uid'] is not None else 'pending' if link else 'expired'
+        result.append({'ref': m['ref'], 'name': m['name'], 'access': m['access'], 'status': status, 'email': m['email'], 'expires': link['expires'] if link and m['uid'] is None else None})
+    return result
+
+
+def view(c, u, owner, ident):
+    level, rows = access(c, u, owner, ident)
+    first = rows[0][1]
+    legs = []
+    for key, row, _ in rows:
+        source, trip = json.loads(key)
+        span = c.execute('SELECT count(*) AS count,max(ts) AS latest FROM points WHERE uid=? AND trip=? AND source=?', (owner, trip, source)).fetchone()
+        ident_leg = leg_id(owner, key)
+        # Device numbers belong to the owner's account. Members get the leg ID instead.
+        shown = source if level == 'owner' or not source.startswith('device:') else 'device:' + ident_leg
+        legs.append({'leg': ident_leg, 'trip': trip, 'source': shown, 'count': span['count'], 'latest': span['latest'], 'date': row['date'], 'from': row.get('from', ''), 'to': row.get('to', ''), 'crewMood': row.get('crewMood', ''), 'crewMoment': row.get('crewMoment', '')})
+    legs.sort(key=lambda x: x['latest'])
+    names = {owner: owner_name(c, owner, ident)}
+    for m in c.execute('SELECT uid,name FROM adventure_members WHERE owner=? AND adventure=? AND uid IS NOT NULL ORDER BY created', (owner, ident)):
+        names[m['uid']] = m['name']
+    present = {leg['leg'] for leg in legs}
+    memories = [{'id': m['id'], 'author': names.get(m['author'], 'Crew member'), 'mine': m['author'] == u['id'], 'leg': m['leg'] if m['leg'] in present else None, 'body': m['body'], 'created': m['created'], 'edited': m['version'] > 1, 'version': m['version']}
+                for m in c.execute('SELECT * FROM memories WHERE owner=? AND adventure=? ORDER BY created,id', (owner, ident))]
+    result = {'id': ident, 'owner': owner, 'name': first['sailingTrip']['name'], 'access': level, 'ownerName': names[owner],
+              'boat': first.get('boat', ''), 'boatModel': first.get('boatModel', ''), 'boatLength': first.get('boatLength', 0),
+              'crew': [p['name'] for p in first.get('crew', [])], 'legs': legs, 'memories': memories}
+    if level == 'owner':
+        result['members'] = member_list(c, owner, ident)
+        result['people'] = []
+        for person in first.get('crew', []):
+            ref = person.get('crewRef')
+            account = c.execute('SELECT email FROM users WHERE id=?', (account_of(c, owner, ref) if ref else None,)).fetchone()
+            waiting = ref and c.execute('SELECT 1 FROM adventure_members WHERE owner=? AND adventure=? AND crew_ref=? AND revoked=0', (owner, ident, ref)).fetchone()
+            result['people'].append({'name': person['name'], 'crewRef': ref, 'email': account['email'] if account else None, 'joined': bool(waiting)})
+        result['named'] = bool(c.execute('SELECT 1 FROM adventures WHERE owner=? AND id=?', (owner, ident)).fetchone())
+    return result
+
+
+def track(c, u, owner, ident, leg):
+    _, rows = access(c, u, owner, ident)
+    for key, _, _ in rows:
+        if leg_id(owner, key) == leg:
+            source, trip = json.loads(key)
+            points = c.execute('SELECT ts,lat,lon,sog,cog,hs,roll FROM points WHERE uid=? AND trip=? AND source=? ORDER BY ts DESC LIMIT 20000', (owner, trip, source)).fetchall()
+            return [dict(x) for x in reversed(points)]
+    raise Refused(404, 'Voyage not found')
+
+
+# Links -----------------------------------------------------------------------
+def close_links(c, owner, ref):
+    c.execute('UPDATE adventure_links SET used=1 WHERE owner=? AND crew_ref=? AND used=0', (owner, ref))
+    c.execute('UPDATE invites SET used=1 WHERE used=0 AND hash IN(SELECT hash FROM invite_crew WHERE owner=? AND crew_ref=?)', (owner, ref))
+
+
+def register(c, owner, ref, name, key, expires, used, uid=None):
+    """Keep every crew reference in invite_crew, where earlier releases look it up."""
+    c.execute("INSERT INTO invites(hash,role,expires,used) VALUES(?,'member',?,?)", (key, expires, int(used)))
+    if c.execute('SELECT 1 FROM invite_crew WHERE owner=? AND crew_ref=?', (owner, ref)).fetchone():
+        c.execute('UPDATE invite_crew SET hash=?,redeemed_uid=? WHERE owner=? AND crew_ref=?', (key, uid, owner, ref))
+    else:
+        c.execute('INSERT INTO invite_crew(hash,owner,crew_ref,name,redeemed_uid) VALUES(?,?,?,?,?)', (key, owner, ref, name, uid))
+
+
+def issue(app, c, u, ref, name):
+    """One single-use link per person. A newer link replaces the earlier one."""
+    close_links(c, u['id'], ref)
+    raw = app.token()
+    key = digest(raw)
+    expires = int(time.time()) + LINK_SECONDS
+    c.execute('INSERT INTO adventure_links(hash,owner,crew_ref,expires) VALUES(?,?,?,?)', (key, u['id'], ref, expires))
+    # Only an administrator's link may also open a new account.
+    register(c, u['id'], ref, name, key, expires, u['role'] != 'admin')
+    return app.ORIGIN + app.BASE + '#join=' + raw
+
+
+def redeem(c, key, uid):
+    """Attach an account to every adventure waiting for this person."""
+    link = c.execute('SELECT owner,crew_ref FROM adventure_links WHERE hash=?', (key,)).fetchone() or c.execute('SELECT owner,crew_ref FROM invite_crew WHERE hash=?', (key,)).fetchone()
+    if not link:
+        return None
+    person = (link['owner'], link['crew_ref'])
+    c.execute('UPDATE adventure_links SET used=1,redeemed_uid=? WHERE hash=?', (uid, key))
+    c.execute('UPDATE invites SET used=1 WHERE hash=?', (key,))
+    c.execute('UPDATE invite_crew SET redeemed_uid=? WHERE hash=?', (uid, key))
+    opened = None
+    for m in c.execute('SELECT ref,adventure,access FROM adventure_members WHERE owner=? AND crew_ref=? AND uid IS NULL AND revoked=0 ORDER BY created DESC', person).fetchall():
+        active = c.execute('SELECT ref FROM adventure_members WHERE owner=? AND adventure=? AND uid=? AND revoked=0', (link['owner'], m['adventure'], uid)).fetchone()
+        if active:
+            # Already inside, for example as a guest. The new invitation takes over.
+            c.execute('UPDATE adventure_members SET revoked=1 WHERE ref=?', (m['ref'],))
+            c.execute("UPDATE adventure_members SET crew_ref=?,access=CASE WHEN ?='crew' THEN 'crew' ELSE access END WHERE ref=?", (link['crew_ref'], m['access'], active['ref']))
+        else:
+            c.execute('UPDATE adventure_members SET uid=? WHERE ref=?', (uid, m['ref']))
+        opened = opened or {'owner': link['owner'], 'id': m['adventure']}
+    return opened
+
+
+def join(c, u, data):
+    key = digest(data['invite']) if isinstance(data.get('invite'), str) else ''
+    link = c.execute('SELECT owner FROM adventure_links WHERE hash=? AND used=0 AND expires>?', (key, int(time.time()))).fetchone()
+    if not link or not c.execute('SELECT 1 FROM users WHERE id=? AND active=1', (link['owner'],)).fetchone():
+        raise Refused(403, 'Expired or invalid invite')
+    if link['owner'] == u['id']:
+        raise Refused(409, 'This is your own adventure. Send the link to your crew.')
+    opened = redeem(c, key, u['id'])
+    if not opened:
+        raise Refused(403, 'Expired or invalid invite')
+    return opened
+
+
+# Managing access (owner only) ------------------------------------------------
+def invite(app, c, u, data):
+    if set(data) - {'account', 'id', 'name', 'access', 'ownerName', 'crewRef', 'uid', 'ref', 'relink'}:
+        raise ValueError()
+    ident = identifier(data['id'])
+    if data['access'] not in ACCESS:
+        raise ValueError()
+    level, mine, host = data['access'], words(data['ownerName'], 100), u['id']
+    name = words(data['name'], 100)
+    rows = entries(c, host, ident)
+    if not rows:
+        raise missing()
+    if 'uid' in data and u['role'] != 'admin':
+        raise Refused(403, 'Admin only')
+    people = rows[0][1].get('crew', [])
+    current = None
+    if data.get('ref') is not None:
+        current = c.execute('SELECT * FROM adventure_members WHERE ref=? AND owner=? AND adventure=? AND revoked=0', (identifier(data['ref']), host, ident)).fetchone()
+        if not current:
+            raise missing()
+        ref, name, level = current['crew_ref'], current['name'], current['access']
+    elif data.get('crewRef') is not None:
+        ref = identifier(data['crewRef'])
+        person = next((p for p in people if p.get('crewRef') == ref), None)
+        if not person:
+            raise ValueError()
+        name = person['name']
+    else:
+        same = [p for p in people if p['name'].casefold() == name.casefold()]
+        if same and all(p.get('crewRef') for p in same):
+            raise Refused(409, name + ' is already on the crew list. Choose them from the list.')
+        ref = str(uuid.uuid4())
+        if level == 'crew':
+            add_to_crew(c, host, rows, name, ref)
+    current = current or c.execute('SELECT * FROM adventure_members WHERE owner=? AND adventure=? AND crew_ref=? AND revoked=0', (host, ident, ref)).fetchone()
+    if current and current['uid'] is not None:
+        raise Refused(409, current['name'] + ' already has access')
+    if data.get('relink') is True:
+        # The earlier link reached the wrong person. Forget that account here.
+        for table in ('adventure_links', 'invite_crew'):
+            c.execute(f'UPDATE {table} SET redeemed_uid=NULL WHERE owner=? AND crew_ref=?', (host, ref))
+    account = account_of(c, host, ref)
+    if 'uid' in data:
+        chosen = whole(data['uid'])
+        if account is not None and account != chosen:
+            raise Refused(409, name + ' already uses another account')
+        account = chosen
+    if account is not None:
+        target = c.execute('SELECT id,active FROM users WHERE id=?', (account,)).fetchone()
+        if not target or not target['active'] or account == host:
+            raise Refused(409, 'Choose an active account other than your own')
+        if c.execute('SELECT 1 FROM adventure_members WHERE owner=? AND adventure=? AND uid=? AND revoked=0', (host, ident, account)).fetchone():
+            raise Refused(409, 'This account already has access')
+    c.execute('INSERT INTO adventures VALUES(?,?,?) ON CONFLICT(owner,id) DO UPDATE SET owner_name=excluded.owner_name', (host, ident, mine))
+    if not current:
+        if c.execute('SELECT count(*) FROM adventure_members WHERE owner=? AND adventure=? AND revoked=0', (host, ident)).fetchone()[0] >= 60:
+            raise Refused(409, 'Up to 60 people can join an adventure')
+        member = str(uuid.uuid4())
+        c.execute('INSERT INTO adventure_members(ref,owner,adventure,crew_ref,name,access,created) VALUES(?,?,?,?,?,?,?)', (member, host, ident, ref, name, level, int(time.time())))
+    else:
+        member = current['ref']
+    if account is None:
+        return {'ref': member, 'link': issue(app, c, u, ref, name)}
+    c.execute('UPDATE adventure_members SET uid=? WHERE ref=?', (account, member))
+    if account_of(c, host, ref) is None:
+        # Remember the account for the next adventure with this person.
+        close_links(c, host, ref)
+        register(c, host, ref, name, digest(app.token()), 0, True, account)
+    return {'ref': member, 'link': None}
+
+
+def add_to_crew(c, host, rows, name, ref):
+    """Link or add one person in every leg, so the group stays consistent."""
+    for key, row, version in rows:
+        crew = row.setdefault('crew', [])
+        person = next((p for p in crew if p['name'].casefold() == name.casefold() and not p.get('crewRef')), None)
+        if person:
+            person['crewRef'] = ref
+        elif len(crew) >= 30:
+            raise Refused(409, 'The crew list is full')
+        else:
+            crew.append({'name': name, 'role': 'Crew', 'crewRef': ref})
+        c.execute('UPDATE logbook SET row=?,version=? WHERE uid=? AND key=?', (json.dumps(row, allow_nan=False), version + 1, host, key))
+
+
+def managed(c, u, data, extra=()):
+    if set(data) - {'account', 'id', 'ref', *extra}:
+        raise ValueError()
+    row = c.execute('SELECT * FROM adventure_members WHERE ref=? AND owner=? AND adventure=? AND revoked=0', (identifier(data['ref']), u['id'], identifier(data['id']))).fetchone()
+    if not row:
+        raise missing()
+    return row
+
+
+def revoke(c, u, data):
+    m = managed(c, u, data)
+    c.execute('UPDATE adventure_members SET revoked=1 WHERE ref=?', (m['ref'],))
+    if m['uid'] is None and not c.execute('SELECT 1 FROM adventure_members WHERE owner=? AND crew_ref=? AND uid IS NULL AND revoked=0', (u['id'], m['crew_ref'])).fetchone():
+        close_links(c, u['id'], m['crew_ref'])
+    return {'ok': True}
+
+
+def change_access(c, u, data):
+    m = managed(c, u, data, ('access',))
+    if data['access'] not in ACCESS:
+        raise ValueError()
+    c.execute('UPDATE adventure_members SET access=? WHERE ref=?', (data['access'], m['ref']))
+    return {'ok': True}
+
+
+# Contributions ---------------------------------------------------------------
+def contributor(c, u, data):
+    """Owner or crew. Guests are read-only."""
+    owner = whole(data['host']) if 'host' in data else u['id']
+    ident = identifier(data['id'])
+    level, rows = access(c, u, owner, ident)
+    if level == 'guest':
+        raise Refused(403, 'Your access is read-only')
+    return owner, ident, level, rows
+
+
+def save_memory(app, c, u, data):
+    if set(data) - {'account', 'host', 'id', 'memory'}:
+        raise ValueError()
+    owner, ident, _, rows = contributor(c, u, data)
+    item = data['memory']
+    if not isinstance(item, dict) or set(item) != {'id', 'version', 'leg', 'body'}:
+        raise ValueError()
+    body, leg, version = words(item['body'], 2000), item['leg'], whole(item['version'])
+    if leg is not None and leg not in {leg_id(owner, key) for key, _, _ in rows}:
+        raise ValueError()
+    now = int(time.time())
+    if item['id'] is None:
+        if not app.rate('memory:' + str(u['id']), 30, 60):
+            raise Refused(429, 'Try again in a minute')
+        if c.execute('SELECT count(*) FROM memories WHERE owner=? AND adventure=?', (owner, ident)).fetchone()[0] >= 2000:
+            raise Refused(409, 'This adventure has reached its limit of memories')
+        c.execute('INSERT INTO memories VALUES(?,?,?,?,?,?,?,?,1)', (str(uuid.uuid4()), owner, ident, u['id'], leg, body, now, now))
+    else:
+        old = c.execute('SELECT version FROM memories WHERE id=? AND owner=? AND adventure=? AND author=?', (identifier(item['id']), owner, ident, u['id'])).fetchone()
+        if not old:
+            raise Refused(404, 'Memory not found')
+        if old['version'] != version:
+            raise Refused(409, 'This memory changed. Reload before saving.')
+        c.execute('UPDATE memories SET body=?,leg=?,updated=?,version=version+1 WHERE id=?', (body, leg, now, item['id']))
+    return view(c, u, owner, ident)
+
+
+def delete_memory(c, u, data):
+    if set(data) - {'account', 'host', 'id', 'memory'}:
+        raise ValueError()
+    owner, ident, level, _ = contributor(c, u, data)
+    found = c.execute('SELECT author FROM memories WHERE id=? AND owner=? AND adventure=?', (identifier(data['memory']), owner, ident)).fetchone()
+    if not found or (level != 'owner' and found['author'] != u['id']):
+        raise Refused(404, 'Memory not found')
+    c.execute('DELETE FROM memories WHERE id=?', (data['memory'],))
+    return view(c, u, owner, ident)
+
+
+# HTTP ------------------------------------------------------------------------
+READS = ('adventure', 'adventure-track')
+WRITES = {
+    'adventure-invite': invite,
+    'adventure-join': lambda app, c, u, data: join(c, u, data),
+    'adventure-revoke': lambda app, c, u, data: revoke(c, u, data),
+    'adventure-access': lambda app, c, u, data: change_access(c, u, data),
+    'memory-save': save_memory,
+    'memory-delete': lambda app, c, u, data: delete_memory(c, u, data),
+}
+
+
+def get(c, u, name, query):
+    """query: parse_qs result. Returns the JSON body or raises."""
+    allowed = {'owner', 'id'} | ({'leg'} if name == 'adventure-track' else set())
+    if set(query) - allowed or any(len(v) != 1 for v in query.values()):
+        raise Refused(400, 'Invalid query')
+    raw = query.get('owner', [str(u['id'])])[0]
+    if not re.fullmatch(r'[1-9][0-9]{0,17}', raw):
+        raise Refused(400, 'Invalid owner')
+    try:
+        ident = identifier(query.get('id', [''])[0])
+    except ValueError:
+        raise Refused(400, 'Invalid adventure')
+    if name == 'adventure':
+        return view(c, u, int(raw), ident)
+    return track(c, u, int(raw), ident, query.get('leg', [''])[0])
+
+
+def post(app, c, u, name, data):
+    if data.get('account') != u['email']:
+        raise Refused(403, 'Account mismatch')
+    if name == 'adventure-join' and not app.rate('join:' + str(u['id']), 20, 300):
+        raise Refused(429, 'Try again later')
+    c.execute('BEGIN IMMEDIATE')
+    try:
+        result = WRITES[name](app, c, u, data)
+        c.commit()
+        return result
+    except (Refused, ValueError, KeyError, TypeError, sqlite3.Error):
+        c.rollback()
+        raise

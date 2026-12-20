@@ -112,7 +112,8 @@ const Adventures=(()=>{
         if(same(current,t))$('boatCrew').click();
       });
       const actions=el('div','','actions');
-      edit.className='editAdventure';again.className='copyPlan';actions.append(edit,again);card.append(actions);
+      const share=button('Invite crew',()=>Together.manage(group.id));
+      share.className='shareAdventure';edit.className='editAdventure';again.className='copyPlan';actions.append(share,edit,again);card.append(actions);
     }
     if(allowFocus){
       const zoom=button('Show on map',()=>{$('tripFilter').value=group.id;return loadOverview()});

@@ -4,6 +4,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 from http.cookies import SimpleCookie
 from contextlib import contextmanager
+import adventures
 ROOT=Path(__file__).parent
 DB=os.getenv('DECKFIN_DB','/data/deckfin.sqlite3')
 ORIGIN=os.getenv('DECKFIN_ORIGIN','https://adrianpop.tech')
@@ -31,6 +32,7 @@ def init():
   CREATE TABLE IF NOT EXISTS logbook(uid INTEGER NOT NULL,key TEXT NOT NULL,row TEXT NOT NULL,version INTEGER NOT NULL,PRIMARY KEY(uid,key));
   CREATE TABLE IF NOT EXISTS plans(uid INTEGER NOT NULL,id TEXT NOT NULL,row TEXT NOT NULL,version INTEGER NOT NULL,PRIMARY KEY(uid,id));
   """)
+  adventures.init(c)
   admins=c.execute("SELECT id FROM users WHERE role='admin' AND active=1").fetchall()
   if len(admins)==1:
    for row in c.execute("SELECT hash FROM invites WHERE role='member' AND used=0 AND expires>?",(int(time.time()),)).fetchall():
@@ -98,7 +100,12 @@ class H(BaseHTTPRequestHandler):
     if not u:self.send(303,b'',headers=[('Location',BASE)]);return
     self.file(path.split('/')[-1]);return
    if not u:self.err(401,'Sign in required');return
-   if path==BASE+'api/me':self.send(200,{'email':u['email'],'role':u['role'],'sharedBy':[dict(x) for x in c.execute('SELECT u.id,u.email FROM shares s JOIN users u ON u.id=s.owner WHERE s.enabled=1 AND s.member=? AND s.owner<>? AND u.active=1 ORDER BY u.email',(u['id'],u['id']))]});return
+   if path==BASE+'api/me':self.send(200,{'email':u['email'],'role':u['role'],'sharedBy':[dict(x) for x in c.execute('SELECT u.id,u.email FROM shares s JOIN users u ON u.id=s.owner WHERE s.enabled=1 AND s.member=? AND s.owner<>? AND u.active=1 ORDER BY u.email',(u['id'],u['id']))],'adventures':adventures.joined(c,u)});return
+   name=path[len(BASE+'api/'):] if path.startswith(BASE+'api/') else ''
+   if name in adventures.READS:
+    try:self.send(200,adventures.get(c,u,name,parse_qs(urlsplit(self.path).query,keep_blank_values=True)))
+    except adventures.Refused as e:self.err(e.status,str(e))
+    return
    if path==BASE+'api/trips':
     owner=self.read_owner(c,u)
     if owner is None:return
@@ -157,7 +164,7 @@ class H(BaseHTTPRequestHandler):
      c.execute('BEGIN IMMEDIATE') if not c.in_transaction else None
      inv=c.execute('SELECT * FROM invites WHERE hash=? AND used=0 AND expires>?',(digest(data.get('invite','')),int(time.time()))).fetchone()
      if not inv:self.err(403,'Expired or invalid invite');return
-     salt=secrets.token_hex(16);cur=c.execute('INSERT INTO users(email,salt,pw,role) VALUES (?,?,?,?)',(email,salt,pw(password,salt),inv['role']));uid=cur.lastrowid;c.execute('UPDATE invites SET used=1 WHERE hash=?',(inv['hash'],));c.execute('UPDATE invite_crew SET redeemed_uid=? WHERE hash=?',(uid,inv['hash']))
+     salt=secrets.token_hex(16);cur=c.execute('INSERT INTO users(email,salt,pw,role) VALUES (?,?,?,?)',(email,salt,pw(password,salt),inv['role']));uid=cur.lastrowid;c.execute('UPDATE invites SET used=1 WHERE hash=?',(inv['hash'],));adventures.redeem(c,inv['hash'],uid)
     else:
      row=c.execute('SELECT * FROM users WHERE email=? AND active=1',(email,)).fetchone()
      if not row or not hmac.compare_digest(row['pw'],pw(password,row['salt'])):
@@ -172,6 +179,10 @@ class H(BaseHTTPRequestHandler):
     if not rate('device:'+str(dev['id']),120,60):self.err(429,'Rate limited');return
     uid=dev['uid'];source='device:'+str(dev['id'])
    elif not u:self.err(401,'Sign in required');return
+   elif action in adventures.WRITES:
+    try:self.send(200,adventures.post(sys.modules[__name__],c,u,action,data))
+    except adventures.Refused as e:self.err(e.status,str(e))
+    return
    elif action in ('upload','demo'):uid=u['id'];source='simulation'
    elif action=='share':
     if u['role']!='admin':self.err(403,'Admin only');return
@@ -228,7 +239,7 @@ class H(BaseHTTPRequestHandler):
        cp={'name':person['name'].strip(),'role':person['role']}
        if 'crewRef' in person:
         ref=person['crewRef']
-        if not isinstance(ref,str) or not c.execute('SELECT 1 FROM invite_crew WHERE crew_ref=? AND owner=?',(ref,u['id'])).fetchone():raise ValueError()
+        if not adventures.known_ref(c,ref,u['id']):raise ValueError()
         cp['crewRef']=ref
        clean_crew.append(cp)
       clean_plan['crew']=clean_crew
@@ -265,7 +276,7 @@ class H(BaseHTTPRequestHandler):
       clean_person={'name':person['name'].strip(),'role':person['role']}
       if 'crewRef' in person:
        ref=person['crewRef']
-       if not isinstance(ref,str) or not c.execute('SELECT 1 FROM invite_crew WHERE crew_ref=? AND owner=?',(ref,u['id'])).fetchone():raise ValueError()
+       if not adventures.known_ref(c,ref,u['id']):raise ValueError()
        clean_person['crewRef']=ref
       clean_crew.append(clean_person)
      clean['crew']=clean_crew
@@ -365,7 +376,7 @@ class H(BaseHTTPRequestHandler):
      c.execute('BEGIN IMMEDIATE')
      matches=c.execute("SELECT i.hash FROM invites i JOIN invite_crew m ON i.hash=m.hash WHERE substr(i.hash,1,16)=? AND i.role='member' AND m.owner=? AND i.used=0",(data['id'],u['id'])).fetchall()
      if len(matches)!=1:self.err(404,'Active invitation not found');return
-     c.execute('UPDATE invites SET used=1 WHERE hash=?',(matches[0]['hash'],))
+     c.execute('UPDATE invites SET used=1 WHERE hash=?',(matches[0]['hash'],));c.execute('UPDATE adventure_links SET used=1 WHERE hash=?',(matches[0]['hash'],))
     else:
      c.execute("UPDATE users SET active=0 WHERE id=? AND role='member'",(int(data['id']),));c.execute('UPDATE shares SET enabled=0 WHERE member=?',(int(data['id']),));c.execute("DELETE FROM sessions WHERE uid IN(SELECT id FROM users WHERE active=0)")
     c.commit();self.send(200,{'ok':True});return

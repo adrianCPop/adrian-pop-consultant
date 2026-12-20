@@ -9,11 +9,11 @@ def package(out):
     service=out/'service'
     service.mkdir(exist_ok=True)
     files=[out/line.split()[1] for line in (out/'SHA256SUMS').read_text().splitlines()]
-    for name in ['server.py','update.sh','restore.sh']:
+    for name in ['server.py','adventures.py','update.sh','restore.sh']:
         copyfile(base/'service'/name,service/name)
         files.append(service/name)
     launch=out/'DeployDeckfinActivity.command'
-    cmd=out/'DeployDeckfinPlanner.command'
+    cmd=out/'DeployDeckfinTogether.command'
     cmd.write_text(launch.read_text().replace('tar --no-xattrs -cf - ui ','tar --no-xattrs -cf - service ui ').replace('bash publish.sh','bash service/update.sh'))
     cmd.chmod(0o755)
     launch.unlink()

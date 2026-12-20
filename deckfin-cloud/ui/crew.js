@@ -1,0 +1,245 @@
+'use strict';
+// One adventure, several accounts: access, the shared dashboard and crew memories.
+const Together=(()=>{
+  let room=null,draft=null,managing=null,changed=false,busyRoom=false,shown='';
+  const day=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
+  const guestView=()=>viewing?.adventure?viewing:null;
+  const viewKey=a=>'a-'+a.owner+'-'+a.id;
+  const query=(name,a,extra={})=>name+'?'+new URLSearchParams({...(a.owner?{owner:a.owner}:{}),id:a.id,...extra});
+  const target=a=>a.owner&&guestView()?{host:a.owner,id:a.id}:{id:a.id};
+  const send=(name,data)=>api(name,{account:user.email,...data});
+  const initials=name=>{
+    const parts=name.trim().split(/\s+/);
+    return [parts[0],parts.length>1?parts.at(-1):''].map(s=>Array.from(s)[0]||'').join('').toUpperCase();
+  };
+  // A member's view reuses the replay and overview with the legs of one adventure.
+  async function snapshot(){
+    const a=guestView();
+    room=await api(query('adventure',{owner:a.id,id:a.adventure}));
+    return {plans:[],entries:room.legs.map(l=>({
+      key:JSON.stringify([l.source,l.trip]),version:1,
+      row:{date:l.date,days:0,miles:0,planned:0,from:l.from,to:l.to,crewMood:l.crewMood,crewMoment:l.crewMoment,
+        boat:room.boat,boatModel:room.boatModel,boatLength:room.boatLength,
+        crew:room.crew.map(name=>({name,role:'Crew'})),sailingTrip:{id:room.id,name:room.name}}
+    }))};
+  }
+  const trips=()=>room.legs.filter(l=>l.count).map(({trip,source,count,latest,leg})=>({trip,source,count,latest,leg}))
+    .sort((a,b)=>b.latest-a.latest);
+  const track=t=>api(query('adventure-track',{owner:viewing.id,id:viewing.adventure},{leg:t.leg}));
+
+  // Dashboard -----------------------------------------------------------------
+  function legName(id){
+    const leg=room.legs.find(l=>l.leg===id);
+    return leg?label(leg).title:'';
+  }
+  function memory(m){
+    const item=el('article','','memory'),head=el('div','','memoryHead'),face=el('span',initials(m.author),'crewFace');
+    face.setAttribute('aria-hidden','true');
+    const who=el('div','');
+    who.append(el('strong',m.author),el('small',[day.format(m.created*1000),legName(m.leg),m.edited?'edited':''].filter(Boolean).join(' · ')));
+    head.append(face,who);
+    const actions=el('div','','actions');
+    if(m.mine&&room.access!=='guest')actions.append(button('Edit',()=>compose(m)));
+    if(room.access==='owner'||m.mine&&room.access==='crew'){
+      const remove=button('Remove',async()=>{
+        if(!confirm(m.mine?'Remove your memory?':'Remove this memory by '+m.author+'?'))return;
+        room=await send('memory-delete',{...target(room),memory:m.id});
+        if(draft?.id===m.id)compose(null);
+        draw();
+      });
+      actions.append(remove);
+    }
+    if(actions.children.length)head.append(actions);
+    item.append(head,el('p',m.body));
+    return item;
+  }
+  function compose(m){
+    draft=m;
+    const form=$('memoryForm');
+    form.elements.body.value=m?.body||'';form.elements.leg.value=m?.leg||'';
+    $('saveMemory').textContent=m?'Save changes':'Share memory';
+    $('cancelMemory').hidden=!m;$('roomMsg').textContent='';
+    if(m)form.elements.body.focus();
+  }
+  function draw(){
+    const section=$('room');
+    section.hidden=!room;
+    if(!room)return;
+    const state=JSON.stringify(room);
+    if(state===shown)return;
+    shown=state;
+    const guest=room.access==='guest',select=$('memoryForm').elements.leg,picked=select.value;
+    $('roomTitle').textContent=room.name;
+    $('roomMeta').textContent=room.access==='owner'
+      ?(room.members.length?room.members.filter(m=>m.status==='active').length+' with access · '+room.members.filter(m=>m.status!=='active').length+' pending':'Only you can see this adventure. Invite the people who sailed it.')
+      :'Shared by '+room.ownerName+(guest?' · View only':'');
+    $('roomAccess').hidden=room.access!=='owner';
+    $('memoryForm').hidden=guest;
+    select.replaceChildren(new Option('The whole adventure',''),...room.legs.map(l=>new Option(label(l).title,l.leg)));
+    select.value=[...select.options].some(o=>o.value===picked)?picked:'';
+    $('memoryList').replaceChildren(...room.memories.map(memory));
+    if(!room.memories.length)$('memoryList').append(el('p',guest?'No memories shared yet.':'Be the first to share a memory.','hint'));
+  }
+  async function show(id){
+    const a=guestView();
+    if(a){draw();restoreDraft();return}
+    if(!id||archive||viewing){room=null;shown='';draw();return}
+    if(room?.id!==id){room=null;shown='';draw();compose(null)}
+    const data=await api(query('adventure',{id}));
+    if(views.hidden||$('tripFilter').value&&$('tripFilter').value!==id)return;
+    room=data;draw();
+  }
+  async function refresh(){
+    if(guestView()){draw();return}
+    if(room&&!views.hidden&&!busyRoom)await show(room.id);
+  }
+  async function save(e){
+    e.preventDefault();
+    const form=$('memoryForm');
+    if(busyRoom||!room)return;
+    busyRoom=true;form.inert=true;
+    try{
+      room=await send('memory-save',{...target(room),memory:{id:draft?.id||null,version:draft?.version||0,leg:form.elements.leg.value||null,body:form.elements.body.value}});
+      const done=draft?'Memory updated.':'Memory shared with the adventure.';
+      compose(null);draw();$('roomMsg').textContent=done;
+    }catch(err){$('roomMsg').textContent=err.message}
+    finally{busyRoom=false;form.inert=false}
+  }
+
+  // Access, owner only ----------------------------------------------------------
+  const states={active:'Has access',pending:'Link sent · not opened yet',expired:'Link expired',disabled:'Account disabled'};
+  async function reload(){managing=await api(query('adventure',{id:managing.id}));drawAccess()}
+  const guard=fn=>async()=>{
+    $('accessMsg').textContent='';
+    $('accessDialog').inert=true;
+    try{await fn()}catch(err){$('accessMsg').textContent=err.message}
+    finally{$('accessDialog').inert=false}
+  };
+  function drawAccess(){
+    $('accessTitle').textContent=managing.name;
+    $('accessList').replaceChildren(...managing.members.map(m=>{
+      const row=el('div','','accessRow'),who=el('div',''),level=el('select','');
+      who.append(el('strong',m.name),el('small',[states[m.status],m.email,m.status==='pending'?'until '+new Date(m.expires*1000).toLocaleString():''].filter(Boolean).join(' · ')));
+      level.add(new Option('Crew · can add memories','crew'));level.add(new Option('Guest · view only','guest'));
+      level.value=m.access;level.setAttribute('aria-label','Access for '+m.name);
+      level.onchange=guard(async()=>{try{await send('adventure-access',{id:managing.id,ref:m.ref,access:level.value})}finally{await reload()}});
+      const actions=el('div','','actions');
+      if(m.status==='pending'||m.status==='expired'){
+        const renew=el('button','New link');renew.type='button';
+        renew.onclick=guard(()=>invite({name:m.name,access:m.access,ref:m.ref}));actions.append(renew);
+      }
+      const remove=el('button','Revoke');remove.type='button';
+      remove.onclick=guard(async()=>{
+        if(!confirm('Stop sharing this adventure with '+m.name+'? Their memories stay here until you remove them. Files they saved cannot be recalled.'))return;
+        await send('adventure-revoke',{id:managing.id,ref:m.ref});
+        $('accessLink').replaceChildren();changed=true;await reload();
+      });
+      actions.append(remove);row.append(who,level,actions);return row;
+    }));
+    if(!managing.members.length)$('accessList').append(el('p','Nobody else has access yet.','hint'));
+    const who=$('accessForm').elements.who;
+    who.replaceChildren(new Option('Someone new…',''));
+    managing.people.forEach((p,i)=>{if(!p.joined&&!(managing.named&&p.name===managing.ownerName))who.add(new Option(p.name+(p.email?' · '+p.email:''),i))});
+    if(managing.named)$('accessForm').elements.ownerName.value=managing.ownerName;
+    pick();
+  }
+  function pick(){
+    const form=$('accessForm'),i=form.elements.who.value,person=i===''?null:managing.people[+i];
+    $('accessNameLabel').hidden=!!person;form.elements.name.required=!person;
+    $('relinkLabel').hidden=!person?.email;form.elements.relink.checked=false;
+    $('accountLabel').hidden=user.role!=='admin'||!!person?.email||form.elements.account.options.length<2;
+    if($('accountLabel').hidden)form.elements.account.value='';
+    actionLabel();
+  }
+  function actionLabel(){
+    const form=$('accessForm'),i=form.elements.who.value,known=i!==''&&managing.people[+i].email&&!form.elements.relink.checked;
+    $('sendAccess').textContent=known||form.elements.account.value?'Give access':'Create invitation link';
+  }
+  async function invite(details){
+    if($('logForm').dataset.dirty)throw Error('Save the open logbook entry first, then invite your crew.');
+    const ownerName=$('accessForm').elements.ownerName.value.trim();
+    if(!ownerName){$('accessForm').elements.ownerName.focus();throw Error('Enter your name, as your crew will see it.')}
+    const {link}=await send('adventure-invite',{id:managing.id,ownerName,...details});
+    changed=true;
+    await reload();
+    const out=$('accessLink');
+    if(!link){out.replaceChildren(el('p',details.name+' can open this adventure now.'));return}
+    const field=el('input','');field.readOnly=true;field.value=link;field.setAttribute('aria-label','Invitation link for '+details.name);
+    const copy=el('button','Copy link');copy.type='button';copy.className='primary';
+    copy.onclick=async()=>{
+      try{await navigator.clipboard.writeText(link);copy.textContent='Copied'}
+      catch{field.select();copy.textContent='Copy the selected link'}
+    };
+    const actions=el('div','','actions');actions.append(copy);
+    if(navigator.share){
+      const share=el('button','Send…');share.type='button';
+      share.onclick=()=>navigator.share({title:'Deckfin · '+managing.name,text:'Join our adventure “'+managing.name+'” on Deckfin.',url:link}).catch(()=>{});
+      actions.append(share);
+    }
+    out.replaceChildren(el('strong','Link for '+details.name),field,actions,
+      el('p',user.role==='admin'?'Works once, for 24 hours. They can create an account or use the one they have.':'Works once, for 24 hours. They need an existing Deckfin account.','hint'));
+    out.scrollIntoView({block:'nearest'});
+  }
+  async function submit(e){
+    e.preventDefault();
+    const f=$('accessForm').elements,person=f.who.value===''?null:managing.people[+f.who.value];
+    const details={name:person?.name||f.name.value.trim(),access:f.access.value};
+    if(person?.crewRef)details.crewRef=person.crewRef;
+    if(person?.email&&f.relink.checked)details.relink=true;
+    if(f.account.value)details.uid=+f.account.value;
+    await guard(async()=>{
+      if(!details.name)throw Error('Enter their name.');
+      await invite(details);f.name.value='';f.account.value='';actionLabel();
+    })();
+  }
+  async function manage(id){
+    if(viewing||archive)return;
+    managing=await api(query('adventure',{id}));changed=false;
+    const form=$('accessForm'),accounts=form.elements.account;
+    form.reset();$('accessLink').replaceChildren();$('accessMsg').textContent='';
+    accounts.replaceChildren(new Option('Send a link instead',''));
+    if(user.role==='admin')for(const u of (await api('admin')).users)if(u.active&&u.email!==user.email)accounts.add(new Option(u.email,u.id));
+    drawAccess();$('accessDialog').showModal();
+  }
+  async function closed(){
+    $('accessLink').replaceChildren();
+    if(!changed)return;
+    changed=false;
+    await Passage.sync();
+    if(current&&current.source!=='local'&&!$('logForm').dataset.dirty)Passage.loadLog();
+    if(user.role==='admin')await admin();
+    await loadOverview();
+  }
+
+  // Joining ---------------------------------------------------------------------
+  async function join(token){
+    const a=await send('adventure-join',{invite:token});
+    location.assign(location.pathname+'?view='+viewKey(a));
+  }
+  function offer(token){
+    $('joinBanner').hidden=false;
+    $('joinText').textContent='You are invited to an adventure. Join as '+user.email+'?';
+    $('joinNow').onclick=()=>join(token).catch(msg);
+    $('joinLater').onclick=()=>{$('joinBanner').hidden=true};
+  }
+  const DRAFT='deckfin.memory.draft';
+  function keepDraft(){
+    const text=$('memoryForm').elements.body.value;
+    if(text&&!draft)try{sessionStorage.setItem(DRAFT,JSON.stringify([user.email,text]))}catch{}
+  }
+  function restoreDraft(){
+    try{
+      const [email,text]=JSON.parse(sessionStorage.getItem(DRAFT)||'[]');sessionStorage.removeItem(DRAFT);
+      if(email===user.email&&!$('memoryForm').elements.body.value)$('memoryForm').elements.body.value=text;
+    }catch{}
+  }
+  function mount(){
+    $('memoryForm').onsubmit=save;$('cancelMemory').onclick=()=>compose(null);
+    $('roomAccess').onclick=()=>manage(room.id).catch(msg);
+    $('accessForm').onsubmit=submit;$('accessForm').elements.who.onchange=pick;
+    $('accessForm').elements.relink.onchange=$('accessForm').elements.account.onchange=actionLabel;
+    $('closeAccess').onclick=()=>$('accessDialog').close();
+    $('accessDialog').onclose=()=>closed().catch(msg);
+  }
+  return {mount,keepDraft,snapshot,trips,track,show,refresh,manage,join,offer,viewKey};
+})();

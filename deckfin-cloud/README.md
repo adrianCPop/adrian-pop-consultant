@@ -1,6 +1,6 @@
 # Deckfin Cloud activity analysis
 
-Build the UI and matching account service with `python3 -B deckfin-cloud/build_sharing.py /tmp/DeckfinPlanner`. The standalone UI builder is for tests and previews only. Run `node --test tests/deckfin*.mjs`, `python3 deckfin-cloud/check.py`, `python3 -B deckfin-cloud/test_routes.py` and `python3 deckfin-cloud/test_release.py` from the repository root. Keep private recordings outside the source and deployment directories.
+Build the UI and matching account service with `python3 -B deckfin-cloud/build_sharing.py /tmp/DeckfinTogether`. The standalone UI builder is for tests and previews only. Run `node --test tests/deckfin*.mjs`, `python3 deckfin-cloud/check.py`, `python3 -B deckfin-cloud/test_routes.py` and `python3 deckfin-cloud/test_release.py` from the repository root. Keep private recordings outside the source and deployment directories.
 
 ## Reading data
 
@@ -48,14 +48,26 @@ Each sailing trip has one card named for the boat. The crew roster is common to 
 
 Use Boat & crew to add an optional mood and a short crew moment to each leg. These are visible to existing account viewers. The card never reads the narrative from log notes, emails or invitation status. Expand Replay for individual recordings. Each band segment uses the route colour of that leg on the map.
 
+## Adventure crew access
+
+Choose Invite crew on a recorded adventure. Pick someone from its crew list or enter a new name, then choose Crew (can add memories) or Guest (view only). A new crew member joins the crew list of every leg at once, before registering. Guests are not added to the crew list. Send the single-use link yourself. It expires after 24 hours and New link replaces it.
+
+The same link works for a new or an existing account. Only an administrator's link can open a new account. Opening it attaches the account to that person in every adventure of the owner that is waiting for them. A person who already joined gets later adventures without a link. If the wrong person opened a link, revoke their access, then invite the same crew member with Send a new link instead.
+
+A member sees one adventure: name, boat, crew names, routes, crew moments and memories. Log notes, registration, sailing roles, other voyages, plans, devices and email addresses are never sent. Access follows the owner's logbook on every request, so removing a leg from the adventure removes it for the crew. Application access (owner, crew, guest) is separate from the sailing role.
+
+Contributors edit and remove only their own memories. The owner can remove any memory but cannot rewrite it. Revoking access takes effect on the next request and keeps the memories until the owner removes them. Account viewing below is independent: neither kind of access grants the other.
+
+The rules live in `service/adventures.py`. Run `python3 -B deckfin-cloud/seed_test_server.py 8791` for a local preview with synthetic accounts.
+
 ## Account viewing
 
 Create a one-use invitation in Administration. After the friend registers, refresh Members and verify their identity separately. Select Share account on their row. Invites alone do not grant viewing access. A viewer can read and export current and future tracks and private log entries, see device names and status, and use replay. Use the account picker to return to their private workspace for uploads. Crew lists and permissions are independent. Revoke access to stop new reads. Previously saved files cannot be recalled.
 
 ## Deployment
 
-Run `python3 -B deckfin-cloud/service/test_sharing.py`, `python3 -B deckfin-cloud/test_package.py` and `node deckfin-cloud/test_sharing.cjs` with jsdom 26 on NODE_PATH. Use DeployDeckfinPlanner.command from the generated archive. It requires the existing SSH host configuration, the Adventure release of both the UI and standalone Deckfin Cloud container. It stops before migration if the expected configuration differs.
+Run `python3 -B deckfin-cloud/service/test_sharing.py`, `python3 -B deckfin-cloud/service/test_adventures.py`, `python3 -B deckfin-cloud/test_package.py` and `node deckfin-cloud/test_sharing.cjs` and `node deckfin-cloud/test_crew.cjs` with jsdom 26 on NODE_PATH. Use DeployDeckfinTogether.command from the generated archive. It requires the existing SSH host configuration, the Planner release of both the UI and standalone Deckfin Cloud container. It stops before migration if the expected configuration differs.
 
-The launcher verifies the running Cloud software, builds a replacement from the deployed image and tests schema initialization on a temporary database. It saves an integrity-checked SQLite backup in the private VPS release directory and retains the old stopped container. The new service reuses the same volume. Only the dedicated Deckfin service restarts. A graceful frontend nginx reload refreshes its upstream address. The static release checks the existing UI, nginx configuration, tagged image and public routes before and after the swap.
+The launcher verifies the running Cloud software, builds a replacement from the deployed image and tests schema initialization on a temporary database, then rehearses the migration on a copy of the live data. It saves an integrity-checked SQLite backup in the private VPS release directory and retains the old stopped container. The new service reuses the same volume. Only the dedicated Deckfin service restarts. A graceful frontend nginx reload refreshes its upstream address. The static release checks the existing UI, nginx configuration, tagged image and public routes before and after the swap.
 
 Run the printed service/restore.sh command on the VPS to revert both parts of the release. The original Cloud application ignores the private plans table, preserving later data. Do not copy the backup into the live database while running. Keep backups private because they contain session and account data.

@@ -170,8 +170,8 @@ const Passage=(()=>{
     if(current&&!isLocal())book=cloudBook;
   }
   async function sync(){
-    const snapshot=await api(scoped('logbook'));
-    if(viewing&&current&&snapshot.entries.length===versions.size&&snapshot.entries.every(e=>versions.get(e.key)===e.version))return;
+    const snapshot=viewing?.adventure?await Together.snapshot():await api(scoped('logbook'));
+    if(viewing&&!viewing.adventure&&current&&snapshot.entries.length===versions.size&&snapshot.entries.every(e=>versions.get(e.key)===e.version))return;
     accept(snapshot);
     if(viewing&&current)loadLog();
   }
@@ -234,8 +234,8 @@ const Passage=(()=>{
     role.onchange=()=>{delete line.dataset.originalRole};
     line.append(name,role);
     if(!viewing){
+      if(member.crewRef)line.dataset.ref=member.crewRef;
       if(!archive&&user?.role==='admin'&&current.source!=='local'&&$('crewDialog')){
-        if(member.crewRef)line.dataset.ref=member.crewRef;
         const invite=button('Invite',()=>{
           const existing=invitations.get(line.dataset.ref);
           if(existing?.status==='accepted'){

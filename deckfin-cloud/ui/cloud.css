@@ -285,3 +285,33 @@ input{accent-color:var(--teal)}
 .editPlan,.copyPlan{color:var(--teal);font-size:13px;padding:7px 10px}
 .adventure .actions{margin-top:12px}.editAdventure{padding:7px 10px;font-size:13px}
 @media(max-width:550px){#planDialog{padding:16px}#planForm{gap:10px}#planForm .crewRow{grid-template-columns:1fr 1fr}#planForm .crewRow select,#planForm .crewRow input{grid-column:1/-1}#planForm input[type=date]{font-size:12px}}
+#joinBanner{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:16px 0;padding:14px 18px;border:1px solid var(--teal);border-radius:14px;background:#14373c;overflow-wrap:anywhere}
+#authSwitch{border:0;background:transparent;color:var(--teal);padding:8px 0}
+.shareAdventure{color:#14282c;background:var(--orange);border-color:transparent;padding:7px 12px;font-size:13px;font-weight:700}
+.shareAdventure:hover{background:#ff9869}
+#room{margin:18px 0;padding:20px;background:var(--panel);border:1px solid var(--border);border-radius:14px;overflow-wrap:anywhere}
+#room .sidehead .hint{margin:4px 0 0}
+#roomAccess{color:var(--teal);border-color:var(--teal)}
+#memoryForm{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 12px;align-items:end;margin:16px 0 6px}
+#memoryForm .memoryText{grid-column:1/-1}
+#memoryForm label,#accessForm label{font-size:13px;display:grid;gap:5px;min-width:0}
+#memoryForm :is(textarea,select),#accessForm :is(input:not([type=checkbox]),select),#accessLink input,.accessRow select{width:100%;min-width:0;padding:10px;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--border);border-radius:8px}
+#memoryForm textarea{resize:vertical}
+#memoryList{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr));align-items:start}
+.memory{background:var(--bg);border:1px solid var(--border);border-radius:12px;padding:14px}
+.memory p{margin:10px 0 0;font-size:15px;line-height:1.5;white-space:pre-line}
+.memoryHead{display:flex;align-items:center;gap:10px}
+.memoryHead>div:not(.actions){min-width:0;flex:1}
+.memoryHead strong,.memoryHead small,.accessRow strong,.accessRow small{display:block}
+.memoryHead .actions button{border:0;background:transparent;color:var(--teal);padding:6px;font-size:12px}
+#accessDialog{width:min(600px,94vw);max-height:90dvh;overflow-y:auto;color:var(--text);background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:22px;overflow-wrap:anywhere}
+#accessDialog::backdrop{background:#020d15bb}
+.accessRow{display:grid;grid-template-columns:minmax(0,1fr) minmax(150px,auto) auto;gap:10px;align-items:center;padding:12px 0;border-top:1px solid var(--border)}
+#accessForm{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;border-top:1px solid var(--border);padding-top:16px;margin-top:8px}
+#accessForm .check{display:flex;align-items:center;gap:8px;grid-column:1/-1}
+#sendAccess{grid-column:1/-1}
+#accessMsg{color:#ffb48b;margin:10px 0 0}#accessMsg:empty,#roomMsg:empty{display:none}
+#accessLink:not(:empty){margin-top:12px;padding:14px;border:1px solid var(--teal);border-radius:12px}
+#accessLink input{margin:8px 0}#accessLink p{margin:8px 0 0}
+@media(max-width:560px){#room,#accessDialog{padding:16px}#memoryForm,#accessForm,.accessRow{grid-template-columns:minmax(0,1fr)}}
+@media(pointer:coarse){.memoryHead .actions button,.accessRow button{min-height:44px;padding-inline:10px}}

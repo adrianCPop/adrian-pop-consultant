@@ -13,7 +13,7 @@ tag=${PWD##*.}
 tag=${tag,,}
 previous="deckfin-previous-$tag"
 image="deckfin-sharing:$tag"
-docker exec "$old" sha256sum /app/server.py | grep -q '^3767554a428f63205379859afce86a7c19747cfa8f306692cb45053f43f6aa5c '
+docker exec "$old" sha256sum /app/server.py | grep -q '^fc2ba00568b43dc19b1d2b7441e96b25b12dda6ebc54e96f97cb3a30ac71ac5d '
 docker exec "$front" nginx -t
 docker exec -i "$front" sh -c 'cd /opt/deckfin-ui && sha256sum -c -' <activity.sha
 # Refuse to replace an unknown runtime. No environment values are logged.
@@ -29,9 +29,9 @@ print(net[0])')
 [[ $(docker inspect -f '{{json .Config.Env}}' "$old") == "$(docker image inspect -f '{{json .Config.Env}}' "$base")" ]]
 docker tag "$base" "deckfin-sharing-base:$tag"
 mkdir cloud-build
-cp service/server.py cloud-build/
-chmod 644 cloud-build/server.py
-printf 'FROM deckfin-sharing-base:%s\nCOPY server.py /app/server.py\n' "$tag" > cloud-build/Dockerfile
+cp service/server.py service/adventures.py cloud-build/
+chmod 644 cloud-build/*.py
+printf 'FROM deckfin-sharing-base:%s\nCOPY server.py adventures.py /app/\n' "$tag" > cloud-build/Dockerfile
 docker build --pull=false -q -t "$image" cloud-build
 docker run --rm --network none -e DECKFIN_DB=/tmp/test.sqlite3 --entrypoint python "$image" -c 'import server;server.init();server.init()'
 docker image inspect -f '{{.Id}}' "$image" > cloud-image.ref
@@ -49,9 +49,22 @@ python3 - <<'PY'
 import sqlite3
 c=sqlite3.connect("file:cloud.sqlite3?mode=ro&immutable=1",uri=True)
 if c.execute("PRAGMA integrity_check").fetchone()!=("ok",):raise SystemExit("Backup failed verification")
-for table in ("users","points","devices","sessions","invites","logbook","shares","invite_crew"):
+for table in ("users","points","devices","sessions","invites","logbook","shares","invite_crew","plans"):
  c.execute("SELECT 1 FROM "+table+" LIMIT 1")
 PY
+# Rehearse the migration on a copy of the real data. Every earlier row must survive.
+docker run --rm -i --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=256m -e DECKFIN_DB=/tmp/copy.sqlite3 --entrypoint python "$image" -c '
+import sys,sqlite3
+open("/tmp/copy.sqlite3","wb").write(sys.stdin.buffer.read())
+def rows():
+ c=sqlite3.connect("/tmp/copy.sqlite3")
+ return {t:c.execute("SELECT * FROM "+t+" ORDER BY rowid").fetchall() for t in ("users","points","devices","sessions","invites","logbook","shares","plans")}
+before=rows()
+import server
+server.init();server.init()
+if rows()!=before:sys.exit("Migration rehearsal changed existing data")
+if sqlite3.connect("/tmp/copy.sqlite3").execute("PRAGMA integrity_check").fetchone()!=("ok",):sys.exit("Migration rehearsal failed")
+print("Migration rehearsal passed on a copy of the live database")' < cloud.sqlite3
 echo "Verified private database backup at $PWD/cloud.sqlite3"
 echo "Rollback: bash $PWD/service/restore.sh"
 [[ "$(docker inspect -f '{{.Id}}' "$name")" == "$old" ]]
