@@ -51,7 +51,7 @@ async function start(){
   }
   if(viewing?.adventure){
     $('workspaceTitle').textContent=viewing.name;
-    $('devices').closest('.settings').hidden=$('boatCrew').hidden=true;
+    $('devices').closest('.settings').hidden=$('boatCrew').hidden=$('logbookTab').hidden=true;
     document.querySelector('[data-panel="seaLog"]').hidden=true;
   }
   if(joining){const token=joining;joining=null;Together.offer(token)}
@@ -255,7 +255,7 @@ function summary(){
 }
 function controls(k,short=false){
   const b=button('',()=>{metric=k;setupCharts()});
-  b.dataset.field=k;b.style.setProperty('--line',fields[k][3]);b.className='metric';
+  b.dataset.field=k;b.style.setProperty('--line',Theme.ink(fields[k][3]));b.className='metric';
   b.title=fields[k][0];
   b.append(el('small',short?({sog:'SOG',cog:'COG',hs:'Est. Hs',roll:'Roll'})[k]:fields[k][0]),el('b','—'));
   b.disabled=!profile.stats[k];return b;
@@ -266,7 +266,7 @@ if(dial){
     const tick=document.createElementNS(dial.namespaceURI,'path');
     tick.setAttribute('transform','rotate('+angle+')');
     tick.setAttribute('d','M0 -65v'+(angle%45===0?7:angle%15===0?5:2));
-    if(angle%45===0){tick.setAttribute('stroke-width','2');tick.setAttribute('stroke','#cae4e6')}
+    if(angle%45===0){tick.setAttribute('class','major')}
     $('ticks').append(tick);
   }
 }
@@ -303,7 +303,7 @@ function setupCharts(){
   $('channels').replaceChildren();
   keys.slice(0,4).forEach(k=>{
     const b=button(fields[k][0],()=>{metric=k;setupCharts()});b.dataset.field=k;
-    b.style.setProperty('--line',fields[k][3]);$('channels').append(b);
+    b.style.setProperty('--line',Theme.ink(fields[k][3]));$('channels').append(b);
   });
   if(keys.length>4){
     const select=el('select','');select.id='more';select.setAttribute('aria-label','More channels');
@@ -316,7 +316,7 @@ function setupCharts(){
   for(const id of ['time','miles'])$(id).setAttribute('aria-pressed',axis===id);
   const s=profile.stats[metric],def=fields[metric];
   $('limits').textContent=def[0]+'  ·  '+(metric==='link'?s.count+' samples':'Min '+number(s.min,metric)+'   /   Max '+number(s.max,metric)+' '+def[1]);
-  $('reading').style.color=def[3];
+  $('reading').style.color=Theme.ink(def[3]);
   $('details').hidden=current.source!=='local';
   drawChart();render();
 }
@@ -402,7 +402,7 @@ const chart=$('chart');let plot;
 function drawChart(){
   if(!points.length)return;
   const {pen:g,w,h}=surface(chart);if(!w||!h)return;
-  const s=profile.stats[metric],def=fields[metric],color=def[3];
+  const s=profile.stats[metric],def=fields[metric],color=Theme.ink(def[3]);
   let low=s.min,high=s.max;
   if(['sog','hs','stw','wind','targets','alarms'].includes(metric))low=0;
   if(metric==='cog'||metric==='hdt'){low=0;high=360}
@@ -414,7 +414,7 @@ function drawChart(){
   const start=Math.ceil(Math.max(...labels.map(t=>g.measureText(t).width)))+10,end=w-9,bottom=h-28;
   const x=i=>start+(end-start)*values[i]/maxX,y=v=>9+(bottom-9)*(high-v)/(high-low);
   plot={x,y,start,end,maxX};
-  g.textAlign='right';g.textBaseline='middle';g.fillStyle='#9bb7be';g.strokeStyle='#29434d';
+  g.textAlign='right';g.textBaseline='middle';g.fillStyle=Theme.pick('#9bb7be','#486069');g.strokeStyle=Theme.pick('#29434d','#d3e0e2');
   labels.forEach((text,j)=>{
     const yy=9+(bottom-9)*j/4;g.fillText(text,start-9,yy);
     g.beginPath();g.moveTo(start,yy);g.lineTo(end,yy);g.stroke();
@@ -443,7 +443,7 @@ function drawCursor(i){
   shadeRange(i);
   const hair=$('hair'),dot=hair.firstElementChild,v=points[i][metric];
   hair.style.left=plot.x(i)+'px';dot.hidden=!Number.isFinite(v);
-  if(!dot.hidden){dot.style.top=plot.y(v)-9+'px';dot.style.background=fields[metric][3]}
+  if(!dot.hidden){dot.style.top=plot.y(v)-9+'px';dot.style.background=Theme.ink(fields[metric][3])}
 }
 function pick(e){
   const r=chart.getBoundingClientRect();
@@ -473,8 +473,8 @@ function fit(){
   zoom=Math.max(1,Math.min(18,Math.floor(Math.log2(Math.max(1,Math.min(sx,sy))/256))));
 }
 function basemap(g,w,h,ox,oy,level=zoom,enabled=$('tiles').checked){
-  g.fillStyle='#0c2431';g.fillRect(0,0,w,h);
-  g.strokeStyle='#1b3a47';g.lineWidth=1;g.beginPath();
+  g.fillStyle=Theme.pick('#0c2431','#dceaec');g.fillRect(0,0,w,h);
+  g.strokeStyle=Theme.pick('#1b3a47','#c6d9dd');g.lineWidth=1;g.beginPath();
   for(let x=-(ox%48);x<w;x+=48){g.moveTo(x,0);g.lineTo(x,h)}
   for(let y=-(oy%48);y<h;y+=48){g.moveTo(0,y);g.lineTo(w,y)}
   g.stroke();
@@ -538,7 +538,8 @@ $('csv').onclick=()=>{
 $('gpx').onclick=()=>download('deckfin-track.gpx','application/gpx+xml','<?xml version="1.0"?><gpx version="1.1" creator="Deckfin" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Deckfin track</name><trkseg>'+points.map((p,i)=>(profile.breaks.has(i)?'</trkseg><trkseg>':'')+'<trkpt lat="'+p.lat+'" lon="'+p.lon+'"><time>'+new Date(p.ts).toISOString()+'</time></trkpt>').join('')+'</trkseg></trk></gpx>');
 // The catalogue is cheap. Load actual tracks only when the overview is opened.
 const views=$('overview'),atlasCanvas=$('atlas');
-const routeColors=['#78e3cc','#ff9665','#9ebeff','#e7c468','#dda0fd','#85d7fc'];
+const routes=['#78e3cc','#ff9665','#9ebeff','#e7c468','#dda0fd','#85d7fc'];
+const routeColor=i=>Theme.ink(routes[i%routes.length]);
 let atlasData=null,atlasRequest=0,highlight=-1;
 function fetchTrack(t){
   return t.data||(viewing?.adventure?Together.track(t):api(scoped('track',{trip:t.trip,source:t.source})));
@@ -549,17 +550,20 @@ function statRow(target,items){
     value(b,v,u);item.append(el('small',name),b);return item;
   }));
 }
+let wantedTrip=null,lastRows=[];
+function setTab(id){for(const tab of ['overviewTab','memoriesTab','replayTab','logbookTab'])$(tab)?.setAttribute('aria-pressed',tab===id)}
 function showOverview(show){
-  if(!views)return;
+  if(!views)return Promise.resolve();
   stop();views.hidden=!show;$('replayView').hidden=show;
-  $('overviewTab').setAttribute('aria-pressed',show);
-  $('replayTab').setAttribute('aria-pressed',!show);
-  if(show){if(archive){$('atlasTiles').checked=false;$('atlasCredit').hidden=true}loadOverview().catch(msg)}
-  else{atlasRequest++;if(points.length){if(followFit)fit();drawChart();render()}}
+  setTab(show?'overviewTab':'replayTab');
+  if(show){if(archive){$('atlasTiles').checked=false;$('atlasCredit').hidden=true}return loadOverview().catch(msg)}
+  atlasRequest++;if(points.length){if(followFit)fit();drawChart();render()}
+  if(current&&$('room'))Together.forVoyage(current).catch(msg);
+  return Promise.resolve();
 }
 async function loadOverview(){
   const id=++atlasRequest,status=$('atlasStatus'),list=$('routes');
-  const filter=$('tripFilter'),selected=filter?.value;
+  const filter=$('tripFilter'),selected=wantedTrip??filter?.value;wantedTrip=null;
   const recorded=trips.filter(t=>['GPX','Device'].includes(label(t).kind));
   const groups=new Map();
   for(const t of recorded){
@@ -593,7 +597,8 @@ async function loadOverview(){
   if(total.truncated)notes.push(total.truncated+' truncated tracks. Only the last 20,000 points of each are included.');
   if(total.gaps)notes.push(total.gaps+' gaps over five minutes excluded from distance.');
   status.textContent=notes.join(' ');
-  Adventures.render(list,rows,filter?.value);
+  lastRows=rows;views.toggleAttribute('data-solo',!!(filter?.value||viewing?.adventure));
+  list.replaceChildren();Adventures.render(list,rows,filter?.value);
   drawAtlas();
   await Together.show(filter?.value||(groups.size===1?[...groups.keys()][0]:null),rows);
 }
@@ -601,7 +606,7 @@ function drawAtlas(){
   if(!atlasCanvas||views.hidden)return;
   const {pen:g,w,h}=surface(atlasCanvas);if(!w||!h)return;
   const a=atlasData;
-  if(!a){g.fillStyle='#0c2431';g.fillRect(0,0,w,h);return}
+  if(!a){g.fillStyle=Theme.pick('#0c2431','#dceaec');g.fillRect(0,0,w,h);return}
   const scale=Math.min((w-68)/Math.max(a.right-a.left,1e-6),(h-110)/Math.max(a.bottom-a.top,1e-6));
   const level=Math.max(0,Math.min(18,Math.floor(Math.log2(scale/256))));
   const units=$('atlasTiles').checked?256*2**level:scale;
@@ -609,11 +614,11 @@ function drawAtlas(){
   basemap(g,w,h,ox,oy,level,$('atlasTiles').checked);
   g.lineJoin=g.lineCap='round';
   a.lines.forEach((paths,i)=>{
-    const color=routeColors[i%routeColors.length];
+    const color=routeColor(i);
     g.globalAlpha=highlight<0||highlight===i?1:.2;
     g.beginPath();
     for(const path of paths)path.forEach(([x,y],j)=>{if(j)g.lineTo(x*units-ox,y*units-oy);else g.moveTo(x*units-ox,y*units-oy)});
-    g.lineWidth=6;g.strokeStyle='#071923bd';g.stroke();
+    g.lineWidth=6;g.strokeStyle=casing();g.stroke();
     g.lineWidth=highlight===i?4:2.7;g.strokeStyle=color;g.stroke();
     for(const [x,y] of [paths[0][0],paths.at(-1).at(-1)]){
       g.beginPath();g.arc(x*units-ox,y*units-oy,4,0,Math.PI*2);g.fillStyle=color;g.fill();
@@ -628,7 +633,12 @@ function drawAtlas(){
 }
 if(views){
   $('overviewTab').onclick=()=>showOverview(true);
-  $('replayTab').onclick=()=>showOverview(false);
+  $('replayTab').onclick=()=>{if($('passage')&&!$('seaLog').hidden)document.querySelector('[data-panel="timeline"]').click();showOverview(false);scrollTo?.({top:0})};
+  $('logbookTab').onclick=()=>{
+    showOverview(false);
+    if(!points.length){msg('Import or record a voyage to open its logbook.');return}
+    document.querySelector('[data-panel="seaLog"]').click();setTab('logbookTab');$('seaLog').scrollIntoView({block:'start'});
+  };
   $('reloadAtlas').onclick=async()=>{try{await loadTrips();if(!views.hidden)await loadOverview()}catch(e){msg(e)}};
   $('atlasTiles').onchange=()=>{$('atlasCredit').hidden=!$('atlasTiles').checked;drawAtlas()};
   new ResizeObserver(drawAtlas).observe(atlasCanvas);
@@ -666,11 +676,14 @@ function colorMode(on){
   $('routeKey').hidden=speedView;$('speedKey').hidden=!speedView;
   drawMap();
 }
+function drawSpeedKey(){
+  $('speedKey').replaceChildren(...['<2','2–4','4–6','6–8','8+ kn','N/A'].map((text,i)=>{
+    const item=el('span',text);item.style.borderColor=Theme.ink(palette[i]??'#8e9ba7');return item;
+  }));
+}
 if($('markSegment')){
   $('speedMode').disabled=true;
-  $('speedKey').replaceChildren(...['<2','2–4','4–6','6–8','8+ kn','N/A'].map((text,i)=>{
-    const item=el('span',text);item.style.borderColor=palette[i]??'#8e9ba7';return item;
-  }));
+  drawSpeedKey();
   $('progressMode').onclick=()=>colorMode(false);
   $('speedMode').onclick=()=>colorMode(true);
   $('markSegment').onclick=()=>{
@@ -694,6 +707,7 @@ function prepareTrack(preserve){
   runs=Atlas.speedRuns(points,profile.breaks);
   colorMode(speedView);
 }
+const casing=()=>Theme.pick('#08222ee0','#ffffffe0');
 function paintTrack(g,X,Y,index){
   const range=interval(index);
   function stroke(start,end,color,width,dash=[]){
@@ -704,19 +718,19 @@ function paintTrack(g,X,Y,index){
     g.setLineDash(dash);g.strokeStyle=color;g.lineWidth=width;g.stroke();
   }
   if(speedView){
-    stroke(0,points.length-1,'#08222ee0',5.5);
-    for(const [a,b,band] of runs)stroke(a,b,palette[band]??'#8e9ba7',3.3);
+    stroke(0,points.length-1,casing(),5.5);
+    for(const [a,b,band] of runs)stroke(a,b,Theme.ink(palette[band]??'#8e9ba7'),3.3);
   }else{
-    for(const [a,b,color,dash] of [[index,points.length-1,'#ffb479',[5,6]],[0,index,'#75e0ce',[]]]){
-      stroke(a,b,'#08222ee0',5.5,dash);stroke(a,b,color,2.8,dash);
+    for(const [a,b,color,dash] of [[index,points.length-1,Theme.ink('#ffb479'),[5,6]],[0,index,Theme.ink('#75e0ce'),[]]]){
+      stroke(a,b,casing(),5.5,dash);stroke(a,b,color,2.8,dash);
     }
   }
   g.setLineDash([]);
   if(range){
     const [a,b]=range;
-    stroke(a,b,'#efffff',7);
+    stroke(a,b,Theme.pick('#efffff','#0c2a35'),7);
     if(speedView){
-      for(const [start,end,band] of runs)if(start<b&&end>a)stroke(Math.max(start,a),Math.min(end,b),palette[band]??'#8e9ba7',4);
+      for(const [start,end,band] of runs)if(start<b&&end>a)stroke(Math.max(start,a),Math.min(end,b),Theme.ink(palette[band]??'#8e9ba7'),4);
     }else stroke(a,b,'#0c8b87',4);
     for(const j of range){
       g.beginPath();g.arc(X(j),Y(j),6,0,Math.PI*2);g.fillStyle='#fff';g.fill();
@@ -766,6 +780,14 @@ if($('gpxFile')){
   };
 }
 
+function repaint(){
+  if($('markSegment'))drawSpeedKey();
+  if(points.length){if($('passage'))Passage.repaint();setupCharts()}
+  if(!views.hidden){$('routes').replaceChildren();Adventures.render($('routes'),lastRows,$('tripFilter')?.value);drawAtlas()}
+}
+Theme.mount(repaint);
+for(const n of $('importMenu').querySelectorAll('input,button'))n.addEventListener(n.type==='file'?'change':'click',()=>{$('importMenu').open=false});
+document.addEventListener('click',e=>{if(!$('importMenu').contains(e.target))$('importMenu').open=false});
 if($('passage'))Passage.mount();
 if($('planDialog'))Planner.mount();
 if($('room')){Together.mount();Gallery.mount()}

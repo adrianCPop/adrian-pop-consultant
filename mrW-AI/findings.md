@@ -155,3 +155,10 @@ A photo stores its time and, only if its author chose one, an exact position. Th
 
 Pillow 9 silently drops EXIF sub-directories set on a new `Exif()` object. Build the EXIF bytes by hand when a test photo needs capture data, and check that the file has it before blaming the parser.
 
+
+### FINDING-15: Cache by identity, not by version
+**Date** 2026-12-20
+
+A cache keyed by a leg's point count kept a full copy for every new fix of a live device and could exceed the container's 512 MB. Key it by the leg and replace the entry when the version changes. Thin positions to one per 0.0001 degree square before holding them.
+
+Colours used by canvas drawings do not follow CSS. Route them through `ui/theme.js`, and keep the two light blocks in `cloud.css` identical.

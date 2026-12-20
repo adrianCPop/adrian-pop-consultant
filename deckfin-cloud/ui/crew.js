@@ -65,7 +65,8 @@ const Together=(()=>{
   }
   function draw(){
     const section=$('room');
-    section.hidden=!room;
+    section.hidden=$('roomHead').hidden=$('memoriesTab').hidden=!room;
+    $('crewTab').hidden=room?.access!=='owner';
     if(!room)return;
     const state=JSON.stringify(room);
     if(state===shown)return;
@@ -98,24 +99,37 @@ const Together=(()=>{
     try{room=await send(name,{...target(room),...data});draw()}
     catch(err){if($('photoView').open)$('viewMsg').textContent=err.message;throw err}
   }
+  // Switching adventures keeps each unsent memory with its own adventure.
+  const drafts=new Map();let shows=0;
+  function enter(next){
+    const body=$('memoryForm').elements.body;
+    if(room?.id!==next?.id){
+      if(room&&!draft)drafts.set(room.id,body.value);
+      compose(null);body.value=drafts.get(next?.id)||'';
+    }
+    room=next;shown='';
+    if(!next)Gallery.clear();
+    draw();
+  }
   async function show(id,rows){
+    const turn=++shows;
     if(rows){overviewRows=rows;shown=''}
     const a=guestView();
     if(a){draw();restoreDraft();return}
-    if(!id||archive||viewing){room=null;shown='';Gallery.clear();draw();drawAtlas();return}
-    if(room?.id!==id){room=null;shown='';Gallery.clear();draw();compose(null)}
+    if(!id||archive||viewing){enter(null);drawAtlas();return}
+    if(room&&room.id!==id)enter(null);
     const data=await api(query('adventure',{id}));
-    if(views.hidden||$('tripFilter').value&&$('tripFilter').value!==id)return;
-    room=data;draw();
+    if(turn!==shows||views.hidden)return;
+    enter(data);
   }
   // The replay needs the photos of the adventure this voyage belongs to.
   async function forVoyage(t){
     if(archive||viewing||!t)return;
     const id=Passage.groupOf(t)?.id;
-    if(!id){if(room&&views.hidden){room=null;shown='';Gallery.clear();draw()}return}
+    if(!id){if(room&&views.hidden)enter(null);return}
     if(room?.id===id)return;
     const data=await api(query('adventure',{id}));
-    if(same(current,t)&&views.hidden){room=data;shown='';draw()}
+    if(same(current,t)&&views.hidden)enter(data)
   }
   async function refresh(fetchNow=false){
     if(guestView()){if(fetchNow)await Passage.sync();draw();return}
@@ -269,7 +283,15 @@ const Together=(()=>{
       if(email===user.email&&!$('memoryForm').elements.body.value)$('memoryForm').elements.body.value=text;
     }catch{}
   }
+  async function memories(){
+    wantedTrip=guestView()?null:views.hidden&&room?room.id:$('tripFilter').value||room?.id;
+    await showOverview(true);
+    if(!room||views.hidden)return;
+    setTab('memoriesTab');$('room').scrollIntoView({block:'start'});
+  }
   function mount(){
+    $('memoriesTab').onclick=()=>memories().catch(msg);
+    $('crewTab').onclick=()=>manage(room.id).catch(msg);
     $('memoryForm').onsubmit=save;$('cancelMemory').onclick=()=>compose(null);
     $('relive').onclick=async()=>{
       const first=room.legs[0],t=first&&loadedTrips().find(x=>x.trip===first.trip&&x.source===first.source);

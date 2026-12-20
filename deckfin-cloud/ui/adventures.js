@@ -21,7 +21,7 @@ const Adventures=(()=>{
     const {trip,stats,index,points}=leg;
     const link=button('',()=>replay(trip)),dot=el('i','');
     link.className='legLink';
-    dot.style.background=routeColors[index%routeColors.length];
+    dot.style.background=routeColor(index);
     link.append(dot,el('strong',label(trip).title),el('b',stats.distance.toFixed(2)+' NM ↗'),
       el('small',formatDate.format(points[0].ts)+' · '+duration(stats.elapsed)));
     hover(link,index);return link;
@@ -50,7 +50,7 @@ const Adventures=(()=>{
       body.replaceChildren();
       if(leg){
         const tag=el('div','','momentLine'),dot=el('i','');
-        dot.style.background=routeColors[leg.index%routeColors.length];
+        dot.style.background=routeColor(leg.index);
         tag.append(dot,el('small',shortDate.format(leg.points[0].ts)));
         if(log.crewMood)tag.append(el('strong',log.crewMood));
         body.append(tag);
@@ -96,7 +96,7 @@ const Adventures=(()=>{
     for(const l of legs){
       const piece=el('span','');
       piece.style.flexGrow=String(total?l.stats.distance:1);
-      piece.style.background=routeColors[l.index%routeColors.length];band.append(piece);
+      piece.style.background=routeColor(l.index);band.append(piece);
     }
     const details=el('details','','legs');
     const summary=el('summary','');

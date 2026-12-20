@@ -92,6 +92,27 @@ class PhotoTests(Base):
         ashore = self.edit(photo, version=4, taken=base + 86400000, place='set', lat=28.1, lon=-16.5)[1]['photos'][0]
         self.assertEqual(ashore['leg'], None, 'A date from another day wins over the position')
 
+    def test_position_index_stays_small_and_current(self):
+        photo, base = self.ready()
+        self.edit(photo, taken=None, place='set', lat=28.1, lon=-16.5)
+        for n in range(20):
+            with self.app.db() as c:
+                c.execute('INSERT INTO points VALUES(?,?,?,?,?,?,?,?,?,?)', (self.admin, 'Leg A', base + 5000 + n, 28.1, -16.5, 1, 1, 1, 1, 'simulation'))
+            self.seen()
+        grids = self.app.photos.GRIDS
+        mine = [v for k, v in grids.items() if k[1:] == (self.admin, key('simulation', 'Leg A'))]
+        self.assertEqual(len(mine), 1)
+        self.assertEqual((mine[0][0], sum(map(len, mine[0][2].values()))), (22, 1))
+        with self.app.db() as c:
+            c.execute('INSERT INTO points VALUES(?,?,?,?,?,?,?,?,?,?)', (self.admin, 'Leg A', base + 9000, 69.65, 18.95, 1, 1, 1, 1, 'simulation'))
+        north = self.edit(photo, version=2, taken=None, place='set', lat=69.65, lon=18.971)[1]['photos'][0]
+        self.assertEqual(north['trackTs'], base + 9000, 'Half a mile spans more degrees in the north')
+
+    def test_a_photo_without_location_is_not_tied_to_the_track(self):
+        photo, _ = self.ready()
+        item = self.edit(photo, place='none')[1]['photos'][0]
+        self.assertEqual((item['lat'], item['trackTs']), (None, None))
+
     def test_hidden_metadata_is_removed(self):
         secret = segment(0xE1, b'Exif\0\0SECRET-GPS') + segment(0xED, b'SECRET-IPTC') + segment(0xFE, b'SECRET-NOTE')
         photo, _ = self.ready(full=jpeg(extra=secret), thumb=jpeg(20, 15, extra=secret))

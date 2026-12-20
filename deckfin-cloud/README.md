@@ -48,6 +48,12 @@ Each sailing trip has one card named for the boat. The crew roster is common to 
 
 Use Boat & crew to add an optional mood and a short crew moment to each leg. These are visible to existing account viewers. The card never reads the narrative from log notes, emails or invitation status. Expand Replay for individual recordings. Each band segment uses the route colour of that leg on the map.
 
+## Theme and navigation
+
+The header offers Auto, Light and Dark. Auto follows the device. The choice is stored in the browser. Dark keeps the original colours. Light values live in the two `/*light*/` blocks of `cloud.css`, which must stay identical. Canvas drawings take colours from `ui/theme.js`, which darkens each instrument colour until it reads on white. `tests/deckfin-theme.test.mjs` checks both.
+
+Adventures, Memories, Crew, Replay and Logbook sit in one bar, fixed to the bottom on phones. Memories and Crew appear when an adventure is open. Choosing an adventure puts its cover and facts first. File imports are in the Import menu. Photo and memory cards show reactions once there are some, and opening a card offers the full set.
+
 ## Adventure crew access
 
 Choose Invite crew on a recorded adventure. Pick someone from its crew list or enter a new name, then choose Crew (can add memories) or Guest (view only). A new crew member joins the crew list of every leg at once, before registering. Guests are not added to the crew list. Send the single-use link yourself. It expires after 24 hours and New link replaces it.

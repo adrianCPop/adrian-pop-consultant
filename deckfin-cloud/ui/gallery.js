@@ -11,17 +11,19 @@ const Gallery=(()=>{
   const find=id=>room?.photos.find(p=>p.id===id)||room?.memories.find(m=>m.id===id);
 
   // Timeline --------------------------------------------------------------------
-  function social(item){
+  // Cards show what people already said. Opening one offers the full set.
+  function social(item,full=false){
     const bar=el('div','','social');
     for(const face of faces){
       const n=item.reactions[face]||0;
       if(!canWrite()){if(n)bar.append(el('span',face+' '+n,'face'));continue}
+      if(!full&&!n)continue;
       const b=button(face+(n?' '+n:''),()=>Together.act('reaction',{target:item.id,emoji:item.reacted===face?null:face}));
       b.className='face';b.setAttribute('aria-pressed',item.reacted===face);
       b.setAttribute('aria-label','React with '+face+(n?', '+n+' so far':''));bar.append(b);
     }
-    const talk=button(item.comments.length?'💬 '+item.comments.length:'💬',()=>view(item.id));
-    talk.className='face talk';talk.setAttribute('aria-label',item.comments.length?item.comments.length+' comments':canWrite()?'Write a comment':'No comments');
+    const talk=button(item.comments.length?'💬 '+item.comments.length:'React or comment',()=>view(item.id));
+    talk.className='face talk';talk.setAttribute('aria-label',item.comments.length?item.comments.length+' comments':canWrite()?'React or write a comment':'No comments');
     if(item.comments.length||canWrite())bar.append(talk);
     return bar;
   }
@@ -113,7 +115,9 @@ const Gallery=(()=>{
     if(!t)return;
     $('photoView').close();showOverview(false);
     if(!same(current,t))await select(t);
-    if(same(current,t)){seek(nearest(profile.time,p.trackTs-points[0].ts));$('map').scrollIntoView({block:'center'})}
+    if(!same(current,t))return;
+    if(p.trackTs<points[0].ts){msg('This moment is before the last 20,000 points shown here.');return}
+    seek(nearest(profile.time,p.trackTs-points[0].ts));$('map').scrollIntoView({block:'center'});
   }
 
   // Viewer ----------------------------------------------------------------------
@@ -140,7 +144,7 @@ const Gallery=(()=>{
     const leg=legOf(item.leg),where=photo?(item.lat===null?'No location':item.lat.toFixed(4)+'°, '+item.lon.toFixed(4)+'°'+(item.place==='track'?' · from the track':'')):'';
     $('viewMeta').textContent=[photo?photoTime(item):date(item.created*1000),leg?label(leg).title:'',where,item.private?'Only you can see this':''].filter(Boolean).join(' · ');
     $('viewText').textContent=photo?item.caption:item.body;
-    $('viewSocial').replaceChildren(social(item));
+    $('viewSocial').replaceChildren(social(item,true));
     $('viewSocial').querySelector('.talk')?.remove();
     $('commentList').replaceChildren(...item.comments.map(c=>{
       const row=el('div','','comment'),text=el('div','');

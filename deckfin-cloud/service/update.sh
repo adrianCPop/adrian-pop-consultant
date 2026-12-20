@@ -13,7 +13,11 @@ tag=${PWD##*.}
 tag=${tag,,}
 previous="deckfin-previous-$tag"
 image="deckfin-sharing:$tag"
-docker exec "$old" sha256sum /app/server.py | grep -q '^fc2ba00568b43dc19b1d2b7441e96b25b12dda6ebc54e96f97cb3a30ac71ac5d '
+docker exec -i "$old" sh -c 'cd /app && sha256sum -c -' <<'SUMS'
+1167f63b95347a487ef57c18140210df8f0406e49f635a424aa507f47a6709e7  server.py
+ed0286cd373789d1ae058662cf50c53da3ae58a192c06d552ad236c8af20c0ca  adventures.py
+ee97904220be85a8210b708f0c7f3d9f3498db9dd2b7e91a3d0f0a03e821b78d  photos.py
+SUMS
 docker exec "$front" nginx -t
 docker exec -i "$front" sh -c 'cd /opt/deckfin-ui && sha256sum -c -' <activity.sha
 # Refuse to replace an unknown runtime. No environment values are logged.
@@ -49,7 +53,7 @@ python3 - <<'PY'
 import sqlite3
 c=sqlite3.connect("file:cloud.sqlite3?mode=ro&immutable=1",uri=True)
 if c.execute("PRAGMA integrity_check").fetchone()!=("ok",):raise SystemExit("Backup failed verification")
-for table in ("users","points","devices","sessions","invites","logbook","shares","invite_crew","plans"):
+for table in ("users","points","devices","sessions","invites","logbook","shares","invite_crew","plans","adventure_members","memories","photos"):
  c.execute("SELECT 1 FROM "+table+" LIMIT 1")
 PY
 # Rehearse the migration on a copy of the real data. Every earlier row must survive.
@@ -58,7 +62,7 @@ import sys,sqlite3
 open("/tmp/copy.sqlite3","wb").write(sys.stdin.buffer.read())
 def rows():
  c=sqlite3.connect("/tmp/copy.sqlite3")
- return {t:c.execute("SELECT * FROM "+t+" ORDER BY rowid").fetchall() for t in ("users","points","devices","sessions","invites","logbook","shares","plans")}
+ return {t:c.execute("SELECT * FROM "+t+" ORDER BY rowid").fetchall() for t in ("users","points","devices","sessions","invites","logbook","shares","plans","invite_crew","adventures","adventure_members","adventure_links","memories","photos","comments","reactions")}
 before=rows()
 import server
 server.init();server.init()

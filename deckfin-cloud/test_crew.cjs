@@ -105,6 +105,17 @@ async function open(base,jar={},suffix=''){
     ana.$('routes').querySelector('.legLink').click();
     await until('replay',()=>!ana.$('replayView').hidden&&!ana.$('gpx').disabled);
 
+    // Theme choice is kept on the device and Auto removes it. Tabs reach each part of the app.
+    const root=owner.$('room').ownerDocument.documentElement,theme=owner.$('theme'),store=root.ownerDocument.defaultView.localStorage;
+    for(const [value,attr,saved] of [['light','light','light'],['dark','dark','dark'],['auto',undefined,null]]){
+      theme.value=value;theme.onchange();assert.equal(root.dataset.theme,attr);assert.equal(store.getItem('deckfin.theme'),saved);
+    }
+    assert.equal(owner.$('routes').querySelectorAll('.adventure').length,1,'Repainting keeps one card');
+    owner.$('logbookTab').click();assert.ok(!owner.$('replayView').hidden&&!owner.$('seaLog').hidden);
+    assert.equal(owner.$('logbookTab').getAttribute('aria-pressed'),'true');
+    owner.$('memoriesTab').click();await until('memories tab',()=>!owner.$('overview').hidden&&!owner.$('room').hidden&&owner.$('memoriesTab').getAttribute('aria-pressed')==='true');
+    assert.equal(ana.$('crewTab').hidden&&ana.$('logbookTab').hidden,true,'Members get no owner tabs');
+
     // An existing account uses a second link. A guest gets no composer.
     owner.$('reloadAtlas').click();
     await until('owner sees the memory',()=>/Coffee at/.test(owner.text('memoryList')));
@@ -151,6 +162,29 @@ async function open(base,jar={},suffix=''){
     await until('open page is cleared',()=>!ana.$('dashboard'));
     guest.$('room').ownerDocument.dispatchEvent(new (guest.$('room').ownerDocument.defaultView.Event)('visibilitychange'));
     await new Promise(r=>setTimeout(r,200));assert.ok(guest.$('dashboard'),'Others keep their access');
+    // Two adventures: replay keeps its own photos, Memories follows the open voyage, drafts stay put.
+    const post=(name,body)=>fetch(new URL('api/'+name,base),{method:'POST',headers:{'Content-Type':'application/json','X-Deckfin':'1',Origin:new URL(base).origin,Cookie:owner.jar.cookie},body:JSON.stringify({account:'adrian@example.invalid',...body})}).then(r=>r.json());
+    const log=await fetch(new URL('api/logbook',base),{headers:{Cookie:owner.jar.cookie}}).then(r=>r.json()),B='223e4567-e89b-42d3-a456-426614174000';
+    const loose=log.entries.find(e=>!e.row.sailingTrip);loose.row.sailingTrip={id:B,name:'Black Sea'};
+    assert.ok((await post('logbook',{entries:[loose]})).entries);
+    const two=await page(owner.jar);
+    await until('two adventures loaded',()=>!two.$('boatCrew').disabled);two.$('overviewTab').click();
+    await until('two cards',()=>two.$('routes').querySelectorAll('.adventure').length===2);
+    assert.equal(two.$('room').hidden,true);
+    const legLink=name=>[...two.$('routes').querySelectorAll('.legLink')].find(n=>n.textContent.includes(name));
+    legLink('Morning Sail').click();await until('strip',()=>!two.$('replayView').hidden&&!two.$('legPhotos').hidden);
+    two.$('overviewTab').click();await until('all voyages',()=>two.$('routes').querySelectorAll('.adventure').length===2&&two.$('room').hidden);
+    two.$('replayTab').click();await until('strip returns',()=>!two.$('legPhotos').hidden&&!two.$('memoriesTab').hidden);
+    two.$('memoriesTab').click();await until('first adventure',()=>!two.$('room').hidden&&!two.$('overview').hidden&&two.text('roomTitle')==='Winter in the Canaries');
+    two.$('memoryForm').elements.body.value='Only for the Canaries';
+    two.$('tripFilter').value='';two.$('tripFilter').onchange();
+    await until('list again',()=>two.$('routes').querySelectorAll('.adventure').length===2&&two.$('room').hidden);
+    legLink('Private outing').click();await until('other voyage',()=>two.text('tripTitle')==='Private outing'&&!two.$('memoriesTab').hidden);
+    two.$('memoriesTab').click();await until('other adventure',()=>!two.$('room').hidden&&two.text('roomTitle')==='Black Sea');
+    assert.equal(two.$('memoryForm').elements.body.value,'');
+    two.$('tripFilter').value='123e4567-e89b-42d3-a456-426614174000';two.$('tripFilter').onchange();
+    await until('back to the first',()=>two.text('roomTitle')==='Winter in the Canaries');
+    assert.equal(two.$('memoryForm').elements.body.value,'Only for the Canaries');
     console.log('PASS: invite, register, existing account, guest, memories, moderation and revocation');
   }finally{for(const p of pages)p.close();server.kill()}
 })().catch(e=>{console.error(e);process.exitCode=1});
