@@ -99,3 +99,8 @@ The first Activity release stopped after validating the existing files because i
 **Date** 2026-12-20
 
 The frontend contains a stock /etc/nginx/conf.d/default.conf while the active Cloud proxy lives in /etc/nginx/nginx.conf. Match the route in `nginx -T` and use the same path for validation, image creation, reload and rollback.
+
+### FINDING-8: Distinguish course over ground from heading in replay
+**Date** 2026-12-20
+
+Strava GPS points provide course over ground. Only draw a bow heading when a true heading sensor reading is present. The V3 deployment keeps the original running frontend container while updating the image tag. Follow-up releases must independently verify the image and the running files and save both identities for rollback.

@@ -47,3 +47,19 @@ test('large tracks remain usable and dateline crossing stays short',()=>{
  assert.ok(a.distance<.13);assert.equal(a.stats.sog.max,24);
  assert.equal(nearest(a.time,19999000),19999)
 });
+test('true north compass keeps GPS course and bow heading independent',()=>{
+ const {bearing}=createRequire(import.meta.url)('../deckfin-cloud/ui/activity.js');
+ assert.deepEqual(bearing(300),{angle:300,text:'300° WNW'});
+ assert.deepEqual(bearing(359.9),{angle:359.9,text:'000° N'});
+ assert.equal(bearing(360).angle,0);
+ for(const [d,dir] of [[0,'N'],[45,'NE'],[90,'E'],[180,'S'],[270,'W']])
+   assert.equal(bearing(d).text.slice(5),dir);
+ for(const d of [NaN,Infinity,-1,361,null,undefined,'0'])assert.equal(bearing(d),null);
+ assert.equal(fromFrame({cog:300}).hdt,undefined);
+ assert.equal(fromFrame({cog:300,heading:80,headingRef:'magnetic'}).hdt,undefined);
+ assert.equal(fromFrame({cog:300,headingTrue:0}).hdt,0);
+ assert.equal(fromFrame({cog:300,hdt:285}).hdt,285);
+ assert.equal(fromFrame({hdt:511}).hdt,undefined);
+ const a=analyse([point(0,0,{hdt:359}),point(1,1,{hdt:1})]);
+ assert.deepEqual(segments(a,'hdt'),[[0],[1]]);
+});

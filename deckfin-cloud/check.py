@@ -11,7 +11,7 @@ with tempfile.TemporaryDirectory() as tmp:
     out=Path(tmp)/'Activity'
     bundle(out)
     with zipfile.ZipFile(out.with_suffix('.zip')) as z:
-        assert len(z.namelist())==9 and z.testzip() is None
+        assert len(z.namelist())==10 and z.testzip() is None
         assert 'Activity/DeployDeckfinActivity.command' in z.namelist()
     assert 'patch.py' in (out/'publish.sh').read_text() and (out/'patch.py').is_file()
     for f in [*out.glob('*.command'),*out.glob('*.sh')]:

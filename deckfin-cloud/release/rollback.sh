@@ -8,11 +8,22 @@ id=$(cat frontend.ref)
 prev=$(docker image inspect -f '{{.Id}}' "$backup")
 live=$(docker image inspect -f '{{.Id}}' "$image")
 [[ "$live" == "$prev" || "$live" == "$(cat next.id)" ]] || { echo 'A newer frontend is tagged. Stopping rollback.';exit 1; }
-[[ $(docker inspect -f '{{.Image}}' "$id") == "$prev" ]] || { echo 'Frontend container changed. Stopping rollback.';exit 1; }
+[[ $(docker inspect -f '{{.Image}}' "$id") == "$(cat runtime.ref)" ]] || { echo 'Frontend container changed. Stopping rollback.';exit 1; }
 conf=$(cat nginx-path.ref)
 [[ "$conf" =~ ^/etc/nginx/(nginx\.conf|conf\.d/[A-Za-z0-9_-][A-Za-z0-9_.-]*\.conf)$ ]] || exit 1
 docker cp "$id:$conf" rollback-current.conf
-if cmp -s rollback-current.conf nginx.conf; then
+if [[ -f upgrade ]]; then
+  cmp rollback-current.conf original-nginx.conf
+  for f in cloud.html cloud.js cloud.css; do
+    docker cp "$id:/opt/deckfin-ui/$f" "rollback-$f"
+    cmp -s "rollback-$f" "original/$f" || cmp "rollback-$f" "ui/$f"
+  done
+  for f in cloud.html cloud.js cloud.css; do
+    tmp="/opt/deckfin-ui/.$f.${PWD##*.}"
+    docker cp "original/$f" "$id:$tmp"
+    docker exec "$id" mv "$tmp" "/opt/deckfin-ui/$f"
+  done
+elif cmp -s rollback-current.conf nginx.conf; then
   docker cp original-nginx.conf "$id:$conf.restore"
   docker exec "$id" mv "$conf.restore" "$conf"
 elif ! cmp -s rollback-current.conf original-nginx.conf; then
@@ -20,8 +31,10 @@ elif ! cmp -s rollback-current.conf original-nginx.conf; then
   exit 1
 fi
 if [[ "$live" != "$prev" ]]; then docker tag "$backup" "$image"; fi
-docker exec "$id" nginx -t
-docker exec "$id" nginx -s reload
+if [[ ! -f upgrade ]]; then
+  docker exec "$id" nginx -t
+  docker exec "$id" nginx -s reload
+fi
 # A reload signal is asynchronous. Keep the new files intact until the previous
 # UI is serving again, including when a prior rollback is retried.
 for f in cloud.html cloud.js cloud.css;do

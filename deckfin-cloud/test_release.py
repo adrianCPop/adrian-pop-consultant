@@ -19,7 +19,8 @@ if (( BASH_VERSINFO[0]<4 ));then
   }
 fi
 sha256sum(){
-  if [[ "$*" == "-c ../expected.sha" ]]; then return 0; fi
+  if [[ "$*" == "-c ../expected.sha" ]]; then [[ "$mode" != upgrade* ]]; return; fi
+  if [[ "$*" == "-c ../activity.sha" ]]; then [[ "$mode" == upgrade* ]]; return; fi
   shasum -a 256 "$@"
 }
 curl(){
@@ -30,7 +31,9 @@ curl(){
     *cloud/*)
       local f=${!#}; f=${f#*/cloud/}; f=${f%%\?*}; f=${f:-cloud.html}
       if [[ -e "$box/draining" && "$mode" != stuck ]]; then rm -f "$box/draining" "$box/reloaded"; fi
-      if [[ -e "$box/reloaded" ]]; then
+      if [[ "$mode" == upgrade* ]];then
+        if [[ "$mode" == upgrade-fail && "$f" == cloud.js && $(cat "$box/tag") == new ]];then echo wrong;else cat "$box/opt/deckfin-ui/$f";fi
+      elif [[ -e "$box/reloaded" ]]; then
         if [[ "$mode" == fail && "$f" == cloud.js ]]; then echo wrong; else cat "$box/opt/deckfin-ui/$f"; fi
       else echo original; fi;;
     *) echo landing;;
@@ -47,7 +50,7 @@ docker(){
         *Networks*) printf 'root_default\nprivate_net\n';;
         *ReadonlyRootfs*) echo false;;
         *Mounts*) echo '[]';;
-        *Image*) echo previous;;
+        *Image*) if [[ "$mode" == upgrade* ]]; then echo oldruntime;else echo previous;fi;;
         *Id*) echo "${!#}";;
         *) return 61;;
       esac;;
@@ -58,7 +61,12 @@ docker(){
     cp)
       if [[ "$2" == *:* ]]; then cp -R "$box${2#*:}" "$3"
       else cp -R "$2" "$box${3#*:}"; fi;;
-    build|run) :;;
+    build) :;;
+    run) if [[ "$*" == *sha256sum* ]]; then
+        cat > "$box/image-checks"
+        grep -q '  /etc/nginx/nginx.conf$' "$box/image-checks"
+        grep -q '  /usr/share/nginx/html/deckfin/index.html$' "$box/image-checks"
+      fi;;
     exec)
       shift 2
       case "$1" in
@@ -99,6 +107,12 @@ class Release(unittest.TestCase):
             stock.write_text('server { listen 80; }')
             config=root/'etc/nginx/nginx.conf'
             original='server {\nlocation ^~ /deckfin/cloud/ { proxy_pass http://deckfin-cloud:8080; }\nlocation /api { proxy_pass http://portfolio-backend:8000; }\n}'
+            if mode.startswith('upgrade'):
+                from release.patch import patched
+                original=patched(original)
+                assets=root/'opt/deckfin-ui'
+                assets.mkdir()
+                for f in ('cloud.html','cloud.css','cloud.js'):(assets/f).write_text('v3-'+f)
             config.write_text(original)
             (root/'tag').write_text('previous')
             for script in ('rollback.sh','publish.sh'):
@@ -113,7 +127,21 @@ class Release(unittest.TestCase):
             def run(script):
                 return subprocess.run(['bash',script],cwd=out,env=dict(os.environ,box=str(root),mode=mode),capture_output=True,text=True)
             result=run('publish.sh')
-            if mode in ('ok','stuck'):
+            if mode.startswith('upgrade'):
+                if mode=='upgrade':
+                    self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+                    self.assertEqual((root/'tag').read_text().strip(),'new')
+                    for f in ('cloud.html','cloud.css','cloud.js'):
+                        self.assertEqual((assets/f).read_bytes(),(out/'ui'/f).read_bytes())
+                    result=run('rollback.sh')
+                    self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+                else:
+                    self.assertNotEqual(result.returncode,0)
+                    self.assertIn('Previous frontend restored',result.stdout,result.stderr)
+                for f in ('cloud.html','cloud.css','cloud.js'):
+                    self.assertEqual((assets/f).read_text(),'v3-'+f)
+                self.assertNotIn('nginx -s reload',(root/'calls').read_text())
+            elif mode in ('ok','stuck'):
                 self.assertEqual(result.returncode,0,result.stdout+result.stderr)
                 self.assertTrue((root/'reloaded').exists())
                 self.assertEqual((root/'tag').read_text().strip(),'new')
@@ -135,6 +163,8 @@ class Release(unittest.TestCase):
             self.assertNotIn('compose -f',calls)
             self.assertNotIn('network connect',calls)
             self.assertNotIn('network disconnect',calls)
+    def test_update_installed_ui(self): self.exercise('upgrade')
+    def test_update_public_failure(self): self.exercise('upgrade-fail')
     def test_multiple_networks_and_rollback(self): self.exercise('ok')
     def test_slow_reload_keeps_assets(self): self.exercise('stuck')
     def test_public_failure_restores_config(self): self.exercise('fail')

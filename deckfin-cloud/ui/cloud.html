@@ -34,6 +34,24 @@
           <a id="attribution" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" hidden>© OpenStreetMap contributors</a>
         </div>
         <div class="snapshot"><div class="eyebrow">At cursor</div><div id="timestamp">—</div>
+          <div class="navigation">
+            <svg id="compass" viewBox="-70 -70 140 140" role="img" aria-label="Compass">
+              <circle r="68" fill="#091e28" stroke="#375865"/>
+              <circle r="41" fill="none" stroke="#284754"/>
+              <path d="M-40 0H40 M0 -40V40" stroke="#294954" stroke-dasharray="2 3"/>
+              <g id="ticks" stroke="#789ba4"></g>
+              <g fill="#c6dadd" text-anchor="middle" font-size="12" font-weight="650">
+                <text y="-47" fill="#fff" font-size="14">N</text>
+                <text x="52" y="4">E</text><text y="56">S</text><text x="-52" y="4">W</text>
+              </g>
+              <g id="courseNeedle" visibility="hidden" fill="#ff854c">
+                <path d="M0 -40L9 12L0 6L-9 12Z"/><path d="M0 -40L0 6L-9 12Z" fill="#ffc097"/>
+              </g>
+              <path id="headingNeedle" visibility="hidden" d="M0 25V-34M-7 -26L0 -35L7 -26" stroke="#7ed9ca" stroke-width="3" fill="none" stroke-linecap="round"/>
+              <circle r="4" fill="#0c202a" stroke="#edfaf6" stroke-width="2"/>
+            </svg>
+            <div id="bearings"></div>
+          </div>
           <div id="metrics"></div><div id="fix"></div>
         </div>
       </div>

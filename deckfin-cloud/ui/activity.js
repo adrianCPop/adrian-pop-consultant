@@ -3,6 +3,7 @@ const Activity = (() => {
   // Label, unit, decimals, series colour.
   const fields = {
     sog:['Speed','kn',1,'#ff854c'], cog:['Course','°',0,'#83dacd'],
+    hdt:['True heading','°',0,'#7ed9ca'],
     hs:['Wave height (est.)','m',2,'#83bafb'], roll:['Roll','°',1,'#c6acff'],
     stw:['Water speed','kn',1,'#8bddef'], wind:['Wind','kn',1,'#add88b'],
     depth:['Depth','m',1,'#88bdff'], targets:['AIS targets','',0,'#ffa568'],
@@ -21,12 +22,18 @@ const Activity = (() => {
     if(/^Canary demo \d+$/.test(t.trip))return {kind:'Demo',title:'Canary demo'};
     return {kind:'Simulation',title:t.trip};
   }
+  const directions='N NNE NE ENE E ESE SE SSE S SSW SW WSW W WNW NW NNW'.split(' ');
+  function bearing(degrees){
+    if(!Number.isFinite(degrees)||degrees<0||degrees>360)return null;
+    const angle=degrees%360, rounded=Math.round(angle)%360;
+    return {angle,text:String(rounded).padStart(3,'0')+'° '+directions[Math.round(rounded/22.5)%16]};
+  }
   function fromFrame(f) {
     const minimum=k=>{
       const values=f.ais?.map(t=>t[k]).filter(Number.isFinite);
       return values?.length ? Math.min(...values) : undefined;
     };
-    return {...f,ts:f.utc,targets:f.ais?.length,alarms:f.alerts?.length,
+    return {...f,ts:f.utc,hdt:bearing(f.hdt??f.headingTrue)?.angle,targets:f.ais?.length,alarms:f.alerts?.length,
       cpa:minimum('cpa'),tcpa:minimum('tcpa'),
       rfA:f.rf?.A,rfB:f.rf?.B,rfLost:f.rf?.lost,rfBad:f.rf?.bad};
   }
@@ -60,7 +67,7 @@ const Activity = (() => {
     const lines=[];let line;
     a.points.forEach((p,i)=>{
       if(!Number.isFinite(p[key])){line=null;return}
-      if(!line||a.breaks.has(i)||(key==='cog'&&Math.abs(p[key]-a.points[i-1][key])>180)){
+      if(!line||a.breaks.has(i)||((key==='cog'||key==='hdt')&&Math.abs(p[key]-a.points[i-1][key])>180)){
         line=[];lines.push(line);
       }
       line.push(i);
@@ -74,6 +81,6 @@ const Activity = (() => {
     return lo&&value-values[lo-1]<values[lo]-value?lo-1:lo;
   }
   const channels=a=>Object.keys(fields).filter(k=>a.stats[k]);
-  return {fields,analyse,segments,nearest,wrap,label,fromFrame,channels};
+  return {fields,bearing,analyse,segments,nearest,wrap,label,fromFrame,channels};
 })();
 if(typeof module!=='undefined')module.exports=Activity;

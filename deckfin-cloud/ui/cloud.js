@@ -24,7 +24,7 @@ const same=(a,b)=>a&&b&&a.trip===b.trip&&a.source===b.source;
 function number(v,k){
   if(!Number.isFinite(v))return '—';
   if(k==='link')return ['Online','Log silent','Offline'][v]??'Unknown';
-  if(k==='cog')return String(Math.round(v)%360);
+  if(k==='cog'||k==='hdt')return Activity.bearing(v)?.text.slice(0,3)??'—';
   return v.toFixed(fields[k][2]);
 }
 function value(node,v,unit){
@@ -113,10 +113,45 @@ function controls(k,short=false){
   b.append(el('small',short?({sog:'SOG',cog:'COG',hs:'Est. Hs',roll:'Roll'})[k]:fields[k][0]),el('b','—'));
   b.disabled=!profile.stats[k];return b;
 }
+const dial=$('compass');
+if(dial){
+  for(let angle=0;angle<360;angle+=5){
+    const tick=document.createElementNS(dial.namespaceURI,'path');
+    tick.setAttribute('transform','rotate('+angle+')');
+    tick.setAttribute('d','M0 -65v'+(angle%45===0?7:angle%15===0?5:2));
+    if(angle%45===0){tick.setAttribute('stroke-width','2');tick.setAttribute('stroke','#cae4e6')}
+    $('ticks').append(tick);
+  }
+}
+function drawCompass(p){
+  const labels=['North up'];
+  for(const [key,id] of [['cog','courseNeedle'],['hdt','headingNeedle']]){
+    const b=Activity.bearing(p[key]),needle=$(id);
+    needle.setAttribute('visibility',b?'visible':'hidden');
+    if(b)needle.setAttribute('transform','rotate('+b.angle+')');
+    labels.push(fields[key][0]+' '+(b?.text??'unavailable'));
+    const output=$('bearings').querySelector('[data-field="'+key+'"] b');
+    if(output)output.textContent=b?.text??'—';
+  }
+  dial.setAttribute('aria-label',labels.join('. '));
+}
 function channelKeys(){return Activity.channels(profile)}
 function setupCharts(){
   const keys=channelKeys();
-  $('metrics').replaceChildren(...['sog','cog','hs','roll'].map(k=>controls(k,true)));
+  const pair=profile.stats.hdt?['cog','hdt']:['cog','sog'];
+  if(dial){
+    $('bearings').replaceChildren(...pair.map(k=>{
+      const b=controls(k,true);
+      if(k!=='sog'){
+        b.firstElementChild.textContent=k==='cog'?'COG':'HDT';
+        b.title=k==='cog'?'Course over ground':'True heading of the bow';
+      }
+      return b;
+    }));
+  }
+  const extras=['sog','cog','hs','roll'].filter(k=>!dial||(!pair.includes(k)&&profile.stats[k]));
+  $('metrics').replaceChildren(...extras.map(k=>controls(k,true)));
+  $('metrics').hidden=!extras.length;
   $('sensors').replaceChildren(...keys.map(k=>controls(k)));
   $('channels').replaceChildren();
   keys.slice(0,4).forEach(k=>{
@@ -149,6 +184,7 @@ function render(){
   document.querySelectorAll('.metric').forEach(n=>{
     const k=n.dataset.field;value(n.lastElementChild,number(p[k],k),fields[k][1]);
   });
+  if(dial)drawCompass(p);
   value($('reading'),number(v,metric),fields[metric][1]);
   if(!$('details').hidden&&$('details').open){
     const {type,entry,processor,alerts,ais,rf,bursts}=p;
@@ -221,7 +257,7 @@ function drawChart(){
   const s=profile.stats[metric],def=fields[metric],color=def[3];
   let low=s.min,high=s.max;
   if(['sog','hs','stw','wind','targets','alarms'].includes(metric))low=0;
-  if(metric==='cog'){low=0;high=360}
+  if(metric==='cog'||metric==='hdt'){low=0;high=360}
   if(metric==='roll'){high=Math.max(1,Math.abs(low),Math.abs(high));low=-high}
   if(high===low){high+=1;low-=1}
   const tickDecimals=Math.max(0,Math.min(6,Math.ceil(-Math.log10((high-low)/4))+1));
@@ -325,7 +361,7 @@ function drawMap(){
     g.beginPath();g.arc(X(i),Y(i),5,0,Math.PI*2);g.fillStyle=i?'#ff8b52':'#76ead6';g.fill();
     g.strokeStyle='#0b1c25';g.lineWidth=2;g.stroke();
   }
-  const x=X(idx),y=Y(idx),course=points[idx].cog;
+  const x=X(idx),y=Y(idx),course=Activity.bearing(points[idx].cog)?.angle;
   g.save();g.translate(x,y);
   g.fillStyle='#ff844b44';g.beginPath();g.arc(0,0,17,0,Math.PI*2);g.fill();
   g.beginPath();

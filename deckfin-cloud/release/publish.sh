@@ -17,9 +17,10 @@ if (( ! ${#ids[@]} )); then mapfile -t ids < <(docker ps -q --filter "label=com.
 id=${ids[0]}
 service=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$id")
 image=$(docker inspect -f '{{.Config.Image}}' "$id")
-before=$(docker inspect -f '{{.Image}}' "$id")
+runtime=$(docker inspect -f '{{.Image}}' "$id")
 [[ "$service" =~ ^[a-zA-Z0-9._-]*frontend[a-zA-Z0-9._-]*$ && "$image" =~ ^[a-zA-Z0-9./_-]*frontend(:[a-zA-Z0-9._-]+)?$ ]]
-[[ $(docker image inspect -f '{{.Id}}' "$image") = "$before" ]]
+before=$(docker image inspect -f '{{.Id}}' "$image")
+printf '%s\n' "$runtime" > runtime.ref
 docker cp "$id:$web/index.html" prior-landing.html
 base=https://adrianpop.tech/deckfin
 check_auth() {
@@ -35,7 +36,13 @@ for f in cloud.html cloud.js cloud.css;do
   curl -fsS --max-time 20 "$base/cloud/$route" > "original/$f"
   if cmp -s "ui/$f" "original/$f";then echo 'Already updated or partial release. Stopping.'; exit 1;fi
 done
-(cd original && sha256sum -c ../expected.sha)
+if (cd original && sha256sum -c ../activity.sha >/dev/null 2>&1); then
+  echo 'Verified existing Activity UI. Updating static files only.'
+  touch upgrade
+else
+  (cd original && sha256sum -c ../expected.sha)
+  [[ "$before" == "$runtime" ]]
+fi
 curl -fsS --max-time 20 https://adrianpop.tech/api/voyage -o /dev/null
 # Keep the existing container and every network endpoint. No Compose recreation.
 echo 'Checking the running frontend and its mounted paths'
@@ -52,11 +59,22 @@ for mount in json.load(sys.stdin):
             sys.exit("Frontend has a managed mount at the update path. No changes applied.")
 ' "$conf"
 docker exec "$id" test -f "$conf"
-docker exec "$id" test ! -e /opt/deckfin-ui || { echo 'Existing UI directory found. No changes applied.';exit 1; }
+
 docker exec "$id" nginx -t
 docker cp "$id:$conf" original-nginx.conf
 chmod 644 original-nginx.conf
-python3 patch.py original-nginx.conf nginx.conf
+if [[ -f upgrade ]]; then
+  # The previous hot release retagged its image without recreating the frontend.
+  # Check the tagged image independently before saving it as the rollback tag.
+  grep -Fq 'root /opt/deckfin-ui;' original-nginx.conf
+  (cat activity.sha; sha256sum original-nginx.conf prior-landing.html | sed "s|  original-nginx.conf$|  $conf|;s|  prior-landing.html$|  $web/index.html|") |
+    docker run --rm -i --network none -w /opt/deckfin-ui --entrypoint sha256sum "$before" -c -
+  cp original-nginx.conf nginx.conf
+  chmod 644 original/cloud.{html,css,js}
+else
+  docker exec "$id" test ! -e /opt/deckfin-ui || { echo 'Existing UI directory found. No changes applied.';exit 1; }
+  python3 patch.py original-nginx.conf nginx.conf
+fi
 backup=deckfin-activity-backup:${here##*.}
 backup=${backup,,}
 next=deckfin-activity:${backup#*:}
@@ -93,15 +111,30 @@ docker image inspect -f '{{.Id}}' "$next" > next.id
 [[ $(docker image inspect -f '{{.Id}}' "$image") = "$before" ]]
 docker cp "$id:$conf" current.conf
 cmp original-nginx.conf current.conf
+if [[ -f upgrade ]]; then
+  for f in cloud.html cloud.css cloud.js; do
+    docker cp "$id:/opt/deckfin-ui/$f" "current-$f"
+    cmp "original/$f" "current-$f"
+  done
+fi
 echo "Rollback: bash $here/rollback.sh"
 trap 'rc=$?; if (( rc )); then bash "$here/rollback.sh" --auto; fi; exit "$rc"' EXIT
-echo 'Updating only the Cloud UI and gracefully reloading nginx'
-docker cp build/ui "$id:/opt/deckfin-ui"
-touch ui-installed
-docker cp build/nginx.conf "$id:$conf.pending"
-docker exec "$id" mv "$conf.pending" "$conf"
-docker exec "$id" nginx -t
-docker exec "$id" nginx -s reload
+if [[ -f upgrade ]]; then
+  # The updated JS also supports the previous markup during the short swap.
+  for f in cloud.css cloud.js cloud.html; do
+    tmp="/opt/deckfin-ui/.$f.${here##*.}"
+    docker cp "build/ui/$f" "$id:$tmp"
+    docker exec "$id" mv "$tmp" "/opt/deckfin-ui/$f"
+  done
+else
+  echo 'Updating only the Cloud UI and gracefully reloading nginx'
+  docker cp build/ui "$id:/opt/deckfin-ui"
+  touch ui-installed
+  docker cp build/nginx.conf "$id:$conf.pending"
+  docker exec "$id" mv "$conf.pending" "$conf"
+  docker exec "$id" nginx -t
+  docker exec "$id" nginx -s reload
+fi
 # Keep the same frontend image tag ready for later container recreation.
 docker tag "$next" "$image"
 for f in cloud.html cloud.css cloud.js;do

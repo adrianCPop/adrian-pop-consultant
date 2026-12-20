@@ -130,3 +130,13 @@ input{accent-color:var(--teal)}
 .peak small,.peak:hover b{color:var(--orange)}
 @media(max-width:420px){#clock{font-size:10px}#rate{padding-inline:3px}#latest{padding-inline:5px}}
 @media(min-width:1081px){aside{position:sticky;top:14px;align-self:start}}
+.navigation{display:grid;grid-template-columns:minmax(0,1fr) minmax(100px,1fr);align-items:center;gap:10px;margin:12px 0;grid-column:1/-1}
+#compass{width:100%;max-width:148px;justify-self:center;display:block}
+#bearings{display:grid;gap:6px;min-width:0}
+#bearings button{padding:7px 8px}
+#bearings b{font-size:clamp(15px,1.18vw,19px);font-variant-numeric:tabular-nums;white-space:nowrap}
+#bearings [data-field=cog]{--line:var(--orange)!important}
+#bearings :is([data-field=cog],[data-field=hdt]) b{color:var(--line)}
+#bearings :is([data-field=cog],[data-field=hdt]) small::before{content:'';display:inline-block;width:7px;height:7px;background:var(--line);border-radius:50%;margin-right:5px}
+.navigation+#metrics{margin:0 0 10px;grid-template-columns:repeat(auto-fit,minmax(75px,1fr))}
+@media(max-width:700px){.navigation{margin:2px 0;grid-template-columns:1fr 1fr}.navigation+#metrics{margin:0}#compass{max-width:124px}#bearings b{font-size:18px}}
