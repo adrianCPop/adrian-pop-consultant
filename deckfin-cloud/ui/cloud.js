@@ -21,6 +21,7 @@ function scoped(name,params={}){
   return name+(q.size?'?'+q:'');
 }
 function leaveView(){
+  Passport.rescue();
   document.body.replaceChildren();
   location.replace(location.pathname+'?view=mine');
 }
@@ -54,6 +55,7 @@ async function start(){
     $('devices').closest('.settings').hidden=$('boatCrew').hidden=$('logbookTab').hidden=true;
     document.querySelector('[data-panel="seaLog"]').hidden=true;
   }
+  Passport.restore();
   if(joining){const token=joining;joining=null;Together.offer(token)}
   try{
     await Passage.sync();
@@ -238,7 +240,7 @@ async function select(t,preserve=false){
   if(!preserve||!profile.stats[metric])metric=channelKeys()[0];
   $('frame').textContent='';
   if(!preserve)$('rate').value=profile.elapsed<=300000?'1':profile.elapsed<3600000?'60':'300';
-  list();summary();setupMap(!preserve);prepareTrack(preserve);if($('passage'))Passage.open(preserve);setupCharts();if($('room')){Gallery.strip();Together.forVoyage(t).catch(msg)}}finally{if(id===seq)busy=false}
+  list();summary();setupMap(!preserve);prepareTrack(preserve);if($('passage'))Passage.open(preserve);setupCharts();if($('room')){Gallery.strip();Debrief.draw();Passport.offer();Together.forVoyage(t).catch(msg)}}finally{if(id===seq)busy=false}
 }
 function summary(){
   const a=profile;
@@ -436,7 +438,7 @@ function drawChart(){
     g.stroke();g.lineTo(x(ids.at(-1)),bottom);g.lineTo(x(ids[0]),bottom);
     g.closePath();g.fillStyle=fill;g.fill();
   }
-  if($('room'))Gallery.chartMarkers(g,x,bottom);
+  if($('room')){Gallery.chartMarkers(g,x,bottom);Debrief.chart(g,x,bottom)}
   drawCursor(+$('scrub').value);
 }
 function drawCursor(i){
@@ -516,6 +518,7 @@ function drawMap(){
   if($('room'))Gallery.replayMarkers(g,i=>[X(i),Y(i)],(lat,lon,i)=>{
     let [x,y]=proj(lat,lon);x+=Math.round(coords[i][0]-x);return [x*scale-ox,y*scale-oy];
   },w,h);
+  if($('room'))Debrief.map(g,i=>[X(i),Y(i)]);
 }
 $('fit').onclick=()=>{fit();drawMap()};
 for(const [id,d] of [['plus',1],['minus',-1]])$(id).onclick=()=>{followFit=false;zoom=Math.max(1,Math.min(18,zoom+d));drawMap()};
@@ -740,20 +743,43 @@ function paintTrack(g,X,Y,index){
   }
 }
 
+let importInto=()=>{};
 if($('gpxFile')){
   if(archive)$('gpxAction').textContent='Open GPX locally';
-  $('gpxFile').onchange=async e=>{
-    const input=e.target,file=input.files[0];if(!file)return;
-    input.disabled=true;let sent=0;
+  // Puts a recording straight into an adventure, or starts a planned one with it.
+  const intoAdventure=async(t,target)=>{
+    const group=Passage.groupOf(t);
+    if(group?.id===target.id){msg('This voyage is already in '+target.name+'.');return}
+    if(group)throw Error('This voyage already belongs to '+group.name+'. Separate it there first.');
+    const samples=await fetchTrack(t),old=Passage.logOf(t),fields_=r=>JSON.stringify(Passage.boatFields(r));
+    if(old&&(old.boat||old.crew.length)&&fields_(old)!==fields_(target.row)&&!confirm('This voyage already has its own boat and crew. Replace them with those of '+target.name+'? Its notes and mileage stay.'))throw Error('The voyage was not added to '+target.name+'.');
+    const log=old||DeckLog.clean({from:target.plan?target.row.from:'',to:target.plan?target.row.to:'',date:date(samples[0].ts),days:0,miles:Number(analyse(samples).distance.toFixed(2)),planned:0});
+    await Passage.store([[Passage.tripKey(t),{...log,...Passage.boatFields(target.row),sailingTrip:{id:target.id,name:target.name}}]],target.plan);
+    if(same(current,t)){Passage.loadLog();await Together.forVoyage(t)}
+    msg(label(t).title+' is now part of '+target.name+'.');
+  };
+  let target=null;
+  importInto=next=>{
+    if($('logForm').dataset.dirty){msg('Save the open log entry first, then import.');return}
+    if(!next.row.boat){msg('Add the boat to this adventure first.');return}
+    target=next;$('gpxLeg').click();
+  };
+  $('gpxLeg').onchange=e=>importGpx(e.target,target);
+  $('gpxFile').onchange=e=>importGpx(e.target,null);
+  async function importGpx(input,target){
+    const file=input.files[0];if(!file)return;
+    if($('logForm').dataset.dirty&&!confirm('Your open log entry has unsaved changes. Import anyway and lose them?')){input.value='';return}
+    input.disabled=true;let sent=0,total=0;
     try{
       if(file.size>16*1024*1024)throw Error('Choose a GPX file under 16 MB.');
       msg('Reading GPS positions…');
       const {trip,points:data}=await DeckfinGPX.parse(await file.text(),file.name);
+      total=data.length;
       const entry={trip,source:'simulation',latest:data.at(-1).ts,count:data.length};
       const candidates=trips.filter(t=>label(t).kind==='GPX'&&t.count===data.length&&t.latest===entry.latest);
       for(const t of candidates){
         if(Atlas.sameFixes(await fetchTrack(t),data)){
-          showOverview(false);await select(t);msg('This track is already in your voyages.');return;
+          showOverview(false);await select(t);if(target)await intoAdventure(t,target);else msg('This track is already in your voyages.');return;
         }
       }
       if(archive){
@@ -776,10 +802,11 @@ if($('gpxFile')){
       const saved=trips.find(t=>same(t,entry));
       if(!saved||saved.count!==data.length)throw Error('Could not verify the imported track.');
       showOverview(false);await select(saved);
-      msg(archive?'Opened locally for this session only.':'GPX imported · '+sent.toLocaleString('en-US')+' points.');
-    }catch(error){msg(sent?'Import interrupted. Choose the same GPX to resume. '+error.message:error)}
+      if(target)await intoAdventure(saved,target);
+      else msg(archive?'Opened locally for this session only.':'GPX imported · '+sent.toLocaleString('en-US')+' points.');
+    }catch(error){msg(sent&&sent<(total||Infinity)?'Import interrupted. Choose the same GPX to resume. '+error.message:error)}
     finally{input.value='';input.disabled=false}
-  };
+  }
 }
 
 function repaint(){
@@ -793,7 +820,7 @@ for(const n of $('importMenu').querySelectorAll('input,button'))n.addEventListen
 document.addEventListener('click',e=>{if(!$('importMenu').contains(e.target))$('importMenu').open=false});
 if($('passage'))Passage.mount();
 if($('planDialog'))Planner.mount();
-if($('room')){Together.mount();Gallery.mount()}
+if($('room')){Together.mount();Debrief.mount();Itinerary.mount();Gallery.mount()}
 if(archive)$('passportTab').hidden=true;else Passport.mount();
 if(archive){
   $('auth').hidden=true;$('dashboard').hidden=false;

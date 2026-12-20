@@ -65,6 +65,7 @@ const Together=(()=>{
   }
   function draw(){
     const section=$('room');
+    if(!room){Debrief.draw();Itinerary.draw();Passport.offer()}
     section.hidden=$('roomHead').hidden=$('memoriesTab').hidden=!room;
     $('crewTab').hidden=room?.access!=='owner';
     if(!room)return;
@@ -85,8 +86,8 @@ const Together=(()=>{
     const first=room.legs[0],last=room.legs.at(-1),a=first?.start,b=last?.end;
     $('roomDates').textContent=a?(date(a)===date(b)?day.format(a):day.formatRange(a,b)):'';
     const mine=(atlasData&&rowsOf(room))||[],total=Activity.overview(mine);
-    $('roomFacts').textContent=[room.boat,room.legs.length+(room.legs.length===1?' passage':' passages'),mine.length?total.distance.toFixed(2)+' NM · '+duration(total.elapsed)+' at sea':''].filter(Boolean).join(' · ');
-    Gallery.cover();drawAtlas();Gallery.strip();
+    $('roomFacts').textContent=[room.boat,room.legs.length+room.manual.length+(room.legs.length+room.manual.length===1?' passage':' passages'),mine.length?Itinerary.totals().text+' · '+duration(total.elapsed)+(room.manual.length?' recorded':' at sea'):''].filter(Boolean).join(' · ');
+    Gallery.cover();drawAtlas();Gallery.strip();Debrief.draw();Itinerary.draw();Passport.offer();
     if(views.hidden&&points.length){drawChart();drawMap()}
   }
   let overviewRows=[];
@@ -305,5 +306,5 @@ const Together=(()=>{
     $('closeAccess').onclick=()=>$('accessDialog').close();
     $('accessDialog').onclose=()=>closed().catch(msg);
   }
-  return {mount,forVoyage,busy:()=>busyRoom||!!draft,act,nameOf,target:()=>target(room),keepDraft,snapshot,trips,track,show,refresh,manage,join,offer,viewKey};
+  return {mount,room:()=>room,own:async(name,data)=>{room=await send(name,{id:room.id,...data});draw()},forVoyage,busy:()=>busyRoom||!!draft||Debrief.busy()||Itinerary.busy()||Passport.busy(),act,nameOf,target:()=>target(room),keepDraft,snapshot,trips,track,show,refresh,manage,join,offer,viewKey};
 })();

@@ -84,13 +84,25 @@ GPS miles are estimates. Confirmed miles come from the person: the logbook check
 
 Ports are the points where voyages start and end, grouped within one nautical mile. The person names each once and chooses island and country, so no position is sent to a lookup service. People are matched by account across adventures, otherwise by name. Sailing CV opens the browser's print dialog, where it can be saved as PDF. Logbook CSV lists every voyage with its status.
 
+## Import, mark, share, keep
+
++ GPX leg on an adventure or a plan imports a file straight into it, with its boat and crew. In the replay of an adventure voyage the owner chooses Mark this moment and adds a title and a note. Numbered markers appear on the map, the chart and the Debrief list, and selecting one returns the replay to that moment. Markers are manual. The crew and guests read them, only the owner edits them, and they leave with their leg.
+
+Add to my logbook creates one personal entry linked to the shared voyage, without copying the track. Role, sea days, miles, night hours and reflections belong to that person. The skipper, the crew and account viewers never receive them. Opening it again edits the same entry. On their own voyages owners get My private notes, separate from the log notes that account viewers can read.
+
++ Leg without GPS adds a passage that only the logbook knows: date, ports, miles and, if known, hours. It appears among the legs as From logbook · no GPS, with its miles shown apart from GPS miles, and it gets no track and no speed. Each person confirms it for themselves. If the recording turns up, Edit lets it take the place of the typed leg and everyone keeps their own entry and notes. A past voyage can also move into an own adventure with Add to adventure. An adventure still needs at least one recorded leg. It cannot be taken apart while it holds legs without GPS. Photos taken on the day of such a leg, and on no track, are listed with it by date and stay off the map.
+
+Past experience covers voyages without GPS: typed by hand or imported from CSV. The importer recognises common RYA logbook headings, reads dates day first, names every row it cannot read and skips voyages that are already there. Copy AI prompt gives an assistant the exact structure. Entries on days with a recorded voyage wait until the person chooses Count it anyway. Photos of logbook pages are private, live in `logbook/` next to the database and are not part of the database backup.
+
+Run `python3 -B deckfin-cloud/seed_test_server.py 8799 --demo` for a labelled Little Mia demo. `node deckfin-cloud/test_flow.cjs` runs the whole path with three accounts.
+
 ## Account viewing
 
 Create a one-use invitation in Administration. After the friend registers, refresh Members and verify their identity separately. Select Share account on their row. Invites alone do not grant viewing access. A viewer can read and export current and future tracks and private log entries, see device names and status, and use replay. Use the account picker to return to their private workspace for uploads. Crew lists and permissions are independent. Revoke access to stop new reads. Previously saved files cannot be recalled.
 
 ## Deployment
 
-Run `python3 -B deckfin-cloud/service/test_sharing.py`, `python3 -B deckfin-cloud/service/test_adventures.py`, `python3 -B deckfin-cloud/service/test_photos.py`, `python3 -B deckfin-cloud/service/test_passport.py`, `python3 -B deckfin-cloud/test_package.py` and `node deckfin-cloud/test_sharing.cjs` and `node deckfin-cloud/test_crew.cjs` with jsdom 26 on NODE_PATH. Use DeployDeckfinTogether.command from the generated archive. It requires the existing SSH host configuration, the Planner release of both the UI and standalone Deckfin Cloud container. It stops before migration if the expected configuration differs.
+Run `python3 -B deckfin-cloud/service/test_sharing.py`, `python3 -B deckfin-cloud/service/test_adventures.py`, `python3 -B deckfin-cloud/service/test_photos.py`, `python3 -B deckfin-cloud/service/test_passport.py`, `python3 -B deckfin-cloud/service/test_journal.py`, `python3 -B deckfin-cloud/test_package.py` and `node deckfin-cloud/test_sharing.cjs` and `node deckfin-cloud/test_crew.cjs` with jsdom 26 on NODE_PATH. Use DeployDeckfinTogether.command from the generated archive. It requires the existing SSH host configuration, the Planner release of both the UI and standalone Deckfin Cloud container. It stops before migration if the expected configuration differs.
 
 The launcher verifies the running Cloud software, builds a replacement from the deployed image and tests schema initialization on a temporary database, then rehearses the migration on a copy of the live data. It saves an integrity-checked SQLite backup in the private VPS release directory and retains the old stopped container. The new service reuses the same volume. Only the dedicated Deckfin service restarts. A graceful frontend nginx reload refreshes its upstream address. The static release checks the existing UI, nginx configuration, tagged image and public routes before and after the swap.
 

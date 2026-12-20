@@ -1,0 +1,120 @@
+// One voyage, one shared replay, a logbook of your own. Three accounts, real GPX import.
+const {until,run,tiny,assert}=require('./ui_harness.cjs');
+const start=Date.UTC(2026,10,20,17);
+const gpx=(n=60,lat=28.2)=>'<?xml version="1.0"?><gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Training sail</name><trkseg>'+Array.from({length:n},(_,i)=>`<trkpt lat="${(lat+i*.0015).toFixed(6)}" lon="-16.6"><time>${new Date(start+i*60000).toISOString()}</time></trkpt>`).join('')+'</trkseg></trk></gpx>';
+run('import, mark, share and keep',async({base,page})=>{
+  const win=p=>p.$('debrief').ownerDocument.defaultView;
+  const pick=(p,id,...files)=>{
+    const input=p.$(id);Object.defineProperty(input,'files',{value:files,configurable:true});Object.defineProperty(input,'value',{value:'',writable:true,configurable:true});
+    return input.onchange({target:input});
+  };
+  const file=(p,name,text)=>{const f=new (win(p).File)([text],name);f.text=async()=>text;f.arrayBuffer=async()=>new TextEncoder().encode(text).buffer;return f};
+  const button=(p,id,text)=>[...p.$(id).querySelectorAll('button')].find(b=>b.textContent===text);
+  const skipper=await page();await until('sign in',()=>!skipper.$('auth').hidden);await skipper.auth('adrian');
+  await until('ready',()=>!skipper.$('boatCrew').disabled);skipper.$('overviewTab').click();
+  await until('adventure',()=>button(skipper,'routes','+ GPX leg'));
+
+  // 1. A broken file changes nothing. A good one becomes a leg of the open adventure.
+  button(skipper,'routes','+ GPX leg').click();await pick(skipper,'gpxLeg',file(skipper,'bad.gpx','<gpx><trk>'));
+  assert.match(skipper.text('message'),/Invalid GPX|Expected GPX|No timestamped/);
+  await pick(skipper,'gpxLeg',file(skipper,'nozone.gpx',gpx().replaceAll('.000Z','')));assert.match(skipper.text('message'),/UTC offset/);
+  assert.equal((await fetch(new URL('api/trips',base),{headers:{Cookie:skipper.jar.cookie}}).then(r=>r.json())).length,3);
+  button(skipper,'routes','+ GPX leg').click();await pick(skipper,'gpxLeg',file(skipper,'sail.gpx',gpx()));
+  assert.match(skipper.text('message'),/Training sail is now part of Winter in the Canaries/);
+  await pick(skipper,'gpxLeg',file(skipper,'sail.gpx',gpx()));assert.match(skipper.text('message'),/already in Winter/);
+  assert.match(skipper.text('totals'),/Distance.*NM/);assert.match(skipper.text('scope'),/calculated from GPS positions/);
+  assert.doesNotMatch(skipper.text('bearings'),/HDT/);assert.match(skipper.text('bearings'),/COG/);
+  assert.doesNotMatch(skipper.text('sensors'),/wind|depth|heading/i,'No invented instruments');
+
+  // 2. Mark a moment and return to it.
+  await until('debrief',()=>!skipper.$('debrief').hidden&&!skipper.$('addMarker').hidden);
+  const scrub=skipper.$('scrub');scrub.value=20;scrub.oninput();const moment=skipper.text('timestamp');
+  skipper.$('addMarker').click();const m=skipper.$('markerForm').elements;
+  m.namedItem('title').value='We took a reef <b>here</b>';m.note.value='Earlier next time?';skipper.$('markerForm').requestSubmit();
+  await until('marker',()=>!skipper.$('markerDialog').open&&skipper.$('markerList').querySelector('.markerGo'));
+  scrub.value=50;scrub.oninput();assert.notEqual(skipper.text('timestamp'),moment);
+  skipper.$('markerList').querySelector('.markerGo').click();assert.equal(skipper.text('timestamp'),moment);
+
+  // 3. Invite through the existing flow.
+  skipper.$('crewTab').click();await until('access',()=>skipper.$('accessDialog').open);
+  const f=skipper.$('accessForm').elements;f.who.value=[...f.who.options].find(o=>o.text.startsWith('Ana')).value;f.who.onchange();f.ownerName.value='Adrian';
+  skipper.$('accessForm').requestSubmit();const link=await until('link',()=>skipper.$('accessLink').querySelector('input')?.value);skipper.$('accessDialog').close();
+  const ana=await page({},'#'+link.split('#')[1]);await until('join',()=>!ana.$('authSwitch').hidden);await ana.auth('ana');
+  await until('shared legs',()=>ana.$('routes').querySelectorAll('.legLink').length===3);
+  [...ana.$('routes').querySelectorAll('.legLink')].find(n=>/Training sail/.test(n.textContent)).click();
+  await until('shared marker',()=>ana.$('markerList').querySelector('.markerGo'));
+  ana.$('markerList').querySelector('.markerGo').click();assert.equal(ana.text('timestamp'),moment);
+  assert.match(ana.text('markerList'),/We took a reef <b>here<\/b>.*Earlier next time/);assert.equal(ana.$('markerList').querySelector('b'),null);
+  assert.ok(ana.$('addMarker').hidden&&!button(ana,'markerList','Edit')&&ana.$('imports').hidden&&ana.$('boatCrew').hidden);
+
+  // 4. Her own logbook entry, linked to the shared voyage, private, once.
+  const before=(await (await fetch(new URL('api/trips',base),{headers:{Cookie:ana.jar.cookie}})).json()).length;
+  await until('offer',()=>ana.text('myLog')==='Add to my logbook');
+  for(let i=0;i<2;i++){
+    ana.$('myLog').click();await until('entry',()=>ana.$('claimDialog').open);
+    const c=ana.$('claimForm').elements;
+    if(!i){assert.match(ana.text('nightHint'),/suggest/);c.role.value='Watch leader';c.night.value='0.75';c.notes.value='PRIVATE: I froze at the tack'}
+    else assert.deepEqual([c.role.value,c.night.value,c.notes.value],['Watch leader','0.75','PRIVATE: I froze at the tack']);
+    ana.$('claimForm').requestSubmit();await until('saved',()=>!ana.$('claimDialog').open&&ana.text('myLog')==='In my logbook ✓');
+  }
+  assert.equal((await (await fetch(new URL('api/trips',base),{headers:{Cookie:ana.jar.cookie}})).json()).length,before,'The track is not copied');
+  ana.$('passportTab').click();await until('passport',()=>/PRIVATE: I froze/.test(ana.text('history')));
+  assert.equal([...ana.$('history').querySelectorAll('.historyRow')].filter(n=>/Training sail/.test(n.textContent)).length,1);
+
+  // The skipper cannot read it, a third account reaches nothing.
+  const id='123e4567-e89b-42d3-a456-426614174000',get=(jar,path)=>fetch(new URL('api/'+path,base),{headers:{Cookie:jar.cookie}}).then(async r=>[r.status,await r.text()]);
+  for(const path of ['adventure?id='+id,'passport','logbook','admin'])assert.doesNotMatch((await get(skipper.jar,path))[1],/froze/,path);
+  skipper.$('passportTab').click();await until('skipper passport',()=>/Training sail/.test(skipper.text('history')));assert.doesNotMatch(skipper.text('passport'),/froze/);
+  const bob=await page();await until('sign in',()=>!bob.$('auth').hidden);await bob.auth('bob');
+  await until('bob',()=>!bob.$('dashboard').hidden&&bob.text('workspaceTitle')==='Your voyages');
+  const leg=JSON.parse((await get(ana.jar,'adventure?owner=1&id='+id))[1]).legs[0].leg;
+  for(const path of ['adventure?owner=1&id='+id,'adventure-track?owner=1&id='+id+'&leg='+leg])assert.equal((await get(bob.jar,path))[0],404);
+  assert.equal((await get(bob.jar,'trips?owner=1'))[0],403);
+  const direct=await page(bob.jar,'?view=a-1-'+id);await until('direct link shows his own account',()=>direct.text('workspaceTitle')==='Your voyages');
+  assert.doesNotMatch(direct.$('dashboard').textContent,/Canaries|reef/);
+
+  // A leg only the logbook knows: shown to the crew, confirmed by each person for themselves.
+  skipper.$('overviewTab').click();await until('itinerary',()=>!skipper.$('itinerary').hidden&&skipper.$('itineraryList').children.length===3&&/NM GPS/.test(skipper.text('itineraryTotal')));
+  const gps=+skipper.text('itineraryTotal').match(/[\d.]+/)[0];
+  skipper.$('addManual').click();const l=skipper.$('manualForm').elements;
+  for(const [k,v] of Object.entries({from:'Masca',to:'Las Galletas',date:'2026-12-06',miles:'25'}))l.namedItem(k).value=v;
+  skipper.$('manualForm').requestSubmit();
+  await until('own entry offered',()=>!skipper.$('manualDialog').open&&skipper.$('claimDialog').open);
+  assert.equal(skipper.$('claimForm').elements.miles.value,'25');assert.match(skipper.text('nightHint'),/Not recorded/);
+  skipper.$('claimForm').requestSubmit();await until('logged',()=>!skipper.$('claimDialog').open&&button(skipper,'itineraryList','In my logbook ✓'));
+  assert.equal(skipper.text('itineraryTotal'),(gps+25).toFixed(2)+' NM · '+gps.toFixed(2)+' GPS + 25 logbook');
+  assert.match(skipper.text('itineraryList'),/Masca – Las Galletas.*25 NM.*From logbook · no GPS/);assert.match(skipper.text('roomFacts'),/4 passages/);
+  assert.equal(skipper.$('routes').querySelectorAll('.adventure .legLink').length,3,'No track is invented');
+  ana.$('overviewTab').click();ana.$('room').ownerDocument.dispatchEvent(new (win(ana).Event)('visibilitychange'));
+  await until('crew sees it',()=>/Masca – Las Galletas/.test(ana.text('itineraryList')));
+  assert.ok(ana.$('addManual').hidden&&!button(ana,'itineraryList','Edit'));
+  button(ana,'itineraryList','Add to my logbook').click();await until('claim',()=>ana.$('claimDialog').open);
+  ana.$('claimForm').elements.notes.value='PRIVATE: seasick';ana.$('claimForm').requestSubmit();
+  await until('crew logged',()=>!ana.$('claimDialog').open&&button(ana,'itineraryList','In my logbook ✓'));
+  for(const path of ['adventure?id='+id,'passport'])assert.doesNotMatch((await get(skipper.jar,path))[1],/seasick/);
+  assert.doesNotMatch((await get(bob.jar,'passport'))[1],/Masca/);
+  // A photo of that day belongs to the leg, without a place on the map.
+  const shot=new (win(ana).File)([new (win(ana).Uint8Array)([...tiny,7])],'day.jpg',{type:'image/jpeg'});
+  await pick(ana,'photoFiles',shot);await until('photo read',()=>ana.$('photoDialog').open&&!ana.$('sendPhotos').disabled);ana.$('photoPick').requestSubmit();
+  await until('photo added',()=>!ana.$('photoDialog').open&&ana.$('memoryList').querySelector('.photoOpen'));
+  ana.$('memoryList').querySelector('.photoOpen').click();const when=ana.$('photoForm').elements;when.taken.value='2026-12-06T17:56:00';when.place.value='track';ana.$('photoForm').requestSubmit();
+  await until('tied to the leg',()=>/Masca – Las Galletas \(same day\)/.test(ana.text('viewMeta'))&&/No location/.test(ana.text('viewMeta')));
+  ana.$('photoView').close();assert.equal(ana.$('itineraryList').querySelectorAll('.typed .legShots button').length,1);
+  ana.$('passportTab').click();await until('in the passport',()=>/Masca – Las Galletas.*25.00 NM.*Confirmed/.test(ana.text('history')));
+
+  // Past experience: by hand, from CSV, and a private page.
+  ana.$('importPast').click();ana.$('csvPrompt').click();await until('prompt',()=>/Prompt copied/.test(ana.text('csvSummary')));assert.match(win(ana).copied,/Never invent/);
+  const csv='Date,Boat,From,To,Role,Days,Miles\n06/07/2019,Wild Rose,Split,Vis,Crew,7,145\n31/02/2020,Bad,,,Crew,1,10\n';
+  for(const expected of [/1 past voyages imported/,/0 past voyages imported. 1 were already there/]){
+    ana.$('importPast').click();await pick(ana,'csvFile',file(ana,'rya.csv',csv));
+    assert.match(ana.text('csvSummary'),/1 voyage ready, 145.0 NM. 1 rows need attention/);assert.match(ana.text('csvErrors'),/Row 3/);
+    ana.$('csvImport').click();await until('imported',()=>expected.test(ana.text('pastStatus')));
+  }
+  assert.match(ana.text('history'),/Split – Vis.*Logged by you/);
+  const W=win(ana),photo=new W.File([new W.Uint8Array(tiny)],'page.jpg',{type:'image/jpeg'});
+  await pick(ana,'pageFiles',photo);await until('page',()=>ana.$('pageGrid').children.length===1&&/1 page added/.test(ana.text('pastStatus')));
+  ana.$('pageGrid').firstElementChild.click();ana.$('pageEntry').click();assert.ok(ana.$('pastDialog').open&&!ana.$('pastPage').hidden);
+  const p=ana.$('pastForm').elements;p.start.value=p.end.value='2018-05-01';p.namedItem('boat').value='Dinghy';p.days.value='1';p.miles.value='6';ana.$('pastForm').requestSubmit();
+  await until('past entry',()=>!ana.$('pastDialog').open&&/Dinghy/.test(ana.text('history')));
+  assert.match(ana.text('cv'),/Split – Vis/);
+});

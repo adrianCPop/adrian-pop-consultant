@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 from http.cookies import SimpleCookie
 from contextlib import contextmanager
-import adventures, photos, passport
+import adventures, photos, passport, journal
 ROOT=Path(__file__).parent
 DB=os.getenv('DECKFIN_DB','/data/deckfin.sqlite3')
 ORIGIN=os.getenv('DECKFIN_ORIGIN','https://adrianpop.tech')
@@ -32,7 +32,7 @@ def init():
   CREATE TABLE IF NOT EXISTS logbook(uid INTEGER NOT NULL,key TEXT NOT NULL,row TEXT NOT NULL,version INTEGER NOT NULL,PRIMARY KEY(uid,key));
   CREATE TABLE IF NOT EXISTS plans(uid INTEGER NOT NULL,id TEXT NOT NULL,row TEXT NOT NULL,version INTEGER NOT NULL,PRIMARY KEY(uid,id));
   """)
-  adventures.init(c);photos.init(c);passport.init(c)
+  adventures.init(c);photos.init(c);passport.init(c);journal.init(c)
   admins=c.execute("SELECT id FROM users WHERE role='admin' AND active=1").fetchall()
   if len(admins)==1:
    for row in c.execute("SELECT hash FROM invites WHERE role='member' AND used=0 AND expires>?",(int(time.time()),)).fetchall():
@@ -108,8 +108,8 @@ class H(BaseHTTPRequestHandler):
     try:self.send(200,adventures.get(c,u,name,parse_qs(urlsplit(self.path).query,keep_blank_values=True)))
     except adventures.Refused as e:self.err(e.status,str(e))
     return
-   if name=='photo':
-    try:f,tag=photos.image(sys.modules[__name__],c,u,parse_qs(urlsplit(self.path).query,keep_blank_values=True))
+   if name in ('photo','log-photo'):
+    try:f,tag=(photos if name=='photo' else journal).image(sys.modules[__name__],c,u,parse_qs(urlsplit(self.path).query,keep_blank_values=True))
     except adventures.Refused as e:self.err(e.status,str(e));return
     # Browsers may keep the image but must ask again, so access is checked on every view.
     if self.headers.get('If-None-Match')==tag:self.send(304,headers=[('ETag',tag)],cache='private, no-cache');return
@@ -157,7 +157,7 @@ class H(BaseHTTPRequestHandler):
   if not path.startswith(BASE+'api/'):self.err(404,'Not found');return
   action=path[len(BASE+'api/'):]
   if action!='ingest' and (self.headers.get('Origin')!=ORIGIN or self.headers.get('X-Deckfin')!='1'):self.err(403,'Invalid origin');return
-  if action=='photo-upload' and self.headers.get_content_type()=='application/x-deckfin-photo':
+  if action in ('photo-upload','page-upload') and self.headers.get_content_type()=='application/x-deckfin-photo':
    size=int(self.headers.get('Content-Length',0))
    if not 0<size<=photos.MAX_BODY:self.err(413,'Invalid request size');return
    with db() as c:
@@ -167,7 +167,7 @@ class H(BaseHTTPRequestHandler):
    with db() as c:
     u=self.user(c)
     if not u:self.err(401,'Sign in required');return
-    try:self.send(200,photos.upload(sys.modules[__name__],c,u,body))
+    try:self.send(200,(photos if action=='photo-upload' else journal).upload(sys.modules[__name__],c,u,body))
     except adventures.Refused as e:self.err(e.status,str(e))
    return
   if self.headers.get_content_type()!='application/json':self.err(415,'JSON required');return
@@ -358,6 +358,10 @@ class H(BaseHTTPRequestHandler):
      for field in ('crewMood','crewMoment'):
       if field not in row and field in previous:row[field]=previous[field]
      existing[key]=row
+    left={row['sailingTrip']['id'] for row in existing.values() if row.get('sailingTrip')}
+    for ident in affected-left:
+     if c.execute('SELECT 1 FROM manual_legs WHERE owner=? AND adventure=?',(u['id'],ident)).fetchone():
+      c.rollback();self.err(409,'This adventure still has legs without GPS. Remove them before taking it apart.');return
     groups={}
     for row in existing.values():
      trip=row.get('sailingTrip')

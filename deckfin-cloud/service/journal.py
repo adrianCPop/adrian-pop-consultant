@@ -1,0 +1,241 @@
+"""A person's own logbook beyond GPS: past experience and photographed pages.
+
+Nothing here is ever shown to another account, including adventure owners and
+account viewers.
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import uuid
+from datetime import date
+from pathlib import Path
+
+import photos
+from adventures import Refused, identifier, whole
+
+ROLES = ('Crew', 'Watch leader', 'Skipper')
+TEXT = {'boat': 100, 'boatModel': 100, 'from': 100, 'to': 100, 'notes': 1500}
+FIELDS = {'start', 'end', *TEXT, 'boatLength', 'role', 'days', 'miles', 'planned', 'night', 'tidal', 'small', 'overnight', 'separate', 'page'}
+
+
+def init(c):
+    c.executescript("""
+  CREATE TABLE IF NOT EXISTS experience(id TEXT PRIMARY KEY,uid INTEGER NOT NULL REFERENCES users(id),digest TEXT NOT NULL,origin TEXT NOT NULL,row TEXT NOT NULL,version INTEGER NOT NULL,UNIQUE(uid,digest));
+  CREATE TABLE IF NOT EXISTS experience_moved(uid INTEGER NOT NULL,digest TEXT NOT NULL,PRIMARY KEY(uid,digest));
+  CREATE TABLE IF NOT EXISTS log_pages(id TEXT PRIMARY KEY,uid INTEGER NOT NULL REFERENCES users(id),digest TEXT NOT NULL,leg TEXT,width INTEGER NOT NULL,height INTEGER NOT NULL,bytes INTEGER NOT NULL,created INTEGER NOT NULL,UNIQUE(uid,digest));
+  """)
+
+
+def number(value, limit):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= limit:
+        raise ValueError()
+    return value
+
+
+def entry(c, u, row):
+    if not isinstance(row, dict) or set(row) != FIELDS or row['role'] not in ROLES:
+        raise ValueError()
+    out = {}
+    for k in ('start', 'end'):
+        if not isinstance(row[k], str) or not re.fullmatch(r'\d{4}-\d\d-\d\d', row[k]) or not '1950' <= row[k][:4] <= '2100':
+            raise ValueError()
+        date.fromisoformat(row[k])
+        out[k] = row[k]
+    if out['end'] < out['start']:
+        raise ValueError()
+    for k, limit in TEXT.items():
+        if not isinstance(row[k], str) or len(row[k].strip()) > limit:
+            raise ValueError()
+        out[k] = row[k].strip()
+    if whole(row['days']) > 366 or any(not isinstance(row[k], bool) for k in ('tidal', 'small', 'overnight', 'separate')):
+        raise ValueError()
+    out.update({k: row[k] for k in ('role', 'days', 'tidal', 'small', 'overnight', 'separate')})
+    out.update(miles=number(row['miles'], 50000), planned=number(row['planned'], 50000), night=number(row['night'], 8784), boatLength=number(row['boatLength'], 200))
+    out['page'] = row['page']
+    if row['page'] is not None and not c.execute('SELECT 1 FROM log_pages WHERE id=? AND uid=?', (identifier(row['page']), u['id'])).fetchone():
+        raise ValueError()
+    return out
+
+
+def same(row):
+    """The sail itself, so importing one file twice adds nothing."""
+    parts = [row[k].casefold() if isinstance(row[k], str) else float(row[k]) for k in ('start', 'end', 'boat', 'from', 'to', 'miles', 'days')]
+    return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()
+
+
+def save(app, c, u, data):
+    """One edit, or a batch of new entries. A batch is all or nothing."""
+    if set(data) - {'account', 'entries'} or not isinstance(data['entries'], list) or not 1 <= len(data['entries']) <= 500:
+        raise ValueError()
+    if c.execute('SELECT count(*) FROM experience WHERE uid=?', (u['id'],)).fetchone()[0] + sum(isinstance(x, dict) and x.get('id') is None for x in data['entries']) > 5000:
+        raise Refused(409, 'Up to 5,000 past voyages fit in a logbook')
+    skipped = 0
+    for item in data['entries']:
+        if not isinstance(item, dict) or set(item) != {'id', 'version', 'row'}:
+            raise ValueError()
+        row, version = entry(c, u, item['row']), whole(item['version'])
+        twin = c.execute('SELECT id FROM experience WHERE uid=? AND digest=?', (u['id'], same(row))).fetchone()
+        if item['id'] is None:
+            # A row corrected after its import is still the same row of the same file.
+            if twin or c.execute('SELECT 1 FROM experience WHERE uid=? AND origin=? UNION SELECT 1 FROM experience_moved WHERE uid=? AND digest=?', (u['id'], same(row)) * 2).fetchone():
+                skipped += 1
+                continue
+            c.execute('INSERT INTO experience VALUES(?,?,?,?,?,1)', (str(uuid.uuid4()), u['id'], same(row), same(row), json.dumps(row, allow_nan=False)))
+            continue
+        old = c.execute('SELECT version FROM experience WHERE id=? AND uid=?', (identifier(item['id']), u['id'])).fetchone()
+        if not old:
+            raise Refused(404, 'Entry not found')
+        if old['version'] != version:
+            raise Refused(409, 'This entry changed. Reload before saving.')
+        if twin and twin['id'] != item['id']:
+            raise Refused(409, 'Another entry already describes this voyage')
+        c.execute('UPDATE experience SET digest=?,row=?,version=version+1 WHERE id=?', (same(row), json.dumps(row, allow_nan=False), item['id']))
+    import passport
+    return lambda: {**passport.view(c, u), 'skipped': skipped}
+
+
+def delete(app, c, u, data):
+    if set(data) != {'account', 'id'}:
+        raise ValueError()
+    if not c.execute('DELETE FROM experience WHERE id=? AND uid=?', (identifier(data['id']), u['id'])).rowcount:
+        raise Refused(404, 'Entry not found')
+    import passport
+    return passport.after(c, u)
+
+
+def into_adventure(app, c, u, data):
+    """Turn a past voyage into a leg without GPS of an own adventure, with its log and notes."""
+    import adventures
+    import passport
+    if set(data) != {'account', 'id', 'adventure'}:
+        raise ValueError()
+    ident = identifier(data['adventure'])
+    adventures.access(c, u, u['id'], ident)
+    found = c.execute('SELECT * FROM experience WHERE id=? AND uid=?', (identifier(data['id']), u['id'])).fetchone()
+    if not found:
+        raise Refused(404, 'Entry not found')
+    row = json.loads(found['row'])
+    if not row['from'] or not row['to']:
+        raise Refused(409, 'Add where this voyage started and ended first')
+    leg = adventures.add_manual(c, u['id'], ident, {'date': row['start'], 'end': row['end'], 'from': row['from'], 'to': row['to'], 'miles': row['miles'], 'hours': None, 'night': row['night'] or None, 'note': ''})
+    log = {k: row[k] for k in ('role', 'days', 'miles', 'planned', 'tidal', 'small', 'overnight')}
+    c.execute('INSERT INTO passport_legs VALUES(?,?,1,?,NULL,?,1)', (u['id'], leg, json.dumps(log), json.dumps({'night': row['night'] or None, 'notes': row['notes']})))
+    passport.keep(c, u, leg)
+    if row['page']:
+        c.execute('UPDATE log_pages SET leg=? WHERE id=? AND uid=?', (leg, row['page'], u['id']))
+    for digest in {found['digest'], found['origin']}:
+        c.execute('INSERT OR IGNORE INTO experience_moved VALUES(?,?)', (u['id'], digest))
+    c.execute('DELETE FROM experience WHERE id=?', (found['id'],))
+    return passport.after(c, u)
+
+
+def past(c, u, legs):
+    """Past voyages as passport items. Days that a recording already covers wait for a decision."""
+    # A typed leg only stands in the way when it looks like the same passage.
+    recorded = {d for x in legs if x['counts'] and not x['manual'] for d in covered_days(x)}
+    typed = [(covered_days(x), x) for x in legs if x['counts'] and x['manual']]
+    result = []
+    for x in c.execute('SELECT * FROM experience WHERE uid=?', (u['id'],)):
+        row = json.loads(x['row'])
+        first, last = date.fromisoformat(row['start']), date.fromisoformat(row['end'])
+        clash = any(first <= d <= last for d in recorded) or any(
+            any(first <= d <= last for d in days) and (abs(x['typed']['miles'] - row['miles']) <= .1 * row['miles'] or (x['from'].casefold(), x['to'].casefold()) == (row['from'].casefold(), row['to'].casefold())) for days, x in typed)
+        counts = row['separate'] or not clash
+        at = (first.toordinal() - 719163) * 86400000
+        result.append({'leg': x['id'], 'own': False, 'kept': False, 'past': True, 'manual': False, 'typed': None, 'title': ' – '.join(v for v in (row['from'], row['to']) if v) or row['boat'] or 'Past voyage', 'adventure': None, 'date': row['start'], 'endDate': row['end'],
+                       **{k: row[k] for k in ('boat', 'boatModel', 'boatLength', 'from', 'to', 'role')}, 'crew': [], 'aboard': True, 'version': x['version'], 'row': row, 'sameDays': clash,
+                       'log': {k: row[k] for k in ('role', 'days', 'miles', 'planned', 'tidal', 'small', 'overnight')}, 'journal': None, 'start': at, 'end': at + (last - first).days * 86400000, 'gps': 0, 'gpsDays': 0, 'overlap': None, 'counts': counts,
+                       'distance': 0, 'elapsed': 0, 'gpsNight': 0, 'nightMs': row['night'] * 3600000 if counts else 0, 'peak': None, 'days': {}, 'line': [], 'startAt': None, 'endAt': None, 'confirmed': row['miles'] if counts else 0})
+    return result
+
+
+def covered_days(leg):
+    first, last = (719163 + int(leg[k] // 86400000) for k in ('start', 'end'))
+    return [date.fromordinal(d) for d in range(first, min(last, first + 400) + 1)]
+
+
+# Photographed pages ----------------------------------------------------------
+def folder(app):
+    path = Path(app.DB).parent / 'logbook'
+    path.mkdir(mode=0o700, exist_ok=True)
+    return path
+
+
+def pages(c, u):
+    return [dict(x) for x in c.execute('SELECT id,leg,width,height,created FROM log_pages WHERE uid=? ORDER BY created,rowid', (u['id'],))]
+
+
+def own_leg(c, u, leg):
+    import passport
+    if leg is not None and (not isinstance(leg, str) or leg not in {x[0] for x in passport.reach(c, u)}):
+        raise Refused(404, 'Voyage not found')
+    return leg
+
+
+def upload(app, c, u, body):
+    data, thumb, full = photos.unpack(body)
+    if data.get('account') != u['email']:
+        raise Refused(403, 'Account mismatch')
+    if set(data) != {'account', 'digest', 'leg'} or not isinstance(data['digest'], str) or not re.fullmatch(r'[a-f0-9]{64}', data['digest']) or len(thumb) > photos.MAX_THUMB:
+        raise ValueError()
+    thumb, _, _ = photos.clean_jpeg(thumb, 640)
+    full, width, height = photos.clean_jpeg(full, 4096)
+    if not app.rate('photo:' + str(u['id']), 120, 60):
+        raise Refused(429, 'Too many photos at once. Try again in a minute.')
+    target = folder(app)
+    if shutil.disk_usage(target).free < photos.KEEP_FREE:
+        raise Refused(507, 'Photo storage is full')
+    leg = own_leg(c, u, data['leg'])
+    page, written, total = str(uuid.uuid4()), [], len(full) + len(thumb)
+    c.execute('BEGIN IMMEDIATE')
+    try:
+        if c.execute('SELECT 1 FROM log_pages WHERE uid=? AND digest=?', (u['id'], data['digest'])).fetchone():
+            raise Refused(409, 'Already added')
+        if c.execute('SELECT count(*) FROM log_pages WHERE uid=?', (u['id'],)).fetchone()[0] >= 1000 or photos.used(c, u['id']) + total > photos.PER_AUTHOR_BYTES:
+            raise Refused(409, 'Your photo storage is full')
+        c.execute("INSERT INTO log_pages VALUES(?,?,?,?,?,?,?,CAST(strftime('%s','now') AS INTEGER))", (page, u['id'], data['digest'], leg, width, height, total))
+        for name, content in ((page + '.t.jpg', thumb), (page + '.jpg', full)):
+            path = target / name
+            written.append(path)
+            with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as f:
+                f.write(content)
+        c.commit()
+    except BaseException:
+        c.rollback()
+        for path in written:
+            path.unlink(missing_ok=True)
+        raise
+    return {'id': page}
+
+
+def image(app, c, u, query):
+    if set(query) != {'id', 'size'} or any(len(v) != 1 for v in query.values()) or query['size'][0] not in ('thumb', 'full'):
+        raise Refused(400, 'Invalid query')
+    try:
+        ident = identifier(query['id'][0])
+    except ValueError:
+        raise Refused(400, 'Invalid photo')
+    path = folder(app) / (ident + ('.t.jpg' if query['size'][0] == 'thumb' else '.jpg'))
+    if not c.execute('SELECT 1 FROM log_pages WHERE id=? AND uid=?', (ident, u['id'])).fetchone() or not path.is_file():
+        raise Refused(404, 'Photo not found')
+    return path, f'"{path.name}"'
+
+
+def delete_page(app, c, u, data):
+    if set(data) != {'account', 'id'}:
+        raise ValueError()
+    ident = identifier(data['id'])
+    if not c.execute('DELETE FROM log_pages WHERE id=? AND uid=?', (ident, u['id'])).rowcount:
+        raise Refused(404, 'Photo not found')
+    # Entries written from this page stay.
+    c.execute("UPDATE experience SET row=json_set(row,'$.page',NULL) WHERE uid=? AND json_extract(row,'$.page')=?", (u['id'], ident))
+    c.commit()
+    for suffix in ('.jpg', '.t.jpg'):
+        (folder(app) / (ident + suffix)).unlink(missing_ok=True)
+    import passport
+    return passport.after(c, u)
+
+
+WRITES = {'experience-save': save, 'experience-delete': delete, 'experience-move': into_adventure, 'page-delete': delete_page}

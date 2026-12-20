@@ -9,7 +9,7 @@ def package(out):
     service=out/'service'
     service.mkdir(exist_ok=True)
     files=[out/line.split()[1] for line in (out/'SHA256SUMS').read_text().splitlines()]
-    for name in ['server.py','adventures.py','photos.py','passport.py','update.sh','restore.sh']:
+    for name in ['server.py','adventures.py','photos.py','passport.py','journal.py','update.sh','restore.sh']:
         copyfile(base/'service'/name,service/name)
         files.append(service/name)
     launch=out/'DeployDeckfinActivity.command'

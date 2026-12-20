@@ -238,6 +238,11 @@ def image(app, c, u, query):
 
 
 # Writing ---------------------------------------------------------------------
+def used(c, uid):
+    """One storage allowance per person for shared photos and private pages."""
+    return sum(c.execute(f'SELECT coalesce(sum(bytes),0) FROM {t} WHERE {who}=?', (uid,)).fetchone()[0] for t, who in (('photos', 'author'), ('log_pages', 'uid')))
+
+
 def unpack(body):
     """4-byte length + JSON, 4-byte length + thumbnail, then the image."""
     parts, at = [], 0
@@ -282,7 +287,7 @@ def upload(app, c, u, body):
         if c.execute('SELECT count(*) FROM photos WHERE owner=? AND adventure=?', (owner, ident)).fetchone()[0] >= PER_ADVENTURE:
             raise Refused(409, 'This adventure has reached its limit of photos')
         total = len(full) + len(thumb)
-        if c.execute('SELECT coalesce(sum(bytes),0) FROM photos WHERE author=?', (u['id'],)).fetchone()[0] + total > PER_AUTHOR_BYTES:
+        if used(c, u['id']) + total > PER_AUTHOR_BYTES:
             raise Refused(409, 'Your photo storage is full')
         c.execute('INSERT INTO photos(id,owner,adventure,author,digest,taken,place,lat,lon,caption,private,width,height,bytes,created,version) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)', (photo, owner, ident, u['id'], data['digest'], *fields, width, height, total, int(time.time())))
         for name, content in ((photo + '.t.jpg', thumb), (photo + '.jpg', full)):

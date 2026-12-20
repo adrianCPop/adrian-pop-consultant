@@ -8,7 +8,7 @@ DAY = 1796461200000  # 2026-12-05 09:00 UTC
 GPX = 'GPX 2026-12-05 09:00 UTC {} 0123456789abcdef'
 
 
-class PassportTests(Base):
+class Sailed(Base):
     def setUp(self):
         super().setUp()
         with self.app.db() as c:
@@ -36,10 +36,12 @@ class PassportTests(Base):
     def total(self, data, field='distance'):
         return round(sum(x[field] for x in data['legs']), 3)
 
-    def claim(self, leg, who='member', version=0, aboard=True, log=True, **changes):
+    def claim(self, leg, who='member', version=0, aboard=True, log=True, journal=None, **changes):
         entry = {'role': 'Crew', 'days': 1, 'miles': 12.5, 'planned': 0, 'tidal': True, 'small': True, 'overnight': False, **changes}
-        return self.post('passport-leg', who, leg=leg, version=version, aboard=aboard, log=entry if log else None)
+        return self.post('passport-leg', who, leg=leg, version=version, aboard=aboard, log=entry if log else None, journal=journal)
 
+
+class PassportTests(Sailed):
     def test_own_voyages_count_and_demos_do_not(self):
         data = self.passport()
         self.assertEqual([x['title'] for x in data['legs']], ['Morning', 'Second'])
@@ -212,4 +214,5 @@ class PassportTests(Base):
 
 del Base
 if __name__ == '__main__':
+    del Sailed
     unittest.main()

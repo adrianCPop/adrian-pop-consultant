@@ -113,7 +113,8 @@ const Adventures=(()=>{
       });
       const actions=el('div','','actions');
       const share=button('Invite crew',()=>Together.manage(group.id));
-      share.className='shareAdventure';edit.className='editAdventure';again.className='copyPlan';actions.append(share,edit,again);card.append(actions);
+      share.className='shareAdventure';
+      const add=button('+ GPX leg',()=>importInto({id:group.id,name:group.name,row:log}));add.className='addLeg';edit.className='editAdventure';again.className='copyPlan';actions.append(share,add,edit,again);card.append(actions);
     }
     if(allowFocus){
       const zoom=button('Show on map',()=>{$('tripFilter').value=group.id;return loadOverview()});

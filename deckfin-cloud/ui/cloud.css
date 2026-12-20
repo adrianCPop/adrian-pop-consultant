@@ -404,3 +404,22 @@ input{accent-color:var(--teal)}
 #cv{display:none}
 @media(max-width:760px){.passportGrid{grid-template-columns:minmax(0,1fr)}.historyRow{flex-wrap:wrap}.historyRow .actions{flex:1 0 100%}.stamp{width:96px}#viewTabs button{font-size:11px;letter-spacing:-.2px}}
 @media print{body.cvPrint>*:not(#cv){display:none!important}body.cvPrint{background:#fff;color:#111;padding:0}body.cvPrint #cv{display:block;font:11px/1.45 system-ui,sans-serif;color:#111}#cv h1{font-size:26px;letter-spacing:-.6px;margin:0}#cv h2{font-size:15px;margin:18px 0 6px}#cv table{width:100%;border-collapse:collapse}#cv :is(th,td){text-align:left;padding:4px 6px;border-bottom:1px solid #ccc;vertical-align:top}#cv tr{break-inside:avoid}#cv thead{display:table-header-group}}
+#debrief{margin-top:12px;padding:14px 16px;border:1px solid var(--border);border-radius:14px;background:var(--panel)}#debrief h3{margin:0;font-size:17px}
+#markerList{list-style:none;margin:10px 0 0;padding:0}#markerList li{display:flex;justify-content:space-between;align-items:start;gap:10px;border-top:1px solid var(--border);padding:8px 0}#markerList li>div{flex:1;min-width:0}#markerList p{margin:4px 0 4px 34px;white-space:pre-line;overflow-wrap:anywhere}
+.markerGo{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:0;background:transparent;padding:6px 0;min-height:40px}.markerGo strong{flex:1;min-width:0;overflow-wrap:anywhere;font-size:14px}.markerGo time{font-size:12px;color:var(--muted)}.markerGo[aria-current] strong{color:var(--orange-text)}
+.markerNo{display:grid;place-items:center;flex:none;width:24px;height:24px;border-radius:50%;background:var(--raise);font-size:12px;font-weight:700}
+.sheet textarea{width:100%;padding:10px;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--border);border-radius:8px;resize:vertical}.sheet{max-height:92dvh;overflow-y:auto}
+#claimLog{border:0;padding:0;margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;align-items:end;min-width:0}
+.reflection{margin:6px 0 0;font-style:italic;white-space:pre-line}
+#pageGrid{display:flex;flex-wrap:wrap;gap:10px}#pageGrid button{width:96px;height:124px;padding:0;overflow:hidden}#pageGrid img{width:100%;height:100%;object-fit:cover}
+.sheet.wide{width:min(980px,96vw)}#pageImage{display:block;max-width:100%;max-height:74dvh;margin:0 auto 14px;object-fit:contain}
+#pastDialog:has(#pastPage:not([hidden])){width:min(1180px,96vw)}#pastDialog[open]:has(#pastPage:not([hidden])){display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:20px}#pastPage{overflow:auto;max-height:84dvh}#pastPage img{width:100%}
+#csvPreview{overflow-x:auto}#csvPreview table{border-collapse:collapse;font-size:12px;width:100%}#csvPreview :is(th,td){text-align:left;padding:6px 8px;border-bottom:1px solid var(--border)}#csvErrors{color:var(--warm);font-size:13px;max-height:140px;overflow:auto}#csvErrors:empty{display:none}
+.addLeg{color:var(--teal);padding:7px 10px;font-size:13px}
+@media(max-width:760px){#pastDialog[open]:has(#pastPage:not([hidden])){grid-template-columns:minmax(0,1fr)}#pastPage{max-height:38dvh}}
+#csvDialog{width:min(760px,94vw)}#csvDialog>*+*{margin-top:12px}#csvPreview td:nth-child(-n+1){white-space:nowrap}
+#itinerary{margin:18px 0;padding:20px;background:var(--panel);border:1px solid var(--border);border-radius:14px}#itineraryTotal{margin:4px 0 12px;color:var(--teal);font-weight:650}
+.itineraryRow{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--border);padding:12px 0}.itineraryRow>div:first-child{min-width:0;overflow-wrap:anywhere}.itineraryRow small{display:block}.itineraryRow p{margin:5px 0 0;white-space:pre-line}
+.origin{display:inline-block;margin-top:5px;font-size:11px;font-weight:650;padding:2px 9px;border-radius:99px;background:var(--raise)}.itineraryRow.typed .origin{background:transparent;border:1px dashed var(--warm);color:var(--warm)}
+@media(max-width:640px){.itineraryRow{flex-wrap:wrap}.itineraryRow .actions{flex:1 0 100%}}
+.legShots{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.legShots button{width:64px;height:48px;padding:0;overflow:hidden}.legShots img{display:block;width:100%;height:100%;object-fit:cover}

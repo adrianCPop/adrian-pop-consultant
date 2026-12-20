@@ -1,0 +1,72 @@
+'use strict';
+// Every leg of the open adventure in order, recorded or only logged. No track is drawn for the latter.
+const Itinerary=(()=>{
+  let editing=null;
+  const day=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',timeZone:'UTC'});
+  const room=()=>Together.room();
+  const rowOf=l=>lastRows.find(r=>r.trip.trip===l.trip&&r.trip.source===l.source);
+  const gpsMiles=l=>{const r=rowOf(l);return r?Activity.segment(r.points,0,r.points.length-1).distance:null};
+  function totals(){
+    if(room().legs.some(l=>l.count&&!rowOf(l)))return {text:'Reading the recorded legs…'};
+    const gps=room().legs.reduce((s,l)=>s+(gpsMiles(l)||0),0),log=room().manual.reduce((s,l)=>s+l.miles,0);
+    return {gps,log,text:log?(gps+log).toFixed(2)+' NM · '+gps.toFixed(2)+' GPS + '+Number(log.toFixed(2))+' logbook':gps.toFixed(2)+' NM GPS'};
+  }
+  // A photo with no place on any track, taken on the day of a leg nobody recorded.
+  const legOf=p=>p.leg===null&&p.taken!==null?room()?.manual.find(l=>date(p.taken)>=l.date&&date(p.taken)<=l.end)||null:null;
+  const name=l=>l.from+' – '+l.to;
+  function draw(){
+    const r=room();$('itinerary').hidden=!r;
+    if(!r)return;
+    const owner=r.access==='owner';
+    $('addManual').hidden=!owner;$('itineraryTotal').textContent=totals().text;
+    const rows=[...r.legs.map(l=>({at:l.start,l})),...r.manual.map(l=>({at:Date.parse(l.date),l,typed:true}))].sort((a,b)=>date(a.at)===date(b.at)?(a.typed?1:0)-(b.typed?1:0)||a.at-b.at:a.at-b.at);
+    $('itineraryList').replaceChildren(...rows.map(({l,typed})=>{
+      const row=el('article','',typed?'itineraryRow typed':'itineraryRow'),text=el('div',''),actions=el('div','','actions');
+      const when=typed?[day.format(Date.parse(l.date)),l.end!==l.date?day.format(Date.parse(l.end)):''].filter(Boolean).join(' – '):day.format(l.start);
+      const miles=typed?l.miles:gpsMiles(l);
+      text.append(el('strong',typed?l.from+' – '+l.to:label(l).title),el('small',[when,miles===null?'':Number(miles.toFixed(2))+' NM',typed&&l.hours!==null?l.hours+' h':'',typed&&l.night?l.night+' h at night':''].filter(Boolean).join(' · ')),
+        el('span',typed?'From logbook · no GPS':'GPS','origin'));
+      const photos=typed?r.photos.filter(p=>legOf(p)===l):[];
+      if(photos.length){
+        const strip=el('div','','legShots');
+        strip.append(...photos.map(p=>{const b=button('',()=>Gallery.view(p.id)),img=el('img','');img.src='api/photo?'+new URLSearchParams({id:p.id,size:'thumb'});img.alt='';img.loading='lazy';b.setAttribute('aria-label','Open photo of '+name(l));b.append(img);return b}));
+        text.append(strip);
+      }
+      if(typed&&l.note)text.append(el('p',l.note));
+      if(typed){
+        if(r.access!=='guest')actions.append(button(Passport.logged(l.id)?'In my logbook ✓':'Add to my logbook',()=>Passport.log(l.id)));
+        if(owner)actions.append(button('Edit',()=>open(l)));
+      }else actions.append(button('Replay',async()=>{const t=trips.find(t=>t.trip===l.trip&&t.source===l.source);if(t){showOverview(false);if(!same(current,t))await select(t)}}));
+      row.append(text,actions);return row;
+    }));
+  }
+  function open(l=null){
+    editing=l;const f=$('manualForm').elements,names=['from','to','date','end','miles','hours','night','note'];
+    $('manualForm').reset();$('manualMsg').textContent='';$('manualTitle').textContent=l?'Edit leg without GPS':'Leg without GPS';
+    for(const k of names)f.namedItem(k).value=l?.[k]??'';
+    f.recorded.replaceChildren(new Option('Not recorded',''),...room().legs.map(x=>new Option(label(x).title+' · '+x.date,x.leg)));
+    $('recordedLabel').hidden=$('removeManual').hidden=!l;$('manualDialog').showModal();f.from.focus();
+  }
+  async function act(fn){
+    $('manualMsg').textContent='';$('manualForm').inert=true;
+    try{await fn();$('manualDialog').close()}catch(err){$('manualMsg').textContent=err.message}finally{$('manualForm').inert=false}
+  }
+  function mount(){
+    $('addManual').onclick=()=>open();$('cancelManual').onclick=()=>$('manualDialog').close();
+    $('manualForm').onsubmit=e=>{
+      e.preventDefault();const f=e.target.elements,get=k=>f.namedItem(k).value,maybe=k=>get(k)===''?null:+get(k);
+      act(async()=>{
+        if(editing&&f.recorded.value){
+          if(!confirm('Replace this leg with the recording? Everyone keeps their own logbook entry and notes.'))throw Error('Nothing changed.');
+          await Together.own('manual-remove',{leg:editing.id,recorded:f.recorded.value});return;
+        }
+        const known=new Set(room().manual.map(l=>l.id));
+        await Together.own('manual-save',{leg:{id:editing?.id||null,version:editing?.version||0,row:{date:get('date'),end:get('end')||get('date'),from:get('from'),to:get('to'),miles:+get('miles'),hours:maybe('hours'),night:maybe('night'),note:get('note')}}});
+        const added=room().manual.find(l=>!known.has(l.id));
+        if(added)Passport.log(added.id).catch(msg);
+      });
+    };
+    $('removeManual').onclick=()=>{if(confirm('Remove this leg for everyone? Confirmed entries of the crew stay in their own logbooks.'))act(()=>Together.own('manual-remove',{leg:editing.id,recorded:null}))};
+  }
+  return {mount,draw,totals,legOf,name,busy:()=>$('manualDialog').open};
+})();

@@ -33,9 +33,9 @@ print(net[0])')
 [[ $(docker inspect -f '{{json .Config.Env}}' "$old") == "$(docker image inspect -f '{{json .Config.Env}}' "$base")" ]]
 docker tag "$base" "deckfin-sharing-base:$tag"
 mkdir cloud-build
-cp service/server.py service/adventures.py service/photos.py service/passport.py cloud-build/
+cp service/server.py service/adventures.py service/photos.py service/passport.py service/journal.py cloud-build/
 chmod 644 cloud-build/*.py
-printf 'FROM deckfin-sharing-base:%s\nCOPY server.py adventures.py photos.py passport.py /app/\n' "$tag" > cloud-build/Dockerfile
+printf 'FROM deckfin-sharing-base:%s\nCOPY server.py adventures.py photos.py passport.py journal.py /app/\n' "$tag" > cloud-build/Dockerfile
 docker build --pull=false -q -t "$image" cloud-build
 docker run --rm --network none -e DECKFIN_DB=/tmp/test.sqlite3 --entrypoint python "$image" -c 'import server;server.init();server.init()'
 docker image inspect -f '{{.Id}}' "$image" > cloud-image.ref

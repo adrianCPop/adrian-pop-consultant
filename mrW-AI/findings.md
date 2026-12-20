@@ -167,3 +167,13 @@ Colours used by canvas drawings do not follow CSS. Route them through `ui/theme.
 **Date** 2026-12-20
 
 Lifetime mileage is deduplicated by time, because one person is on one boat at a time. Comparing files or names misses a second phone on the same boat. Keep `passport.measure` in step with `Activity.segment` and `Sailing.summary`; the parity test runs both on one track.
+
+### FINDING-17: Private notes need their own table
+**Date** 2026-12-20
+
+Log notes of an account are readable by its account viewers, and memories by the crew. Personal reflections therefore live in `passport_legs.journal`, which only `passport.view` returns, to its own person. Test a private field against every endpoint of every other role, not only the page that shows it.
+
+### FINDING-18: Moving a personal entry must end in exactly one entry
+**Date** 2026-12-20
+
+`UPDATE OR IGNORE` on a person's entry leaves the old row behind when the target exists, and it then counts again. Merge the rows, delete the old one and refresh its snapshot. Test every move with an entry on neither, one and both sides, and after the source or the access is gone.

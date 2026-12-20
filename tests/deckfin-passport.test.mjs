@@ -31,6 +31,10 @@ test('a second recording adds no voyage, sea day or passage',()=>{
   assert.equal(P.totals(legs).voyages,2);assert.deepEqual(P.logRows(legs).map(r=>[r.days,r.planned]),[[1,65],[0,0],[1,65]]);
   assert.deepEqual(legs.map(P.status),['Confirmed','Same hours as another recording','Confirmed']);
 });
+test('logged days of voyages without a track count as sailing days',()=>{
+  const log={role:'Crew',days:2,miles:25,planned:0,tidal:false,small:true,overnight:false},typed=leg({leg:'m',manual:true,log,confirmed:25,distance:0,days:{}});
+  assert.equal(P.totals([leg(),typed]).days,3);assert.equal(P.totals([leg(),{...typed,log:null,confirmed:0}]).days,1);
+});
 test('stops within a mile are one place, across the date line too',()=>{
   const legs=[leg({startAt:[28,179.995],endAt:[28.1,-16.5]}),leg({leg:'b',startAt:[28.1,-16.505],endAt:[28,-179.995]})];
   const s=P.stops(legs,[{id:'p',lat:28.1,lon:-16.5,name:'Port',island:'',country:'ES'}]);

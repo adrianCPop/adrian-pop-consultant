@@ -7,6 +7,7 @@
     <div class="actions" id="imports">
       <button class="primary" id="newAdventure" hidden>+ New adventure</button>
       <details class="menu" id="importMenu"><summary>Import</summary><div>
+      <input id="gpxLeg" type="file" accept=".gpx,application/gpx+xml" hidden>
       <label class="file"><span id="gpxAction">Import GPX</span><input id="gpxFile" type="file" accept=".gpx,application/gpx+xml"></label>
       <button id="demo">Create sample voyage</button>
       <label class="file" title="Inspect all channels without uploading"><span>Review locally</span><input id="review" type="file" accept=".json,application/json"></label>
@@ -43,6 +44,10 @@
       <div id="routes" aria-label="Sailing adventures"></div>
     </div>
     <p id="atlasStatus" class="hint" role="status"></p>
+    <section id="itinerary" aria-labelledby="itineraryTitle" hidden>
+      <div class="sidehead"><h2 id="itineraryTitle">Legs</h2><button id="addManual">+ Leg without GPS</button></div>
+      <p id="itineraryTotal"></p><div id="itineraryList"></div>
+    </section>
     <section id="room" aria-label="Memories" hidden>
       <div class="roomTools"><h2>Memories</h2></div>
       <form id="memoryForm">
@@ -79,6 +84,8 @@
       <section><h3>Ports and places</h3><div id="visited"></div><div id="placeList"></div><p class="hint">Places are where voyages start and end. Name each one once.</p></section>
     </div>
     <section><h3>Yachtmaster Offshore · Sail</h3><div id="passportGoals"></div><p class="hint">Personal targets from your confirmed voyages in the past 10 years. Verify eligibility against the RYA requirements.</p></section>
+    <section><div class="sidehead"><h3>Past experience</h3><div class="actions"><button id="addPast">+ Past voyage</button><button id="importPast">Import CSV</button><label class="file" id="addPages">+ Logbook photos<input id="pageFiles" type="file" accept="image/jpeg,image/png,image/webp" multiple></label></div></div>
+      <p class="hint">Bring in voyages from your RYA or paper logbook. Photos of pages stay private and help you copy the entries. Deckfin does not read handwriting.</p><p id="pastStatus" class="hint" role="status"></p><div id="pageGrid"></div></section>
     <section><div class="sidehead"><h3>Sailing history</h3><div class="actions"><button id="printCv" class="primary" disabled>Sailing CV · PDF</button><button id="logCsv" disabled>Logbook CSV</button></div></div><div id="history"></div></section>
   </section>
   <div class="workspace" id="replayView">
@@ -91,7 +98,7 @@
     <article>
       <div class="sidehead titleRow">
         <div><div class="eyebrow" id="source"></div><h2 id="tripTitle">Choose a voyage</h2><p class="hint" id="aboard" hidden></p></div>
-        <div class="actions"><button id="boatCrew" disabled>Boat &amp; crew</button><button id="passageCard" disabled>Save PNG</button><button id="gpx" disabled>Export GPX</button><button id="csv" disabled>Export CSV</button></div>
+        <div class="actions"><button id="myLog" class="primary" hidden>Add to my logbook</button><button id="boatCrew" disabled>Boat &amp; crew</button><button id="passageCard" disabled>Save PNG</button><button id="gpx" disabled>Export GPX</button><button id="csv" disabled>Export CSV</button></div>
       </div>
       <p id="scope" class="hint"></p>
       <div class="summary" id="totals"></div>
@@ -131,6 +138,10 @@
         </div>
       </div>
       <div id="legPhotos" aria-label="Photos on this track" hidden></div>
+      <section id="debrief" aria-labelledby="debriefTitle" hidden>
+        <div class="sidehead"><h3 id="debriefTitle">Debrief</h3><button id="addMarker">+ Mark this moment</button></div>
+        <ol id="markerList"></ol>
+      </section>
       <div id="helm" hidden>
         <div><canvas id="speedDial" aria-label="Speed over ground"></canvas></div>
         <div><canvas id="heelDial" aria-label="Roll angle"></canvas></div>
@@ -271,18 +282,64 @@
     </div>
   </form>
 </dialog>
+<dialog id="manualDialog" class="sheet" aria-labelledby="manualTitle">
+  <form id="manualForm"><div class="full"><div class="eyebrow">From the logbook</div><h2 id="manualTitle">Leg without GPS</h2><p class="hint">For a passage nobody recorded. It gets no track and no speed, and its miles are shown apart from GPS miles.</p></div>
+    <label>From<input name="from" maxlength="100" required placeholder="Masca"></label><label>To<input name="to" maxlength="100" required placeholder="Las Galletas"></label>
+    <label>Date<input name="date" type="date" required></label><label>End date<input name="end" type="date"></label>
+    <label>Logged NM<input name="miles" type="number" step="any" min="0" max="50000" required></label><label>Hours under way<input name="hours" type="number" step="any" min="0" max="8784" placeholder="If known"></label>
+    <label>Night hours<input name="night" type="number" step="any" min="0" max="8784" placeholder="If known"></label>
+    <label class="full">Note for the crew<textarea name="note" rows="2" maxlength="1000"></textarea></label>
+    <label class="full" id="recordedLabel">Found the recording? It takes the place of this leg<select name="recorded"></select></label>
+    <p id="manualMsg" class="full" role="alert"></p>
+    <div class="actions full"><button class="primary">Save leg</button><button id="removeManual" type="button">Remove leg</button><button id="cancelManual" type="button">Cancel</button></div></form>
+</dialog>
+<dialog id="moveDialog" class="sheet" aria-labelledby="moveTitle"><form id="moveForm"><h2 id="moveTitle" class="full">Add to an adventure</h2>
+  <p class="hint full">The crew will see its date, ports and miles. Your role and notes stay private.</p><label class="full">Adventure<select name="adventure" required></select></label><p id="moveMsg" class="full" role="alert"></p>
+  <div class="actions full"><button class="primary">Add leg</button><button id="cancelMove" type="button">Cancel</button></div></form></dialog>
+<dialog id="markerDialog" class="sheet" aria-labelledby="markerHead">
+  <form id="markerForm"><div class="full"><div class="eyebrow">Debrief</div><h2 id="markerHead">Mark this moment</h2><p id="markerMoment" class="hint"></p></div>
+    <label class="full">Title<input name="title" maxlength="100" required placeholder="We took a reef here"></label>
+    <label class="full">Note for the crew<textarea name="note" rows="3" maxlength="1000" placeholder="Why then? What would we do earlier?"></textarea></label>
+    <p id="markerMsg" class="full" role="alert"></p>
+    <div class="actions full"><button class="primary">Save marker</button><button id="moveMarker" type="button">Move to replay position</button><button id="removeMarker" type="button">Remove</button><button id="cancelMarker" type="button">Cancel</button></div></form>
+</dialog>
+<dialog id="pastDialog" class="sheet" aria-labelledby="pastTitle">
+  <div id="pastPage" hidden><img alt="Logbook page"></div>
+  <form id="pastForm"><div class="full"><div class="eyebrow">Past experience</div><h2 id="pastTitle">Past voyage</h2></div>
+    <label>Start date<input name="start" type="date" required></label><label>End date<input name="end" type="date" required></label>
+    <label>Boat<input name="boat" maxlength="100"></label><label>Make and model<input name="boatModel" maxlength="100"></label>
+    <label>Length overall (m)<input name="boatLength" type="number" step="any" min="0" max="200"></label><label>My role<select name="role"><option>Crew</option><option>Watch leader</option><option>Skipper</option></select></label>
+    <label>From<input name="from" maxlength="100"></label><label>To<input name="to" maxlength="100"></label>
+    <label>Sea days<input name="days" type="number" step="1" min="0" max="366" required></label><label>Logged NM<input name="miles" type="number" step="any" min="0" max="50000" required></label>
+    <label>Planned NM of the passage<input name="planned" type="number" step="any" min="0" max="50000"></label><label>Night hours<input name="night" type="number" step="any" min="0" max="8784"></label>
+    <label class="check"><input name="tidal" type="checkbox"> Tidal waters</label><label class="check"><input name="small" type="checkbox"> Under 24 m LOA</label><label class="check"><input name="overnight" type="checkbox"> Overnight passage</label>
+    <label class="full">Private notes<textarea name="notes" rows="2" maxlength="1500"></textarea></label>
+    <p id="pastMsg" class="full" role="alert"></p>
+    <div class="actions full"><button class="primary">Save voyage</button><button id="nextPast" type="submit">Save and add another</button><button id="cancelPast" type="button">Cancel</button></div></form>
+</dialog>
+<dialog id="csvDialog" class="sheet" aria-labelledby="csvTitle"><h2 id="csvTitle">Import past experience</h2>
+  <p>Type your RYA logbook into a spreadsheet, save it as CSV and choose it here. Dates are read day first.</p>
+  <div class="actions"><label class="file">Choose CSV<input id="csvFile" type="file" accept=".csv,text/csv"></label><button id="csvTemplate" type="button">Download template</button><button id="csvPrompt" type="button">Copy AI prompt</button></div>
+  <p class="hint">With the AI prompt, an assistant you choose can turn photos of your pages into this CSV. Your pages go to that service, and it can misread handwriting, so compare the result with the logbook before importing.</p>
+  <p id="csvSummary" role="status"></p><ul id="csvErrors"></ul><div id="csvPreview"></div>
+  <div class="actions"><button id="csvImport" class="primary" type="button" disabled>Import</button><button id="cancelCsv" type="button">Close</button></div>
+</dialog>
+<dialog id="pageDialog" class="sheet wide" aria-label="Logbook page"><img id="pageImage" alt="Logbook page"><div class="actions"><button id="pageEntry" class="primary" type="button">Add a voyage from this page</button><button id="removePage" type="button">Remove photo</button><button id="closePage" type="button">Close</button></div><p id="pageMsg" role="alert"></p></dialog>
 <dialog id="claimDialog" class="sheet" aria-labelledby="claimTitle">
   <form id="claimForm">
-    <div class="full"><div class="eyebrow">Confirm your experience</div><h2 id="claimTitle"></h2></div>
-    <label>My role<select name="role"><option>Crew</option><option>Watch leader</option><option>Skipper</option></select></label>
+    <div class="full"><div class="eyebrow">My logbook</div><h2 id="claimTitle"></h2></div>
+    <p id="claimOwn" class="hint full" hidden>Boat, role, days and miles of your own voyages are in Logbook.</p>
+    <fieldset id="claimLog" class="full"><label>My role<select name="role"><option>Crew</option><option>Watch leader</option><option>Skipper</option></select></label>
     <label>Sea days<input name="days" type="number" step="1" min="0" max="366" required></label>
     <label>Logged NM<input name="miles" type="number" step=".01" min="0" max="50000" required></label>
     <label>Planned NM<input name="planned" type="number" step=".01" min="0" max="50000" required></label>
-    <label class="check"><input name="tidal" type="checkbox"> Tidal waters</label><label class="check"><input name="small" type="checkbox"> Under 24 m LOA</label><label class="check"><input name="overnight" type="checkbox"> Overnight passage</label>
-    <p class="hint full">Only you see this. A confirmed entry stays in your passport even if the adventure is no longer shared with you.</p>
+    <label class="check"><input name="tidal" type="checkbox"> Tidal waters</label><label class="check"><input name="small" type="checkbox"> Under 24 m LOA</label><label class="check"><input name="overnight" type="checkbox"> Overnight passage</label></fieldset>
+    <label class="full">Night hours <small id="nightHint"></small><input name="night" type="number" step="any" min="0" max="8784"></label>
+    <label class="full">My reflections<textarea name="notes" rows="4" maxlength="4000" placeholder="What I learned, what I want to practise next"></textarea></label>
+    <p class="hint full">Private to you. The skipper, the crew and account viewers cannot see any of this. The entry links to the shared voyage and stays with you if it is no longer shared.</p>
     <p id="claimOverlap" class="hint full" hidden>Enter the whole voyage. Hours that another recording already covers are not counted twice.</p>
     <p id="claimMsg" class="full" role="alert"></p>
-    <div class="actions full"><button class="primary">Confirm voyage</button><button id="unclaim" type="button">Back to estimate</button><button id="cancelClaim" type="button">Cancel</button></div>
+    <div class="actions full"><button class="primary" id="saveClaim">Save to my logbook</button><button id="unclaim" type="button">Back to estimate</button><button id="cancelClaim" type="button">Cancel</button></div>
   </form>
 </dialog>
 <dialog id="placeDialog" class="sheet" aria-labelledby="placeTitle">
@@ -347,4 +404,4 @@
   <form id="crewLookup"><label>Email address<input id="crewEmail" type="email" placeholder="Optional for a new link" autocomplete="off" maxlength="240"></label><button class="primary">Continue</button></form>
   <div id="crewResult" aria-live="polite"></div>
   <p class="hint">Invitations expire in 24 hours. Anyone with the link can register once. Verify the account with your friend before sharing your private log.</p>
-</dialog><article id="cv" aria-hidden="true"></article><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="theme.js"></script><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="adventures.js"></script><script src="planner.js"></script><script src="exif.js"></script><script src="gallery.js"></script><script src="crew.js"></script><script src="passport.js"></script><script src="cloud.js"></script></body></html>
+</dialog><article id="cv" aria-hidden="true"></article><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="theme.js"></script><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="adventures.js"></script><script src="planner.js"></script><script src="exif.js"></script><script src="gallery.js"></script><script src="crew.js"></script><script src="debrief.js"></script><script src="itinerary.js"></script><script src="pastlog.js"></script><script src="passport.js"></script><script src="cloud.js"></script></body></html>

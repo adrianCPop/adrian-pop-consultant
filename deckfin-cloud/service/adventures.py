@@ -15,6 +15,7 @@ import sqlite3
 import sys
 import time
 import uuid
+from datetime import date
 
 LINK_SECONDS = 86400
 ACCESS = ('crew', 'guest')
@@ -45,6 +46,10 @@ def init(c):
   CREATE INDEX IF NOT EXISTS adventure_link_person ON adventure_links(owner,crew_ref);
   CREATE TABLE IF NOT EXISTS memories(id TEXT PRIMARY KEY,owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,author INTEGER NOT NULL REFERENCES users(id),leg TEXT,body TEXT NOT NULL,created INTEGER NOT NULL,updated INTEGER NOT NULL,version INTEGER NOT NULL);
   CREATE INDEX IF NOT EXISTS memory_adventure ON memories(owner,adventure);
+  CREATE TABLE IF NOT EXISTS markers(id TEXT PRIMARY KEY,owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,leg TEXT NOT NULL,ts INTEGER NOT NULL,title TEXT NOT NULL,note TEXT NOT NULL,version INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS marker_adventure ON markers(owner,adventure,ts);
+  CREATE TABLE IF NOT EXISTS manual_legs(id TEXT PRIMARY KEY,owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,row TEXT NOT NULL,version INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS manual_adventure ON manual_legs(owner,adventure);
   """)
     c.execute("INSERT OR IGNORE INTO service_keys VALUES('legs',?)", (secrets.token_hex(32),))
     LEG_KEY = bytes.fromhex(c.execute("SELECT value FROM service_keys WHERE name='legs'").fetchone()['value'])
@@ -157,6 +162,8 @@ def view(c, u, owner, ident):
     result = {'id': ident, 'owner': owner, 'name': first['sailingTrip']['name'], 'access': level, 'ownerName': names[owner],
               'boat': first.get('boat', ''), 'boatModel': first.get('boatModel', ''), 'boatLength': first.get('boatLength', 0),
               'crew': [p['name'] for p in first.get('crew', [])], 'legs': legs, 'memories': memories}
+    result['markers'] = [dict(x) for x in c.execute('SELECT id,leg,ts,title,note,version FROM markers WHERE owner=? AND adventure=? ORDER BY ts,id', (owner, ident)) if x['leg'] in present]
+    result['manual'] = manual(c, owner, ident)
     photos.attach(c, u, owner, ident, rows, names, result)
     if level == 'owner':
         result['members'] = member_list(c, owner, ident)
@@ -402,6 +409,112 @@ def delete_memory(c, u, data):
     return view(c, u, owner, ident)
 
 
+# Debrief markers. Written by the adventure owner, read by everyone with access.
+def save_marker(app, c, u, data):
+    if set(data) != {'account', 'id', 'marker'}:
+        raise ValueError()
+    ident, item = identifier(data['id']), data['marker']
+    _, rows = access(c, u, u['id'], ident)
+    if not isinstance(item, dict) or set(item) != {'id', 'version', 'leg', 'ts', 'title', 'note'}:
+        raise ValueError()
+    title, ts, version = words(item['title'], 100), whole(item['ts']), whole(item['version'])
+    if not isinstance(item['note'], str) or len(item['note'].strip()) > 1000:
+        raise ValueError()
+    key = next((key for key, _, _ in rows if leg_id(u['id'], key) == item['leg']), None)
+    if key is None:
+        raise Refused(404, 'Voyage not found')
+    source, trip = json.loads(key)
+    if not c.execute('SELECT 1 FROM points WHERE uid=? AND trip=? AND source=? AND ts=?', (u['id'], trip, source, ts)).fetchone():
+        raise Refused(409, 'Choose a moment on this track')
+    if item['id'] is None:
+        if c.execute('SELECT count(*) FROM markers WHERE owner=? AND adventure=?', (u['id'], ident)).fetchone()[0] >= 500:
+            raise Refused(409, 'Up to 500 markers fit in an adventure')
+        c.execute('INSERT INTO markers VALUES(?,?,?,?,?,?,?,1)', (str(uuid.uuid4()), u['id'], ident, item['leg'], ts, title, item['note'].strip()))
+    else:
+        old = c.execute('SELECT version FROM markers WHERE id=? AND owner=? AND adventure=?', (identifier(item['id']), u['id'], ident)).fetchone()
+        if not old:
+            raise Refused(404, 'Marker not found')
+        if old['version'] != version:
+            raise Refused(409, 'This marker changed. Reload before saving.')
+        c.execute('UPDATE markers SET leg=?,ts=?,title=?,note=?,version=version+1 WHERE id=?', (item['leg'], ts, title, item['note'].strip(), item['id']))
+    return view(c, u, u['id'], ident)
+
+
+def delete_marker(app, c, u, data):
+    if set(data) != {'account', 'id', 'marker'}:
+        raise ValueError()
+    ident = identifier(data['id'])
+    access(c, u, u['id'], ident)
+    if not c.execute('DELETE FROM markers WHERE id=? AND owner=? AND adventure=?', (identifier(data['marker']), u['id'], ident)).rowcount:
+        raise Refused(404, 'Marker not found')
+    return view(c, u, u['id'], ident)
+
+
+# Legs known only from a logbook. Typed by the owner, never drawn as a track.
+def manual(c, owner, ident):
+    found = [{'id': x['id'], 'version': x['version'], **json.loads(x['row'])} for x in c.execute('SELECT * FROM manual_legs WHERE owner=? AND adventure=?', (owner, ident))]
+    return sorted(found, key=lambda x: (x['date'], x['end'], x['id']))
+
+
+def typed_leg(row):
+    if not isinstance(row, dict) or set(row) != {'date', 'end', 'from', 'to', 'miles', 'hours', 'night', 'note'}:
+        raise ValueError()
+    for k in ('date', 'end'):
+        if not isinstance(row[k], str) or not re.fullmatch(r'\d{4}-\d\d-\d\d', row[k]) or not '1950' <= row[k][:4] <= '2100':
+            raise ValueError()
+        date.fromisoformat(row[k])
+    if row['end'] < row['date'] or not isinstance(row['note'], str) or len(row['note'].strip()) > 1000:
+        raise ValueError()
+    for k, limit in (('miles', 50000), ('hours', 8784), ('night', 8784)):
+        v = row[k]
+        if (v is None and k != 'miles') or (not isinstance(v, bool) and isinstance(v, (int, float)) and 0 <= v <= limit):
+            continue
+        raise ValueError()
+    return {'date': row['date'], 'end': row['end'], 'from': words(row['from'], 100), 'to': words(row['to'], 100), **{k: row[k] for k in ('miles', 'hours', 'night')}, 'note': row['note'].strip()}
+
+
+def add_manual(c, host, ident, row):
+    if c.execute('SELECT count(*) FROM manual_legs WHERE owner=? AND adventure=?', (host, ident)).fetchone()[0] >= 200:
+        raise Refused(409, 'Up to 200 legs without GPS fit in an adventure')
+    leg = str(uuid.uuid4())
+    c.execute('INSERT INTO manual_legs VALUES(?,?,?,?,1)', (leg, host, ident, json.dumps(row, allow_nan=False)))
+    return leg
+
+
+def save_manual(app, c, u, data):
+    if set(data) != {'account', 'id', 'leg'} or not isinstance(data['leg'], dict) or set(data['leg']) != {'id', 'version', 'row'}:
+        raise ValueError()
+    ident, item = identifier(data['id']), data['leg']
+    access(c, u, u['id'], ident)
+    row = typed_leg(item['row'])
+    if item['id'] is None:
+        add_manual(c, u['id'], ident, row)
+    else:
+        old = c.execute('SELECT version FROM manual_legs WHERE id=? AND owner=? AND adventure=?', (identifier(item['id']), u['id'], ident)).fetchone()
+        if not old:
+            raise Refused(404, 'Leg not found')
+        if old['version'] != whole(item['version']):
+            raise Refused(409, 'This leg changed. Reload before saving.')
+        c.execute('UPDATE manual_legs SET row=?,version=version+1 WHERE id=?', (json.dumps(row, allow_nan=False), item['id']))
+    return view(c, u, u['id'], ident)
+
+
+def remove_manual(app, c, u, data):
+    """Delete a typed leg, or let a recording of the same passage take its place."""
+    if set(data) != {'account', 'id', 'leg', 'recorded'}:
+        raise ValueError()
+    ident, leg = identifier(data['id']), identifier(data['leg'])
+    _, rows = access(c, u, u['id'], ident)
+    if not c.execute('SELECT 1 FROM manual_legs WHERE id=? AND owner=? AND adventure=?', (leg, u['id'], ident)).fetchone():
+        raise Refused(404, 'Leg not found')
+    if data['recorded'] is not None:
+        if data['recorded'] not in {leg_id(u['id'], key) for key, _, _ in rows}:
+            raise Refused(404, 'Voyage not found')
+        passport.move_entries(c, u['id'], leg, data['recorded'])
+    c.execute('DELETE FROM manual_legs WHERE id=?', (leg,))
+    return view(c, u, u['id'], ident)
+
+
 # HTTP ------------------------------------------------------------------------
 READS = ('adventure', 'adventure-track', 'passport')
 WRITES = {
@@ -410,6 +523,10 @@ WRITES = {
     'adventure-revoke': lambda app, c, u, data: revoke(c, u, data),
     'adventure-access': lambda app, c, u, data: change_access(c, u, data),
     'memory-save': save_memory,
+    'marker-save': save_marker,
+    'marker-delete': delete_marker,
+    'manual-save': save_manual,
+    'manual-remove': remove_manual,
     'memory-delete': lambda app, c, u, data: delete_memory(c, u, data),
 }
 
@@ -418,7 +535,9 @@ WRITES = {
 import photos  # noqa: E402
 import passport  # noqa: E402
 WRITES.update(photos.WRITES)
+import journal  # noqa: E402
 WRITES.update(passport.WRITES)
+WRITES.update(journal.WRITES)
 
 
 def get(c, u, name, query):

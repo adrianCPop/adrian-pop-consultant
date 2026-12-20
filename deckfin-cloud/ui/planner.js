@@ -18,7 +18,8 @@ const Planner=(()=>{
       const meta=[r.boat,[r.from,r.to].filter(Boolean).join(' → '),r.crew.length?r.crew.length+' crew':''].filter(Boolean).join(' · ');
       const actions=el('div','','actions'),edit=button('Edit / attach voyages',()=>open(plan)),copy=button('Plan another',()=>open(null,r));
       edit.className='editPlan';copy.className='copyPlan';
-      actions.append(edit,copy);card.append(el('small',dates),el('h3',r.name),el('p',meta,'hint'),actions);
+      const add=button('+ GPX leg',()=>importInto({id:plan.id,name:r.name,row:r,plan:{id:plan.id,version:plan.version,finish:true}}));add.className='addLeg';
+      actions.append(add,edit,copy);card.append(el('small',dates),el('h3',r.name),el('p',meta,'hint'),actions);
       $('planList').append(card);
     }
   }

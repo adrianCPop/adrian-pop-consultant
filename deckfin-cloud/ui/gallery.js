@@ -34,7 +34,7 @@ const Gallery=(()=>{
     show.append(img);
     if(p.private)show.append(el('span','Only you','badge'));
     const text=el('div','','photoText');
-    text.append(el('strong',Together.nameOf(p)),el('small',[p.taken!==null?utc(p.taken).slice(0,5)+' UTC':p.trackTs!==null?'Placed by GPS':'',legOf(p.leg)?label(legOf(p.leg)).title:''].filter(Boolean).join(' · ')));
+    text.append(el('strong',Together.nameOf(p)),el('small',[p.taken!==null?utc(p.taken).slice(0,5)+' UTC':p.trackTs!==null?'Placed by GPS':'',legOf(p.leg)?label(legOf(p.leg)).title:Itinerary.legOf(p)?Itinerary.name(Itinerary.legOf(p)):''].filter(Boolean).join(' · ')));
     if(p.caption)text.append(el('p',p.caption));
     text.append(social(p));item.append(show,text);return item;
   }
@@ -177,7 +177,7 @@ const Gallery=(()=>{
     $('viewPrev').hidden=$('viewNext').hidden=!photo||room.photos.length<2;
     $('viewTitle').textContent=Together.nameOf(item);
     const leg=legOf(item.leg),where=photo?(item.lat===null?'No location':item.lat.toFixed(4)+'°, '+item.lon.toFixed(4)+'°'+(item.place==='track'?' · from the track':'')):'';
-    $('viewMeta').textContent=[photo?photoTime(item):date(item.created*1000),leg?label(leg).title:'',where,item.private?'Only you can see this':''].filter(Boolean).join(' · ');
+    $('viewMeta').textContent=[photo?photoTime(item):date(item.created*1000),leg?label(leg).title:photo&&Itinerary.legOf(item)?Itinerary.name(Itinerary.legOf(item))+' (same day)':'',where,item.private?'Only you can see this':''].filter(Boolean).join(' · ');
     $('viewText').textContent=photo?item.caption:item.body;
     $('viewSocial').replaceChildren(social(item,true));
     $('viewSocial').querySelector('.talk')?.remove();
@@ -263,6 +263,22 @@ const Gallery=(()=>{
       undated.length?undated.length+' without a date: set it after uploading.':''].filter(Boolean).join(' ');
     $('sendPhotos').disabled=false;
   }
+  // Shared with private logbook pages.
+  async function prepare(file){
+    if(file.size>60*1024*1024)throw Error('is larger than 60 MB');
+    const digest=hex(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()));
+    let bitmap;
+    try{bitmap=await createImageBitmap(file)}catch{throw Error('cannot be read by this browser. Export it as JPEG')}
+    const full=await shrink(bitmap,2560,1600000),thumb=await shrink(bitmap,560,180000);
+    bitmap.close();return {digest,full,thumb};
+  }
+  async function post(name,data,{thumb,full}){
+    const r=await fetch('api/'+name,{method:'POST',headers:{'Content-Type':'application/x-deckfin-photo','X-Deckfin':'1'},body:frame({account:user.email,...data},thumb,full)});
+    if(r.ok)return true;
+    const {error}=await r.json().catch(()=>({}));
+    if(error==='Already added')return false;
+    throw Error(error||'could not be uploaded');
+  }
   async function send(e){
     e.preventDefault();
     if(sending||!pending.length)return;
@@ -274,20 +290,9 @@ const Gallery=(()=>{
       const {file,meta}=item;
       $('photoStatus').textContent='Adding photo '+(added+known+failed.length+1)+' of '+total+'…';
       try{
-        if(file.size>60*1024*1024)throw Error('is larger than 60 MB');
-        const digest=hex(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()));
-        let bitmap;
-        try{bitmap=await createImageBitmap(file)}catch{throw Error('cannot be read by this browser. Export it as JPEG')}
-        const full=await shrink(bitmap,2560,1600000),thumb=await shrink(bitmap,560,180000);
-        bitmap.close();
+        const image=await prepare(file);
         const at=meta.utc??(meta.local===null?null:meta.local-zone*60000),taken=at>=946684800000&&at<=4102444800000?at:null,set=gps&&meta.lat!==null;
-        const body=frame({account:user.email,...where,digest,photo:{taken,place:set?'set':'track',lat:set?meta.lat:null,lon:set?meta.lon:null,caption:'',private:onlyMe}},thumb,full);
-        const r=await fetch('api/photo-upload',{method:'POST',headers:{'Content-Type':'application/x-deckfin-photo','X-Deckfin':'1'},body});
-        if(!r.ok){
-          const {error}=await r.json().catch(()=>({}));
-          if(error==='Already added'){known++;continue}
-          throw Error(error||'could not be uploaded');
-        }
+        if(!await post('photo-upload',{...where,digest:image.digest,photo:{taken,place:set?'set':'track',lat:set?meta.lat:null,lon:set?meta.lon:null,caption:'',private:onlyMe}},image)){known++;continue}
         added++;
       }catch(err){failed.push({item,text:file.name+': '+err.message})}
     }
@@ -333,5 +338,5 @@ const Gallery=(()=>{
     $('atlas').addEventListener('pointermove',e=>{$('atlas').style.cursor=hit(e)?'pointer':''});
   }
   const busy=()=>sending||$('photoDialog').open||$('photoView').open;
-  return {mount,group,busy,timeline,markers,replayMarkers,chartMarkers,strip,cover,clear(){room=null;thumbs.clear();spots=replaySpots=[];strip();if($('photoView').open)$('photoView').close()}};
+  return {mount,view,prepare,post,group,busy,timeline,markers,replayMarkers,chartMarkers,strip,cover,clear(){room=null;thumbs.clear();spots=replaySpots=[];strip();if($('photoView').open)$('photoView').close()}};
 })();

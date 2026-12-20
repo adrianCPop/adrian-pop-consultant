@@ -1,6 +1,6 @@
 """Synthetic server for UI tests and local previews. Never touches real data.
 
-Usage: python3 -B deckfin-cloud/seed_test_server.py [port] [ui directory]
+Usage: python3 -B deckfin-cloud/seed_test_server.py [port] [ui directory] [--demo]
 Accounts: adrian@example.invalid (admin), bob@example.invalid. Password: synthetic password
 """
 import json, math, os, sys, tempfile
@@ -8,8 +8,9 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 here=Path(__file__).resolve().parent
-port=int(sys.argv[1]) if len(sys.argv)>1 else 0
-ui=Path(sys.argv[2]) if len(sys.argv)>2 else here/'ui'
+args=[a for a in sys.argv[1:] if not a.startswith('--')]
+port=int(args[0]) if args else 0
+ui=Path(args[1]) if len(args)>1 else here/'ui'
 work=tempfile.TemporaryDirectory()
 os.environ['DECKFIN_DB']=str(Path(work.name)/'deckfin.sqlite3')
 sys.path.insert(0,str(here/'service'))
@@ -23,7 +24,9 @@ class Preview(server.H):
   name=urlsplit(self.path).path.removeprefix(server.BASE) or 'cloud.html'
   f=ui/name
   if '/' not in name and f.is_file():
-   self.send(200,f.read_bytes(),{'html':'text/html; charset=utf-8','js':'application/javascript','css':'text/css'}[f.suffix[1:]]);return
+   content=f.read_bytes()
+   if name=='cloud.html':content=content.replace(b'</head><body>',b'</head><body><div style="background:#ffb48b;color:#14282c;text-align:center;padding:6px;font:700 13px system-ui">DEMO DATA \xc2\xb7 synthetic Little Mia tracks and crew, local preview only</div>')
+   self.send(200,content,{'html':'text/html; charset=utf-8','js':'application/javascript','css':'text/css'}[f.suffix[1:]]);return
   super().do_GET()
 server.init()
 with server.db() as c:
@@ -34,6 +37,12 @@ with server.db() as c:
    c.execute('INSERT INTO points VALUES(?,?,?,?,?,?,?,?,?,?)',(1,trip,start+i*60000,lat+.03*math.sin(i/30),lon-.0022*i,6+2*math.sin(i/9),260,None,None,'simulation'))
   row={'date':trip[4:14],'boat':'Little Mia','from':'','to':'','notes':'SECRET NOTES','role':'Skipper','days':1,'miles':10,'planned':0,'tidal':False,'small':False,'overnight':False,'confirmed':True,'boatModel':'Bavaria C42','boatLength':12.9,'registration':'SECRET-REG','crew':[{'name':'Adrian','role':'Skipper'},{'name':'Ana Test','role':'Crew'}],'crewMood':'In awe' if n==0 else '','crewMoment':'Whales off the bow' if n==0 else '','sailingTrip':{'id':ADVENTURE,'name':'Winter in the Canaries'} if n<2 else None}
   c.execute('INSERT INTO logbook VALUES(?,?,?,1)',(1,json.dumps(['simulation',trip],ensure_ascii=False,separators=(',',':')),json.dumps(row)))
+if '--demo' in sys.argv:
+ with server.db() as c:
+  leg=server.adventures.leg_id(1,json.dumps(['simulation',LEGS[0][0]],separators=(',',':')))
+  for n,(minute,title,note) in enumerate(((22,'We took a reef here','Gusts came round the headland. Would we reef earlier next time?'),(58,'Crew change at the helm','Who called the course, and did everyone hear it?'))):
+   c.execute('INSERT INTO markers VALUES(?,1,?,?,?,?,?,1)',(f'{n+3}23e4567-e89b-42d3-a456-426614174000',ADVENTURE,leg,LEGS[0][1]+minute*60000,title,note))
+  c.execute('INSERT INTO manual_legs VALUES(?,1,?,?,1)',('523e4567-e89b-42d3-a456-426614174000',ADVENTURE,json.dumps({'date':'2026-12-06','end':'2026-12-06','from':'Masca','to':'Las Galletas','miles':25,'hours':None,'night':None,'note':'Demo: typed from the paper logbook, nobody recorded it.'})))
 httpd=ThreadingHTTPServer(('127.0.0.1',port),Preview)
 server.ORIGIN=f'http://localhost:{httpd.server_port}'
 server.SECURE=False

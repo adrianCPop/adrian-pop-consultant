@@ -14,6 +14,8 @@ from datetime import date, datetime, timezone
 import adventures
 from adventures import Refused, identifier, leg_id, whole, words
 
+import journal
+
 GAP = 300000
 GPX = re.compile(r'GPX \d{4}-\d\d-\d\d \d\d:\d\d UTC (.+) [a-f0-9]{16}')
 ROLES = ('Crew', 'Watch leader', 'Skipper')
@@ -27,7 +29,7 @@ RAD = math.pi / 180
 def init(c):
     c.executescript("""
   CREATE TABLE IF NOT EXISTS passports(uid INTEGER PRIMARY KEY REFERENCES users(id),name TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS passport_legs(uid INTEGER NOT NULL REFERENCES users(id),leg TEXT NOT NULL,aboard INTEGER NOT NULL,log TEXT,kept TEXT,version INTEGER NOT NULL,PRIMARY KEY(uid,leg));
+  CREATE TABLE IF NOT EXISTS passport_legs(uid INTEGER NOT NULL REFERENCES users(id),leg TEXT NOT NULL,aboard INTEGER NOT NULL,log TEXT,kept TEXT,journal TEXT,version INTEGER NOT NULL,PRIMARY KEY(uid,leg));
   CREATE TABLE IF NOT EXISTS places(id TEXT PRIMARY KEY,uid INTEGER NOT NULL REFERENCES users(id),lat REAL NOT NULL,lon REAL NOT NULL,name TEXT NOT NULL,island TEXT NOT NULL,country TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS place_owner ON places(uid);
   CREATE TABLE IF NOT EXISTS leg_stats(owner INTEGER NOT NULL,key TEXT NOT NULL,count INTEGER NOT NULL,latest INTEGER NOT NULL,data TEXT NOT NULL,PRIMARY KEY(owner,key));
@@ -150,6 +152,22 @@ def remainder(c, item, covered):
 
 
 # Collecting ------------------------------------------------------------------
+def ref_of(leg):
+    return leg['id'] if leg.get('id') else leg_id(leg['owner'], leg['key'])
+
+
+def logbook_legs(c, owner, ident, name, own):
+    """Legs of an adventure that nobody recorded."""
+    rows = adventures.entries(c, owner, ident)
+    for x in adventures.manual(c, owner, ident) if rows else ():
+        first = rows[0][1]
+        start, end = ((date.fromisoformat(x[k]).toordinal() - 719163) * 86400000 for k in ('date', 'end'))
+        yield {'own': own, 'owner': owner, 'key': None, 'id': x['id'], 'title': x['from'] + ' – ' + x['to'], 'count': 0, 'latest': 0,
+               'row': {'date': x['date'], 'from': x['from'], 'to': x['to'], **{k: first.get(k) for k in ('boat', 'boatModel', 'boatLength', 'crew')}}, 'typed': {k: x[k] for k in ('miles', 'hours', 'night')},
+               'stats': {'distance': 0, 'elapsed': (x['hours'] or 0) * 3600000, 'nightMs': (x['night'] or 0) * 3600000, 'peak': None, 'days': {}, 'runs': [], 'line': [], 'from': None, 'to': None, 'start': start, 'end': end},
+               'adventure': {'owner': owner, 'id': ident, 'name': name}}
+
+
 def title(source, trip):
     """The voyage name, or None for demos and simulations, which never count."""
     if source.startswith('device:'):
@@ -171,8 +189,13 @@ def collect(c, u, locked=False):
         group = row.get('sailingTrip')
         result.append({'own': True, 'owner': u['id'], 'key': key, 'title': name, 'row': row, 'count': x['count'], 'latest': x['latest'], 'stats': None if locked else stats(c, u['id'], key, x['count'], x['latest']), 'trip': x['trip'], 'source': x['source'],
                        'adventure': {'owner': u['id'], 'id': group['id'], 'name': group['name']} if group else None})
+    for ident, name in {x['sailingTrip']['id']: x['sailingTrip']['name'] for x in log.values() if x.get('sailingTrip')}.items():
+        result += logbook_legs(c, u['id'], ident, name, True)
     for m in c.execute("SELECT m.owner,m.adventure FROM adventure_members m JOIN users o ON o.id=m.owner WHERE m.uid=? AND m.access='crew' AND m.revoked=0 AND o.active=1 ORDER BY m.created", (u['id'],)).fetchall():
-        for key, row, _ in adventures.entries(c, m['owner'], m['adventure']):
+        rows = adventures.entries(c, m['owner'], m['adventure'])
+        if rows:
+            result += logbook_legs(c, m['owner'], m['adventure'], rows[0][1]['sailingTrip']['name'], False)
+        for key, row, _ in rows:
             source, trip = json.loads(key)
             name = title(source, trip)
             if name is None:
@@ -183,6 +206,11 @@ def collect(c, u, locked=False):
             result.append({'own': False, 'owner': m['owner'], 'key': key, 'title': name, 'row': safe, 'count': x['count'], 'latest': x['latest'], 'stats': None if locked else stats(c, m['owner'], key, x['count'], x['latest']),
                            'adventure': {'owner': m['owner'], 'id': m['adventure'], 'name': row['sailingTrip']['name']}})
     return result
+
+
+def reach(c, u):
+    """(leg ID, owner, key) of every voyage in this person's passport, without measuring."""
+    return [(ref_of(x), x['owner'], x['key']) for x in collect(c, u, locked=True)]
 
 
 def people(c, u, legs, own_name):
@@ -232,31 +260,37 @@ def view(c, u):
     crews = people(c, u, legs, name)
     result = []
     for leg, crew in zip(legs, crews):
-        ref, row, s = leg_id(leg['owner'], leg['key']), leg['row'], leg['stats']
+        ref, row, s = ref_of(leg), leg['row'], leg['stats']
         mine = saved.pop(ref, None)
         log = None
         if leg['own'] and row.get('confirmed'):
             log = {k: row[k] for k in ('role', 'days', 'miles', 'planned', 'tidal', 'small', 'overnight')}
-        elif not leg['own'] and mine and mine['log']:
+        elif (not leg['own'] or leg.get('typed')) and mine and mine['log']:
             log = json.loads(mine['log'])
         item = {'leg': ref, 'own': leg['own'], 'kept': False, 'title': leg['title'], 'adventure': leg['adventure'], 'date': row.get('date') or datetime.fromtimestamp(s['start'] / 1000, timezone.utc).strftime('%Y-%m-%d'),
                 'boat': row.get('boat') or '', 'boatModel': row.get('boatModel') or '', 'boatLength': row.get('boatLength') or 0, 'from': row.get('from') or '', 'to': row.get('to') or '', 'crew': crew,
-                'role': log['role'] if log else row.get('role', 'Crew') if leg['own'] else 'Crew', 'aboard': bool(mine['aboard']) if mine else True, 'version': mine['version'] if mine else 0, 'log': log,
+                'role': log['role'] if log else row.get('role', 'Crew') if leg['own'] else 'Crew', 'past': False, 'manual': bool(leg.get('typed')), 'typed': leg.get('typed'), 'journal': json.loads(mine['journal']) if mine and mine['journal'] else None, 'aboard': bool(mine['aboard']) if mine else True, 'version': mine['version'] if mine else 0, 'log': log,
                 'start': s['start'], 'end': s['end'], 'gps': s['distance'], 'stats': s, 'owner': leg['owner'], 'key': leg['key'], 'count': leg['count'], 'latest': leg['latest']}
-        if leg['own']:
+        if leg['own'] and not leg.get('typed'):
             item.update(trip=leg['trip'], source=leg['source'])
         result.append(item)
     # Confirmed entries stay part of a person's log after an adventure closes to them.
     for ref, x in saved.items():
-        if not x['log'] or not x['kept'] or not x['aboard']:
+        # Private notes alone are kept readable, but add nothing to the totals.
+        if not x['kept'] or not (x['log'] or x['journal']) or not x['aboard']:
             continue
-        kept = json.loads(x['kept'])
+        kept, log = json.loads(x['kept']), json.loads(x['log']) if x['log'] else None
         s = {'distance': kept['gps'], 'elapsed': kept['elapsed'], 'nightMs': kept['nightMs'], 'peak': kept['peak'], 'days': kept['days'], 'runs': kept['runs'], 'line': [], 'from': None, 'to': None}
-        result.append({**{k: kept[k] for k in ('title', 'date', 'boat', 'boatModel', 'boatLength', 'from', 'to', 'start', 'end', 'gps')}, 'leg': ref, 'own': False, 'kept': True, 'adventure': None, 'crew': [], 'role': json.loads(x['log'])['role'], 'aboard': True, 'version': x['version'], 'log': json.loads(x['log']), 'stats': s, 'owner': None, 'key': None, 'count': 0, 'latest': 0})
+        result.append({**{k: kept[k] for k in ('title', 'date', 'boat', 'boatModel', 'boatLength', 'from', 'to', 'start', 'end', 'gps')}, 'leg': ref, 'own': False, 'kept': True, 'past': False, 'manual': False, 'typed': None, 'journal': json.loads(x['journal']) if x['journal'] else None, 'adventure': None, 'crew': [], 'role': log['role'] if log else 'Crew', 'aboard': True, 'version': x['version'], 'log': log, 'stats': s, 'owner': None, 'key': None, 'count': 0, 'latest': 0})
     count_once(c, result)
     for item in result:
+        # A night figure the person entered replaces the estimate.
+        if item['journal'] and item['journal']['night'] is not None and item['aboard'] and item['share']:
+            item['nightMs'] = item['journal']['night'] * 3600000 * item.pop('share')
+        item.pop('share', None)
         for k in ('stats', 'owner', 'key', 'count', 'latest'):
             item.pop(k)
+    result += journal.past(c, u, result)
     result.sort(key=lambda x: x['start'])
     covers = {}
     for item in result:
@@ -266,7 +300,7 @@ def view(c, u):
             covers[a['owner'], a['id']] = row['photo'] if row else None
         if a:
             item['adventure'] = {**a, 'cover': covers[a['owner'], a['id']]}
-    return {'name': name, 'legs': result, 'places': [dict(x) for x in c.execute('SELECT id,lat,lon,name,island,country FROM places WHERE uid=? ORDER BY name', (u['id'],))]}
+    return {'name': name, 'legs': result, 'places': [dict(x) for x in c.execute('SELECT id,lat,lon,name,island,country FROM places WHERE uid=? ORDER BY name', (u['id'],))], 'pages': journal.pages(c, u)}
 
 
 def hours(runs):
@@ -286,7 +320,9 @@ def count_once(c, items):
     for item in sorted(items, key=lambda x: (not x['aboard'], x['log'] is None, not x['own'], -x['gps'], x['leg'])):
         s, spans = item['stats'], hours(item['stats']['runs'])
         item['overlap'], item['gpsDays'], share = None, sum(v >= 1 for v in s['days'].values()), 0
-        if item['aboard']:
+        if item['aboard'] and not item['log'] and (item['manual'] or item['kept']):
+            s = {**s, 'distance': 0, 'elapsed': 0, 'nightMs': 0, 'peak': None, 'days': {}}  # Not confirmed, so not counted.
+        elif item['aboard']:
             clash = sorted((max(a, x), min(b, y), ref) for a, b, ref in taken for x, y in spans if a < y and b > x)
             total = sum(b - a for a, b in spans)
             share = 1 - sum(b - a for a, b, _ in clash) / total if total else 1
@@ -307,8 +343,9 @@ def count_once(c, items):
         else:
             s = {**s, 'distance': 0, 'elapsed': 0, 'nightMs': 0, 'peak': None, 'days': {}}
         item.update(distance=s['distance'], elapsed=s['elapsed'], nightMs=s['nightMs'], peak=s['peak'], days=s['days'], line=item['stats']['line'], startAt=item['stats']['from'], endAt=item['stats']['to'],
+                    gpsNight=item['stats']['nightMs'],
                     # A second recording of the same sail is not a second voyage.
-                    counts=item['aboard'] and share >= .5,
+                    counts=item['aboard'] and share >= .5, share=share,
                     # A typed mileage counts only for the hours this entry owns.
                     confirmed=round(item['log']['miles'] * share, 2) if item['log'] and item['aboard'] else 0)
 
@@ -338,31 +375,72 @@ def number(value, limit):
     return value
 
 
+def snapshot(leg, s):
+    """The figures of a voyage, so a personal entry stands on its own when the voyage is gone."""
+    row = leg['row']
+    return json.dumps({'title': leg['title'], 'date': row.get('date') or datetime.fromtimestamp(s['start'] / 1000, timezone.utc).strftime('%Y-%m-%d'), 'boat': row.get('boat') or '', 'boatModel': row.get('boatModel') or '', 'boatLength': row.get('boatLength') or 0, 'from': row.get('from') or '', 'to': row.get('to') or '',
+                       'start': s['start'], 'end': s['end'], 'gps': s['distance'], 'elapsed': s['elapsed'], 'nightMs': s['nightMs'], 'peak': s['peak'], 'days': s['days'], 'runs': s['runs']}, allow_nan=False)
+
+
+def keep(c, u, ref):
+    leg = next(x for x in collect(c, u, locked=True) if ref_of(x) == ref)
+    s = leg['stats'] if leg.get('typed') else stats(c, leg['owner'], leg['key'], leg['count'], leg['latest'], locked=True)
+    c.execute('UPDATE passport_legs SET kept=? WHERE uid=? AND leg=?', (snapshot(leg, s), u['id'], ref))
+
+
+def move_entries(c, owner, old, new):
+    """A recording replaces a typed leg. Everyone ends with one entry and all of their notes."""
+    for x in c.execute('SELECT * FROM passport_legs WHERE leg=?', (old,)).fetchall():
+        there = c.execute('SELECT * FROM passport_legs WHERE uid=? AND leg=?', (x['uid'], new)).fetchone()
+        # Role and miles of an own recording live in the logbook, only private notes move.
+        log = None if x['uid'] == owner else (there and there['log']) or x['log']
+        mine, theirs = (json.loads(y['journal']) if y and y['journal'] else {'night': None, 'notes': ''} for y in (x, there))
+        notes = theirs['notes'] if mine['notes'] in theirs['notes'] else '\n\n'.join(t for t in (theirs['notes'], mine['notes']) if t)
+        night = mine['night'] if theirs['night'] is None else theirs['night']
+        journal = json.dumps({'night': night, 'notes': notes}) if notes or night is not None else None
+        c.execute('DELETE FROM passport_legs WHERE uid=? AND leg IN(?,?)', (x['uid'], old, new))
+        c.execute('INSERT INTO passport_legs VALUES(?,?,?,?,NULL,?,?)', (x['uid'], new, there['aboard'] if there else x['aboard'], log, journal, max(x['version'], there['version'] if there else 0) + 1))
+        if log or journal:
+            person = c.execute('SELECT * FROM users WHERE id=?', (x['uid'],)).fetchone()
+            if any(r[0] == new for r in reach(c, person)):
+                keep(c, person, new)
+            else:
+                # Their access has ended. The figures they confirmed stay as they were.
+                c.execute('UPDATE passport_legs SET kept=? WHERE uid=? AND leg=?', (x['kept'], x['uid'], new))
+    c.execute('UPDATE log_pages SET leg=? WHERE leg=?', (new, old))
+
+
 def save_leg(app, c, u, data):
-    only(data, 'leg', 'version', 'aboard', 'log')
+    only(data, 'leg', 'version', 'aboard', 'log', 'journal')
     ref, version = data['leg'], whole(data['version'])
-    if not isinstance(ref, str) or not re.fullmatch(r'[a-f0-9]{24}', ref) or not isinstance(data['aboard'], bool):
+    if not isinstance(ref, str) or not re.fullmatch(r'[a-f0-9]{24}|[a-f0-9-]{36}', ref) or not isinstance(data['aboard'], bool):
         raise ValueError()
     old = c.execute('SELECT * FROM passport_legs WHERE uid=? AND leg=?', (u['id'], ref)).fetchone()
-    leg = next((x for x in collect(c, u, locked=True) if leg_id(x['owner'], x['key']) == ref), None)
+    leg = next((x for x in collect(c, u, locked=True) if ref_of(x) == ref), None)
     if not leg and not old:
         raise Refused(404, 'Voyage not found')
     if (old['version'] if old else 0) != version:
         raise Refused(409, 'This entry changed. Reload before saving.')
     log, kept = data['log'], old['kept'] if old else None
     if log is not None:
-        if leg and leg['own']:
+        if leg and leg['own'] and not leg.get('typed'):
             raise Refused(400, 'Confirm your own voyages in the logbook')
         if not isinstance(log, dict) or set(log) != {'role', 'days', 'miles', 'planned', 'tidal', 'small', 'overnight'} or log['role'] not in ROLES or any(not isinstance(log[k], bool) for k in ('tidal', 'small', 'overnight')):
             raise ValueError()
         if whole(log['days']) > 366:
             raise ValueError()
         number(log['miles'], 50000), number(log['planned'], 50000)
-        if leg:
-            s, row = stats(c, leg['owner'], leg['key'], leg['count'], leg['latest'], locked=True), leg['row']
-            kept = json.dumps({'title': leg['title'], 'date': row['date'], 'boat': row.get('boat') or '', 'boatModel': row.get('boatModel') or '', 'boatLength': row.get('boatLength') or 0, 'from': row.get('from') or '', 'to': row.get('to') or '',
-                               'start': s['start'], 'end': s['end'], 'gps': s['distance'], 'elapsed': s['elapsed'], 'nightMs': s['nightMs'], 'peak': s['peak'], 'days': s['days'], 'runs': s['runs']}, allow_nan=False)
-    c.execute('INSERT INTO passport_legs VALUES(?,?,?,?,?,1) ON CONFLICT(uid,leg) DO UPDATE SET aboard=excluded.aboard,log=excluded.log,kept=excluded.kept,version=version+1', (u['id'], ref, int(data['aboard']), json.dumps(log, allow_nan=False) if log else None, kept if log else None))
+    if leg and (log or data['journal']):
+        s, row = leg['stats'] if leg.get('typed') else stats(c, leg['owner'], leg['key'], leg['count'], leg['latest'], locked=True), leg['row']
+        kept = snapshot(leg, s)
+    notes = data['journal']
+    if notes is not None:
+        if not isinstance(notes, dict) or set(notes) != {'night', 'notes'} or not isinstance(notes['notes'], str) or len(notes['notes'].strip()) > 4000:
+            raise ValueError()
+        if notes['night'] is not None:
+            number(notes['night'], 8784)
+        notes = json.dumps({'night': notes['night'], 'notes': notes['notes'].strip()}, allow_nan=False)
+    c.execute('INSERT INTO passport_legs VALUES(?,?,?,?,?,?,1) ON CONFLICT(uid,leg) DO UPDATE SET aboard=excluded.aboard,log=excluded.log,kept=excluded.kept,journal=excluded.journal,version=version+1', (u['id'], ref, int(data['aboard']), json.dumps(log, allow_nan=False) if log else None, kept if log or notes else None, notes))
     return after(c, u)
 
 

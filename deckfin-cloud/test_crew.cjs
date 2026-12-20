@@ -1,40 +1,6 @@
 // The real UI in jsdom against the real service with synthetic accounts. jsdom on NODE_PATH.
-const {JSDOM}=require('jsdom'),fs=require('node:fs'),assert=require('node:assert/strict'),{spawn}=require('node:child_process');
-const html=fs.readFileSync(__dirname+'/ui/cloud.html','utf8').replace(/<script src="([^"]+)"><\/script>/g,(_,name)=>'<script>'+fs.readFileSync(__dirname+'/ui/'+name,'utf8')+'</script>');
-const ctx=new Proxy({measureText:()=>({width:10}),createLinearGradient:()=>({addColorStop(){}})},{get:(o,k)=>o[k]??(()=>{})});
-const {webcrypto}=require('node:crypto');
-const part=(marker,...bytes)=>[0xFF,marker,0,bytes.length+2,...bytes];
-const tiny=[0xFF,0xD8,...part(0xDB,...Array(65).fill(1)),...part(0xC0,8,0,30,0,40,1,1,17,0),...part(0xDA,1,1,0,0,63,0),18,52,0xFF,0xD9];
-const read=(w,blob)=>new Promise((ok,no)=>{const r=new w.FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsArrayBuffer(blob)});
-const PASSWORD='synthetic password';
-async function until(what,test){
-  for(let i=0;i<200;i++){let v;try{v=test()}catch{}if(v)return v;await new Promise(r=>setTimeout(r,20))}
-  assert.fail('Timed out: '+what);
-}
-async function open(base,jar={},suffix=''){
-  const calls=[];
-  const dom=new JSDOM(html,{url:base+suffix,runScripts:'dangerously',pretendToBeVisual:true,virtualConsole:new (require('jsdom').VirtualConsole)(),beforeParse(w){
-    w.ResizeObserver=class{observe(){}};w.HTMLElement.prototype.scrollIntoView=()=>{};
-    w.HTMLCanvasElement.prototype.getContext=()=>ctx;w.confirm=()=>true;
-    w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
-    w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'))};
-    // jsdom has no codecs. The service still receives and checks a real JPEG structure.
-    w.createImageBitmap=async()=>({width:400,height:300,close(){}});
-    w.HTMLCanvasElement.prototype.toBlob=function(done){done(new w.Blob([new w.Uint8Array(tiny)],{type:'image/jpeg'}))};
-    w.TextEncoder=TextEncoder;w.Blob.prototype.arrayBuffer=function(){return read(w,this)};
-    Object.defineProperty(w.crypto,'subtle',{value:{digest:(_,b)=>webcrypto.subtle.digest('SHA-256',Buffer.from(new Uint8Array(b)))}});
-    w.fetch=async(path,opt)=>{
-      calls.push(path);
-      const body=opt.body instanceof w.Blob?Buffer.from(new Uint8Array(await read(w,opt.body))):opt.body;
-      const r=await fetch(new URL(path,base),{method:opt.method,body,headers:{...opt.headers,Origin:new URL(base).origin,Cookie:jar.cookie||''}});
-      const set=r.headers.get('set-cookie');if(set)jar.cookie=set.split(';')[0];
-      return r;
-    };
-  }});
-  const $=id=>dom.window.document.getElementById(id);
-  return {$,calls,jar,text:id=>$(id).textContent,close:()=>dom.window.close(),
-    auth:async mail=>{$('email').value=mail+'@example.invalid';$('password').value=PASSWORD;$('authForm').requestSubmit()}};
-}
+const {spawn}=require('node:child_process');
+const {until,open,tiny,assert}=require('./ui_harness.cjs');
 (async()=>{
   const server=spawn('python3',['-B',__dirname+'/seed_test_server.py'],{stdio:['ignore','pipe','inherit']});
   const base=String(await new Promise(r=>server.stdout.once('data',r))).trim(),pages=[];
