@@ -39,16 +39,18 @@ done
 curl -fsS --max-time 20 https://adrianpop.tech/api/voyage -o /dev/null
 # Keep the existing container and every network endpoint. No Compose recreation.
 echo 'Checking the running frontend and its mounted paths'
-conf=/etc/nginx/conf.d/default.conf
+conf=$(docker exec "$id" nginx -T | python3 patch.py --detect)
+printf '%s\n' "$conf" > nginx-path.ref
+echo "Active Deckfin configuration: $conf"
 [[ $(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$id") == false ]] || { echo 'Read-only frontend. No changes applied.';exit 1; }
 docker inspect -f '{{json .Mounts}}' "$id" | python3 -c '
 import json,sys
 for mount in json.load(sys.stdin):
     root=mount["Destination"].rstrip("/")
-    for path in ("/etc/nginx/conf.d/default.conf","/opt/deckfin-ui"):
+    for path in (sys.argv[1],"/opt/deckfin-ui"):
         if path==root or path.startswith(root+"/") or root.startswith(path+"/"):
             sys.exit("Frontend has a managed mount at the update path. No changes applied.")
-'
+' "$conf"
 docker exec "$id" test -f "$conf"
 docker exec "$id" test ! -e /opt/deckfin-ui || { echo 'Existing UI directory found. No changes applied.';exit 1; }
 docker exec "$id" nginx -t
@@ -67,7 +69,7 @@ cp -R ui build/ui
 cp nginx.conf build/nginx.conf
 chmod 755 build/ui
 chmod 644 build/ui/* build/nginx.conf
-printf 'FROM %s\nCOPY ui/ /opt/deckfin-ui/\nCOPY nginx.conf /etc/nginx/conf.d/default.conf\n' "$backup" >build/Dockerfile
+printf 'FROM %s\nCOPY ui/ /opt/deckfin-ui/\nCOPY nginx.conf %s\n' "$backup" "$conf" >build/Dockerfile
 docker build --pull=false -q -t "$next" build
 # Test static routing in a networkless container. Upstream names resolve to
 # loopback only in this test. The live nginx test uses the real Docker DNS.

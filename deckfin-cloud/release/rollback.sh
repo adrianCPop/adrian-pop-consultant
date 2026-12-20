@@ -9,7 +9,8 @@ prev=$(docker image inspect -f '{{.Id}}' "$backup")
 live=$(docker image inspect -f '{{.Id}}' "$image")
 [[ "$live" == "$prev" || "$live" == "$(cat next.id)" ]] || { echo 'A newer frontend is tagged. Stopping rollback.';exit 1; }
 [[ $(docker inspect -f '{{.Image}}' "$id") == "$prev" ]] || { echo 'Frontend container changed. Stopping rollback.';exit 1; }
-conf=/etc/nginx/conf.d/default.conf
+conf=$(cat nginx-path.ref)
+[[ "$conf" =~ ^/etc/nginx/(nginx\.conf|conf\.d/[A-Za-z0-9_-][A-Za-z0-9_.-]*\.conf)$ ]] || exit 1
 docker cp "$id:$conf" rollback-current.conf
 if cmp -s rollback-current.conf nginx.conf; then
   docker cp original-nginx.conf "$id:$conf.restore"

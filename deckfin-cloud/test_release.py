@@ -63,8 +63,13 @@ docker(){
       shift 2
       case "$1" in
         nginx)
-          if [[ "$2" == '-s' ]];then
-            if grep -q '/opt/deckfin-ui' "$box/etc/nginx/conf.d/default.conf";then touch "$box/reloaded";else touch "$box/draining";fi
+          if [[ "$2" == '-T' ]];then
+            echo '# configuration file /etc/nginx/nginx.conf:'
+            cat "$box/etc/nginx/nginx.conf"
+            echo '# configuration file /etc/nginx/mime.types:'
+            echo 'types { text/html html; }'
+          elif [[ "$2" == '-s' ]];then
+            if grep -q '/opt/deckfin-ui' "$box/etc/nginx/nginx.conf";then touch "$box/reloaded";else touch "$box/draining";fi
           fi;;
         test|mv|rm|sha256sum|mkdir|cmp)
           local args=() item
@@ -90,7 +95,9 @@ class Release(unittest.TestCase):
                 (root/folder).mkdir(parents=True)
             (root/'root/docker-compose.yml').touch()
             (root/'usr/share/nginx/html/deckfin/index.html').write_text('landing\n')
-            config=root/'etc/nginx/conf.d/default.conf'
+            stock=root/'etc/nginx/conf.d/default.conf'
+            stock.write_text('server { listen 80; }')
+            config=root/'etc/nginx/nginx.conf'
             original='server {\nlocation ^~ /deckfin/cloud/ { proxy_pass http://deckfin-cloud:8080; }\nlocation /api { proxy_pass http://portfolio-backend:8000; }\n}'
             config.write_text(original)
             (root/'tag').write_text('previous')
@@ -120,6 +127,8 @@ class Release(unittest.TestCase):
                 self.assertNotEqual(result.returncode,0)
                 self.assertIn('Previous frontend restored',result.stdout,result.stderr)
             self.assertEqual(config.read_text(),original)
+            self.assertEqual(stock.read_text(),'server { listen 80; }')
+            self.assertIn('COPY nginx.conf /etc/nginx/nginx.conf',(out/'build/Dockerfile').read_text())
             self.assertFalse((root/'reloaded').exists())
             self.assertEqual((root/'tag').read_text().strip(),'previous')
             calls=(root/'calls').read_text()

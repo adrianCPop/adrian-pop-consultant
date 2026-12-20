@@ -6,5 +6,5 @@ remote=(ssh -o BatchMode=no -o StrictHostKeyChecking=yes -o ConnectTimeout=10 ro
 stage=$("${remote[@]}" 'umask 077; mktemp -d /root/deckfinactivity.XXXXXXXX')
 [[ "$stage" =~ ^/root/deckfinactivity\.[A-Za-z0-9]{8}$ ]] || exit 1
 echo "Release directory: $stage"
-COPYFILE_DISABLE=1 tar -cf - ui SHA256SUMS expected.sha publish.sh rollback.sh patch.py | "${remote[@]}" "cd '$stage' && tar -xf - && bash publish.sh"
+COPYFILE_DISABLE=1 tar --no-xattrs -cf - ui SHA256SUMS expected.sha publish.sh rollback.sh patch.py | "${remote[@]}" "cd '$stage' && tar -xf - && bash publish.sh"
 open 'https://adrianpop.tech/deckfin/cloud/'

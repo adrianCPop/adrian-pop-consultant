@@ -94,3 +94,8 @@ A GPX can have no speed at its first fix. Pick the default graph from the channe
 **Date** 2026-12-20
 
 The first Activity release stopped after validating the existing files because its preflight assumed a single network. The regression test exercises a frontend with multiple network attachments and verifies rollback without recreating the container.
+
+### FINDING-7: Resolve the active nginx file before updating Deckfin
+**Date** 2026-12-20
+
+The frontend contains a stock /etc/nginx/conf.d/default.conf while the active Cloud proxy lives in /etc/nginx/nginx.conf. Match the route in `nginx -T` and use the same path for validation, image creation, reload and rollback.
