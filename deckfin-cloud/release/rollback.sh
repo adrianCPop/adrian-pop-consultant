@@ -4,12 +4,36 @@ cd "$(dirname "$0")"
 if [[ ${1:-} != --auto ]];then exec 8>/root/.deckfin-release.lock;flock -n 8;fi
 image=$(cat image.ref)
 backup=$(cat backup.ref)
-service=$(cat service.ref)
+id=$(cat frontend.ref)
 prev=$(docker image inspect -f '{{.Id}}' "$backup")
 live=$(docker image inspect -f '{{.Id}}' "$image")
-if [[ "$live" != "$prev" ]];then
-  [[ "$live" == "$(cat next.id)" ]] || { echo 'Unexpected newer release. Refusing rollback.';exit 1; }
-  docker tag "$backup" "$image"
+[[ "$live" == "$prev" || "$live" == "$(cat next.id)" ]] || { echo 'A newer frontend is tagged. Stopping rollback.';exit 1; }
+[[ $(docker inspect -f '{{.Image}}' "$id") == "$prev" ]] || { echo 'Frontend container changed. Stopping rollback.';exit 1; }
+conf=/etc/nginx/conf.d/default.conf
+docker cp "$id:$conf" rollback-current.conf
+if cmp -s rollback-current.conf nginx.conf; then
+  docker cp original-nginx.conf "$id:$conf.restore"
+  docker exec "$id" mv "$conf.restore" "$conf"
+elif ! cmp -s rollback-current.conf original-nginx.conf; then
+  echo 'Unexpected nginx configuration. Stopping rollback.'
+  exit 1
 fi
-(cd /root && docker compose -f /root/docker-compose.yml up -d --no-deps --no-build --pull never --force-recreate "$service")
+if [[ "$live" != "$prev" ]]; then docker tag "$backup" "$image"; fi
+docker exec "$id" nginx -t
+docker exec "$id" nginx -s reload
+# A reload signal is asynchronous. Keep the new files intact until the previous
+# UI is serving again, including when a prior rollback is retried.
+for f in cloud.html cloud.js cloud.css;do
+  route=$f
+  [[ $f != cloud.html ]] || route=''
+  for attempt in 1 2 3 4 5; do
+    if curl -fsS --max-time 12 "https://adrianpop.tech/deckfin/cloud/$route?rollback=${PWD##*.}-$attempt" | cmp -s - "original/$f"; then break; fi
+    if [[ $attempt == 5 ]]; then echo "Rollback not verified for $f. UI files retained. Retry this rollback after checking nginx."; exit 1;fi
+    sleep 1
+  done
+done
+# Only move aside files added by this release. Keep them available for inspection.
+if [[ -f ui-installed ]] && docker exec "$id" test -d /opt/deckfin-ui; then
+  docker exec "$id" mv /opt/deckfin-ui "/opt/deckfin-ui.rollback-${PWD##*.}"
+fi
 echo 'Previous frontend restored. Cloud service unchanged.'

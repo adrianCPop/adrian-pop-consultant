@@ -56,6 +56,8 @@
 
 - [finding] Package the Deckfin Cloud activity UI with deckfin-cloud/build.py. Keep raw recordings and GPX files out of the public bundle.
 
+- [finding] Deckfin Cloud frontend releases must retain all existing Docker network attachments. Validate static routes in isolation and reload the running nginx frontend.
+
 ## Archive
 
 ### FINDING-4: Separate the simulated watch from the real ship’s log
@@ -87,3 +89,8 @@ Deckfin simulations use local IndexedDB and a dedicated static page. Check that 
 **Date** 2026-12-19
 
 A GPX can have no speed at its first fix. Pick the default graph from the channels present across the track. The Cloud service exposes only cloud.js and cloud.css beside its HTML, so bundle the analysis module into cloud.js. Keep raw Black Box review local and turn off external map tiles before loading a new private recording.
+
+### FINDING-6: A working frontend can have multiple network endpoints
+**Date** 2026-12-20
+
+The first Activity release stopped after validating the existing files because its preflight assumed a single network. The regression test exercises a frontend with multiple network attachments and verifies rollback without recreating the container.

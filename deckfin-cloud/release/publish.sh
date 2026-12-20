@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 umask 077
+trap 'echo "Release check failed at line $LINENO" >&2' ERR
 cd "$(dirname "$0")"
 here=$PWD
 src=/root/APT/adrian-pop-consultant/frontend/public/deckfin
@@ -36,13 +37,23 @@ for f in cloud.html cloud.js cloud.css;do
 done
 (cd original && sha256sum -c ../expected.sha)
 curl -fsS --max-time 20 https://adrianpop.tech/api/voyage -o /dev/null
-# Identify the existing single app network, never modify the outer TLS proxy.
-mapfile -t networks < <(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{println $k}}{{end}}' "$id" | sed '/^$/d')
-(( ${#networks[@]} == 1 )) || { echo "Unusual frontend networking; manual integration needed."; exit 1; }
-network=${networks[0]}
-[[ "$network" != bridge && "$network" != host && "$network" != none ]]
-docker exec "$id" test -f /etc/nginx/conf.d/default.conf
-docker cp "$id:/etc/nginx/conf.d/default.conf" original-nginx.conf
+# Keep the existing container and every network endpoint. No Compose recreation.
+echo 'Checking the running frontend and its mounted paths'
+conf=/etc/nginx/conf.d/default.conf
+[[ $(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$id") == false ]] || { echo 'Read-only frontend. No changes applied.';exit 1; }
+docker inspect -f '{{json .Mounts}}' "$id" | python3 -c '
+import json,sys
+for mount in json.load(sys.stdin):
+    root=mount["Destination"].rstrip("/")
+    for path in ("/etc/nginx/conf.d/default.conf","/opt/deckfin-ui"):
+        if path==root or path.startswith(root+"/") or root.startswith(path+"/"):
+            sys.exit("Frontend has a managed mount at the update path. No changes applied.")
+'
+docker exec "$id" test -f "$conf"
+docker exec "$id" test ! -e /opt/deckfin-ui || { echo 'Existing UI directory found. No changes applied.';exit 1; }
+docker exec "$id" nginx -t
+docker cp "$id:$conf" original-nginx.conf
+chmod 644 original-nginx.conf
 python3 patch.py original-nginx.conf nginx.conf
 backup=deckfin-activity-backup:${here##*.}
 backup=${backup,,}
@@ -50,7 +61,7 @@ next=deckfin-activity:${backup#*:}
 docker tag "$before" "$backup"
 printf '%s\n' "$image" > image.ref
 printf '%s\n' "$backup" > backup.ref
-printf '%s\n' "$service" > service.ref
+printf '%s\n' "$id" > frontend.ref
 mkdir build
 cp -R ui build/ui
 cp nginx.conf build/nginx.conf
@@ -58,13 +69,15 @@ chmod 755 build/ui
 chmod 644 build/ui/* build/nginx.conf
 printf 'FROM %s\nCOPY ui/ /opt/deckfin-ui/\nCOPY nginx.conf /etc/nginx/conf.d/default.conf\n' "$backup" >build/Dockerfile
 docker build --pull=false -q -t "$next" build
-docker run --rm --network "$network" --entrypoint nginx "$next" -t
-# Check resource paths, MIME types in an isolated candidate.
-docker run --rm --network "$network" --entrypoint sh "$next" -ec '
+# Test static routing in a networkless container. Upstream names resolve to
+# loopback only in this test. The live nginx test uses the real Docker DNS.
+echo 'Checking the candidate image in isolation'
+docker run --rm --network none --add-host deckfin-cloud:127.0.0.1 --add-host portfolio-backend:127.0.0.1 --entrypoint sh "$next" -ec '
+ nginx -t
  nginx
  for f in cloud.html cloud.css cloud.js; do
    route="$f"; if [ "$f" = cloud.html ]; then route=""; fi
-   wget -S -O /tmp/asset "http://127.0.0.1/deckfin/cloud/$route" 2>/tmp/headers
+   wget -S -O /tmp/asset "http://127.0.0.1/deckfin/cloud/$route" 2>/tmp/headers || { echo "Candidate request failed for $f"; exit 1; }
    cmp /tmp/asset "/opt/deckfin-ui/$f"
    case "$f" in
       cloud.html) grep -qi "Content-Type: text/html" /tmp/headers;;
@@ -76,14 +89,27 @@ docker run --rm --network "$network" --entrypoint sh "$next" -ec '
 '
 docker image inspect -f '{{.Id}}' "$next" > next.id
 [[ $(docker image inspect -f '{{.Id}}' "$image") = "$before" ]]
+docker cp "$id:$conf" current.conf
+cmp original-nginx.conf current.conf
 echo "Rollback: bash $here/rollback.sh"
 trap 'rc=$?; if (( rc )); then bash "$here/rollback.sh" --auto; fi; exit "$rc"' EXIT
+echo 'Updating only the Cloud UI and gracefully reloading nginx'
+docker cp build/ui "$id:/opt/deckfin-ui"
+touch ui-installed
+docker cp build/nginx.conf "$id:$conf.pending"
+docker exec "$id" mv "$conf.pending" "$conf"
+docker exec "$id" nginx -t
+docker exec "$id" nginx -s reload
+# Keep the same frontend image tag ready for later container recreation.
 docker tag "$next" "$image"
-(cd /root && docker compose -f "$compose" up -d --no-deps --no-build --pull never --force-recreate "$service")
 for f in cloud.html cloud.css cloud.js;do
   route=$f
   [[ $f != cloud.html ]] || route=''
-  curl -fsS --retry 5 --retry-all-errors --max-time 15 "$base/cloud/$route?v=${here##*.}" | cmp - "ui/$f"
+  for attempt in 1 2 3 4 5; do
+    if curl -fsS --max-time 15 "$base/cloud/$route?v=${here##*.}-$attempt" | cmp -s - "ui/$f"; then break; fi
+    if [[ $attempt == 5 ]]; then echo "Public verification failed for $f"; exit 1;fi
+    sleep 1
+  done
 done
 check_auth
 curl -fsS --max-time 15 "$base/" | cmp - prior-landing.html

@@ -1,6 +1,6 @@
 # Deckfin Cloud activity analysis
 
-The private UI uses the existing Cloud API. Build with `python3 deckfin-cloud/build.py /tmp/DeckfinActivity`. Run `node --test tests/deckfin-activity.test.mjs` and `python3 deckfin-cloud/check.py` from the repository root. Keep private recordings outside the source and deployment directories.
+The private UI uses the existing Cloud API. Build with `python3 deckfin-cloud/build.py /tmp/DeckfinActivity`. Run `node --test tests/deckfin-activity.test.mjs`, `python3 deckfin-cloud/check.py` and `python3 deckfin-cloud/test_release.py` from the repository root. Keep private recordings outside the source and deployment directories.
 
 ## Reading data
 
@@ -10,4 +10,4 @@ Review locally reads a Deckfin voyage 1 JSON archive in browser memory. Addition
 
 ## Deployment
 
-The Mac launcher checks the previous release and uses existing SSH trust. The package combines the two JavaScript sources, preserving the existing three frontend URLs. Exact nginx locations serve only these assets, with no embedded accounts or tracks. API and simulator routes continue to use the original service. The frontend image is backed up and only the frontend service is recreated. The release prints a rollback command and restores the previous image if public checks fail. A future rebuild from the base site should keep the existing protected simulator routes and reapply the Cloud static UI overlay.
+The Mac launcher checks the previous release and uses existing SSH trust. The package combines the two JavaScript sources, preserving the existing three frontend URLs. Exact nginx locations serve only these assets, with no embedded accounts or tracks. API and simulator routes continue to use the original service. The release saves the current frontend image and nginx configuration, then tests the three static resources in an isolated container. A graceful nginx reload keeps the running frontend and its network endpoints in place. The updated image tag is available for future recreations. The printed rollback command is for the same running container. Public verification failures automatically restore the previous nginx configuration and image tag. A future rebuild from the base site should keep the existing protected simulator routes and reapply the Cloud static UI overlay.
