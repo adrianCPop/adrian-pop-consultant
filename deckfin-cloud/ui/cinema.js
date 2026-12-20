@@ -88,10 +88,7 @@ const Cinema=(()=>{
       g.beginPath();g.arc(px,py,e.t<=now?6:4,0,Math.PI*2);g.fillStyle=e.kind==='photo'?'#ff854c':'#ffffff';g.fill();g.lineWidth=2;g.strokeStyle='#081921';g.stroke();
     }
     if(!s.typed){
-      const [bx,by]=xy(s.lat,s.lon);g.save();g.translate(bx,by);
-      g.fillStyle='rgba(255,133,76,.25)';g.beginPath();g.arc(0,0,20,0,Math.PI*2);g.fill();
-      g.rotate((s.cog??0)*rad);g.beginPath();g.moveTo(0,-15);g.lineTo(10,11);g.lineTo(0,6);g.lineTo(-10,11);g.closePath();
-      g.fillStyle='#ff854c';g.fill();g.lineWidth=2.5;g.strokeStyle='#081921';g.stroke();g.restore();
+      const [bx,by]=xy(s.lat,s.lon);drawBoat(g,bx,by,s.cog,1.25);
     }
   }
   function hud(s){

@@ -519,6 +519,18 @@ function basemap(g,w,h,ox,oy,level=zoom,enabled=$('tiles').checked,marine=false)
     }
   }
 }
+// A small yacht seen from above, bow along the course over ground. Without a course it points north.
+function drawBoat(g,x,y,course,size=1){
+  g.save();g.translate(x,y);g.scale(size,size);
+  g.fillStyle='#ff844b40';g.beginPath();g.arc(0,0,19,0,Math.PI*2);g.fill();
+  g.rotate((Number.isFinite(course)?course:0)*Math.PI/180);
+  g.beginPath();g.moveTo(0,-16);g.bezierCurveTo(7,-9,7.5,4,5.5,12);g.quadraticCurveTo(0,14.5,-5.5,12);g.bezierCurveTo(-7.5,4,-7,-9,0,-16);g.closePath();
+  g.lineJoin='round';g.lineWidth=2.6;g.strokeStyle='#0b222d';g.stroke();g.fillStyle='#ff864a';g.fill();
+  g.beginPath();g.moveTo(0,-7);g.quadraticCurveTo(4.5,1,1.2,10);g.lineTo(0,-7);g.closePath();g.fillStyle='#ffffff';g.fill();
+  g.lineWidth=1;g.strokeStyle='#0b222d';g.stroke();
+  g.beginPath();g.arc(0,-7,1.6,0,Math.PI*2);g.fillStyle='#0b222d';g.fill();
+  g.restore();
+}
 function drawMap(){
   const {pen:g,w,h}=surface(c);if(!w||!h)return;
   const scale=256*2**zoom,ox=center[0]*scale-w/2,oy=center[1]*scale-h/2;
@@ -531,13 +543,7 @@ function drawMap(){
     g.beginPath();g.arc(X(i),Y(i),5,0,Math.PI*2);g.fillStyle=i?'#ff8b52':'#76ead6';g.fill();
     g.strokeStyle='#0b1c25';g.lineWidth=2;g.stroke();
   }
-  const x=X(idx),y=Y(idx),course=Activity.bearing(points[idx].cog)?.angle;
-  g.save();g.translate(x,y);
-  g.fillStyle='#ff844b44';g.beginPath();g.arc(0,0,17,0,Math.PI*2);g.fill();
-  g.beginPath();
-  if(Number.isFinite(course)){g.rotate(course*Math.PI/180);g.moveTo(0,-12);g.lineTo(8,9);g.lineTo(0,5);g.lineTo(-8,9);g.closePath()}
-  else g.arc(0,0,7,0,Math.PI*2);
-  g.lineWidth=3;g.strokeStyle='#0b222d';g.stroke();g.fillStyle='#ff864a';g.fill();g.restore();
+  drawBoat(g,X(idx),Y(idx),Activity.bearing(points[idx].cog)?.angle,1);
   if($('room'))Gallery.replayMarkers(g,i=>[X(i),Y(i)],(lat,lon,i)=>{
     let [x,y]=proj(lat,lon);x+=Math.round(coords[i][0]-x);return [x*scale-ox,y*scale-oy];
   },w,h);
