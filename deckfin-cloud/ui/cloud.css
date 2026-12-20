@@ -483,3 +483,15 @@ input{accent-color:var(--teal)}
 @media(max-width:560px){#cinemaCard{top:auto;bottom:150px}.cinemaNumbers{gap:18px}.cinemaTop h2{font-size:22px}}
 @media(prefers-reduced-motion:reduce){#cinemaCard{animation:none}}
 @media(max-height:500px){#cinemaCard{top:12px;bottom:auto;max-height:calc(100vh - 150px);overflow:auto}#cinemaCard img{max-height:30vh}.cinemaTop{padding-bottom:12px}.cinemaTop h2{font-size:20px}.cinemaBar{padding-top:16px}.cinemaNumbers{margin-bottom:6px}}
+#prepareDialog{width:min(640px,calc(100vw - 24px))}
+.prepareTabs{flex-wrap:wrap;margin:10px 0}.prepareTabs button{display:flex;gap:6px;align-items:baseline}.prepareTabs small{opacity:.7;font-variant-numeric:tabular-nums}
+#prepareItems{display:grid;gap:2px;margin:8px 0 12px;max-height:52vh;overflow:auto}
+.prepareLine{display:flex;align-items:center;gap:10px;padding:9px 6px;border-bottom:1px solid var(--line,#ffffff1a)}.prepareLine input{width:20px;height:20px;flex:none;accent-color:#ff854c}
+.prepareLine>div{flex:1;min-width:0}.prepareLine>div span{display:block;overflow-wrap:anywhere}.prepareLine small{color:var(--muted,#9fb6b8);font-size:12px}
+.prepareLine.done>div span{text-decoration:line-through;opacity:.6}.prepareLine .linkish{background:none;border:0;padding:4px 6px;color:var(--muted,#9fb6b8);font-size:13px}
+.prepareAdd{display:flex;gap:8px;margin:8px 0}.prepareAdd input{flex:1;min-width:0}.prepareAdd select{max-width:34%}
+#prepareDialog>.sidehead{display:flex;flex-wrap:nowrap;justify-content:space-between;align-items:flex-start;gap:12px}#prepareDialog>.sidehead button{flex:none}
+#prepareDialog .prepareAdd{display:flex;flex-wrap:wrap}#prepareDialog .prepareAdd button{width:auto;flex:none}#prepareDialog .prepareAdd input{flex:1 1 220px}
+@media(max-width:560px){#prepareDialog .prepareAdd select{flex:1;max-width:none}}
+@media(max-width:560px){#prepareDialog .prepareAdd input{flex-basis:100%}}
+.prepareWhoLine{max-width:38%;font-size:13px;padding:4px 6px}

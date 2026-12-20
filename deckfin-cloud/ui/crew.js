@@ -78,15 +78,24 @@ const Together=(()=>{
       ?(room.members.length?room.members.filter(m=>m.status==='active').length+' with access · '+room.members.filter(m=>m.status!=='active').length+' pending':'Only you can see this adventure. Invite the people who sailed it.')
       :'Shared by '+room.ownerName+(guest?' · View only':'');
     $('roomAccess').hidden=room.access!=='owner';
-    $('memoryForm').hidden=guest;
+    // A plan has no voyage yet to remember. Memories and photos open once it is sailed.
+    const ahead=!!room.planned&&!room.legs.length&&!room.manual.length;
+    $('memoryForm').hidden=guest||ahead;
     select.replaceChildren(new Option('The whole adventure',''),...room.legs.map(l=>new Option(label(l).title,l.leg)));
     select.value=[...select.options].some(o=>o.value===picked)?picked:'';
     $('memoryList').replaceChildren(...Gallery.timeline(room,memory));
-    if(!room.memories.length&&!room.photos.length)$('memoryList').append(el('p',guest?'Nothing shared yet.':'Be the first to share a memory or a photo.','hint'));
+    if(!room.memories.length&&!room.photos.length)$('memoryList').append(el('p',ahead?'Memories and photos open once you sail. Until then, get ready together in Prepare.':guest?'Nothing shared yet.':'Be the first to share a memory or a photo.','hint'));
     const first=room.legs[0],last=room.legs.at(-1),a=first?.start,b=last?.end;
     $('roomDates').textContent=a?(date(a)===date(b)?day.format(a):day.formatRange(a,b)):'';
     const mine=(atlasData&&rowsOf(room))||[],total=Activity.overview(mine);
     $('roomFacts').textContent=[room.boat,room.legs.length+room.manual.length+(room.legs.length+room.manual.length===1?' passage':' passages'),mine.length?Itinerary.totals().text+' · '+duration(total.elapsed)+(room.manual.length?' recorded':' at sea'):''].filter(Boolean).join(' · ');
+    // Still being planned: the dates and route of the plan, and nothing to replay yet.
+    const plan=room.planned;
+    $('relive').hidden=!!plan&&!room.legs.length&&!room.manual.length;
+    if(plan&&!room.legs.length){
+      $('roomDates').textContent='Planned'+(plan.start?' · '+[plan.start,plan.end].filter(Boolean).map(d=>day.format(Date.parse(d))).join(' – '):'');
+      $('roomFacts').textContent=[room.boat,[plan.from,plan.to].filter(Boolean).join(' → ')].filter(Boolean).join(' · ');
+    }
     Gallery.cover();drawAtlas();Gallery.strip();Debrief.draw();Itinerary.draw();Passport.offer();
     if(views.hidden&&points.length){drawChart();drawMap()}
   }
@@ -296,6 +305,7 @@ const Together=(()=>{
     $('crewTab').onclick=()=>manage(room.id).catch(msg);
     $('memoryForm').onsubmit=save;$('cancelMemory').onclick=()=>compose(null);
     $('relive').onclick=()=>Cinema.open(room).catch(msg);
+    $('roomPrepare').onclick=()=>Prepare.open(room).catch(msg);
     $('toMemories').onclick=()=>$('room').scrollIntoView({block:'start',behavior:'smooth'});
     $('roomAccess').onclick=()=>manage(room.id).catch(msg);
     $('accessForm').onsubmit=submit;$('accessForm').elements.who.onchange=pick;

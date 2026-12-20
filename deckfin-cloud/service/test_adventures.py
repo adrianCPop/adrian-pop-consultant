@@ -361,12 +361,29 @@ class AccessTests(Base):
         self.assertEqual(self.seen()[0], 401)
         self.assertEqual(self.get('adventure', 'admin', id=ADV)[1]['members'][0]['status'], 'disabled')
 
-    def test_plans_stay_private(self):
+    def test_plans_stay_private_until_someone_is_invited(self):
         plan = '323e4567-e89b-42d3-a456-426614174000'
-        self.assertEqual(self.post('logbook', 'admin', entries=[], plan={'id': plan, 'version': 0, 'row': {'name': 'Next year'}})[0], 200)
-        self.assertEqual(self.invite(adventure=plan)[0], 404)
+        row = {'name': 'Next year', 'start': '2027-06-01', 'end': '2027-06-08', 'from': 'Lagos', 'to': 'Madeira', 'boat': 'Little Mia', 'registration': 'SECRET-REG', 'crew': [{'name': 'Adi', 'role': 'Skipper'}]}
+        self.assertEqual(self.post('logbook', 'admin', entries=[], plan={'id': plan, 'version': 0, 'row': row})[0], 200)
         self.grant()
         self.assertNotIn('Next year', json.dumps([self.seen()[1], self.get('me', 'member')[1]]))
+        self.assertEqual(self.seen(adventure=plan)[0], 404)
+        status, data = self.invite(adventure=plan, name='Bogdan')
+        self.assertEqual(status, 200, data)
+        self.assertEqual(self.post('adventure-join', 'viewer', invite=self.token(data))[0], 200)
+        status, seen = self.seen('viewer', plan)
+        self.assertEqual(status, 200, seen)
+        self.assertEqual((seen['name'], seen['legs'], seen['planned'], seen['crew']), ('Next year', [], {'start': '2027-06-01', 'end': '2027-06-08', 'from': 'Lagos', 'to': 'Madeira'}, ['Adi', 'Bogdan']))
+        self.assertNotIn('SECRET', json.dumps(seen))
+        self.assertIn('Next year', json.dumps(self.get('me', 'viewer')[1]['adventures']))
+        mine = self.get('logbook', 'admin')[1]['plans'][0]
+        self.assertEqual((mine['version'], [p.get('crewRef') is not None for p in mine['row']['crew']]), (2, [False, True]))
+        # Memories, photos and typed legs wait for the voyage itself.
+        self.assertEqual(self.post('memory-save', 'viewer', host=self.admin, id=plan, memory={'id': None, 'version': 0, 'leg': None, 'body': 'Soon'})[0], 404)
+        self.assertEqual(self.get('adventure-track', 'viewer', owner=self.admin, id=plan, leg='x')[0], 404)
+        self.post('adventure-revoke', 'admin', id=plan, ref=data['ref'])
+        self.assertEqual(self.seen('viewer', plan)[0], 404)
+        self.assertNotIn('Next year', json.dumps(self.get('me', 'viewer')[1]))
 
     def test_invalid_input(self):
         for extra in ({'name': ' '}, {'name': 'x' * 101}, {'access': 'admin'}, {'access': 'owner'}, {'adventure': 'nope'}, {'crewRef': ADV}, {'uid': True}):
@@ -422,3 +439,52 @@ class MemoryTests(Base):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class PrepareTests(Base):
+    def add(self, who='member', items=None, lst='tasks', adventure=ADV):
+        target = {} if who == 'admin' else {'host': self.admin}
+        return self.post('prepare-add', who, id=adventure, list=lst, items=[{'text': 'Check the  rig', 'who': 'Ana'}] if items is None else items, **target)
+
+    def save(self, by, item, **change):
+        target = {} if by == 'admin' else {'host': self.admin}
+        return self.post('prepare-save', by, id=ADV, item={**{k: item[k] for k in ('id', 'version', 'text', 'who', 'done')}, **change}, **target)
+
+    def test_crew_share_one_list_and_guests_only_read_it(self):
+        self.grant()
+        status, data = self.add(items=[{'text': 'Check the  rig', 'who': 'Ana'}, {'text': 'Water 60 l', 'who': ''}])
+        self.assertEqual(status, 200, data)
+        self.assertEqual([(x['text'], x['who'], x['done'], x['mine']) for x in data['prepare']], [('Check the rig', 'Ana', False, True), ('Water 60 l', '', False, True)])
+        item = data['prepare'][0]
+        status, data = self.save('admin', item, done=True)
+        self.assertEqual(status, 200, data)
+        self.assertEqual((data['prepare'][0]['done'], data['prepare'][0]['doneBy']), (True, 'Adrian'))
+        self.assertEqual(self.save('member', item, who='Adi')[0], 409, 'A stale line does not overwrite a newer one')
+        self.assertEqual(self.save('member', data['prepare'][0], who='Adi')[1]['prepare'][0]['doneBy'], 'Adrian')
+        self.grant(name='Mum', access='guest', who='viewer')
+        seen = self.seen('viewer')[1]
+        self.assertEqual(len(seen['prepare']), 2)
+        self.assertEqual(self.add('viewer')[0], 403)
+        self.assertEqual(self.save('viewer', seen['prepare'][1], done=True)[0], 403)
+        self.assertEqual(self.add('stranger')[0], 404)
+
+    def test_only_the_author_or_owner_removes_a_line(self):
+        self.grant()
+        self.grant(name='Bogdan', who='viewer')
+        line = self.add('member')[1]['prepare'][0]['id']
+        remove = lambda who: self.post('prepare-delete', who, id=ADV, item=line, **({} if who == 'admin' else {'host': self.admin}))
+        self.assertEqual(remove('viewer')[0], 404)
+        self.assertEqual(remove('admin')[0], 200)
+        self.assertEqual(self.seen()[1]['prepare'], [])
+
+    def test_lists_move_with_the_plan_into_the_voyage(self):
+        plan = '423e4567-e89b-42d3-a456-426614174000'
+        self.post('logbook', 'admin', entries=[], plan={'id': plan, 'version': 0, 'row': {'name': 'Summer'}})
+        self.assertEqual(self.add('admin', [{'text': 'Life jackets', 'who': ''}], 'safety', plan)[0], 200)
+        row = {**self.row(None), 'sailingTrip': {'id': plan, 'name': 'Summer'}}
+        self.assertEqual(self.post('logbook', 'admin', entries=[{'key': key('simulation', 'Private leg'), 'row': row, 'version': 1}], plan={'id': plan, 'version': 1, 'finish': True})[0], 200)
+        self.assertEqual([x['text'] for x in self.get('adventure', 'admin', id=plan)[1]['prepare']], ['Life jackets'])
+
+    def test_invalid_lines_are_refused(self):
+        for items, lst in [([], 'tasks'), ([{'text': ' ', 'who': ''}], 'tasks'), ([{'text': 'x' * 201, 'who': ''}], 'tasks'), ([{'text': 'Ok', 'who': ''}], 'weather'), ([{'text': 'Ok'}], 'tasks'), ([{'text': 'Ok', 'who': ''}] * 61, 'tasks')]:
+            self.assertEqual(self.add('admin', items, lst)[0], 400, (items[:1], lst))

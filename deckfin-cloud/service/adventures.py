@@ -48,6 +48,8 @@ def init(c):
   CREATE INDEX IF NOT EXISTS memory_adventure ON memories(owner,adventure);
   CREATE TABLE IF NOT EXISTS markers(id TEXT PRIMARY KEY,owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,leg TEXT NOT NULL,ts INTEGER NOT NULL,title TEXT NOT NULL,note TEXT NOT NULL,version INTEGER NOT NULL);
   CREATE INDEX IF NOT EXISTS marker_adventure ON markers(owner,adventure,ts);
+  CREATE TABLE IF NOT EXISTS prepare_items(id TEXT PRIMARY KEY,owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,list TEXT NOT NULL,text TEXT NOT NULL,who TEXT NOT NULL,done INTEGER NOT NULL,done_by INTEGER,author INTEGER NOT NULL,created INTEGER NOT NULL,version INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS prepare_items_adventure ON prepare_items(owner,adventure);
   CREATE TABLE IF NOT EXISTS manual_legs(id TEXT PRIMARY KEY,owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,row TEXT NOT NULL,version INTEGER NOT NULL);
   CREATE INDEX IF NOT EXISTS manual_adventure ON manual_legs(owner,adventure);
   """)
@@ -88,8 +90,14 @@ def entries(c, owner, ident):
     return [(x['key'], json.loads(x['row']), x['version']) for x in c.execute("SELECT key,row,version FROM logbook WHERE uid=? AND json_extract(row,'$.sailingTrip.id')=? ORDER BY key", (owner, ident))]
 
 
-def access(c, u, owner, ident):
-    """Return (access, log entries), or refuse."""
+def planned(c, owner, ident):
+    """The owner's plan for an adventure nobody has recorded yet, or None."""
+    found = c.execute('SELECT row FROM plans WHERE uid=? AND id=?', (owner, ident)).fetchone()
+    return json.loads(found['row']) if found else None
+
+
+def access(c, u, owner, ident, plan=False):
+    """Return (access, log entries), or refuse. With plan, an adventure still being planned has no entries."""
     level = 'owner'
     if owner != u['id']:
         found = c.execute('SELECT m.access FROM adventure_members m JOIN users o ON o.id=m.owner WHERE m.owner=? AND m.adventure=? AND m.uid=? AND m.revoked=0 AND o.active=1', (owner, ident, u['id'])).fetchone()
@@ -97,7 +105,7 @@ def access(c, u, owner, ident):
             raise missing()
         level = found['access']
     rows = entries(c, owner, ident)
-    if not rows:
+    if not rows and not (plan and planned(c, owner, ident)):
         raise missing()
     return level, rows
 
@@ -121,8 +129,9 @@ def joined(c, u):
     result = []
     for m in c.execute('SELECT m.owner,m.adventure,m.access FROM adventure_members m JOIN users o ON o.id=m.owner WHERE m.uid=? AND m.revoked=0 AND o.active=1 ORDER BY m.created', (u['id'],)).fetchall():
         rows = entries(c, m['owner'], m['adventure'])
-        if rows:
-            result.append({'owner': m['owner'], 'id': m['adventure'], 'name': rows[0][1]['sailingTrip']['name'], 'access': m['access'], 'ownerName': owner_name(c, m['owner'], m['adventure'])})
+        name = rows[0][1]['sailingTrip']['name'] if rows else (planned(c, m['owner'], m['adventure']) or {}).get('name')
+        if name:
+            result.append({'owner': m['owner'], 'id': m['adventure'], 'name': name, 'access': m['access'], 'ownerName': owner_name(c, m['owner'], m['adventure'])})
     return result
 
 
@@ -142,8 +151,10 @@ def member_list(c, owner, ident):
 
 
 def view(c, u, owner, ident):
-    level, rows = access(c, u, owner, ident)
-    first = rows[0][1]
+    level, rows = access(c, u, owner, ident, plan=True)
+    plan = None if rows else planned(c, owner, ident)
+    # A plan shows the same safe fields as a recorded adventure, plus its dates and route.
+    first = rows[0][1] if rows else {'sailingTrip': {'name': plan['name']}, **{k: plan.get(k) for k in ('boat', 'boatModel', 'boatLength', 'crew') if plan.get(k)}}
     legs = []
     for key, row, _ in rows:
         source, trip = json.loads(key)
@@ -162,6 +173,9 @@ def view(c, u, owner, ident):
     result = {'id': ident, 'owner': owner, 'name': first['sailingTrip']['name'], 'access': level, 'ownerName': names[owner],
               'boat': first.get('boat', ''), 'boatModel': first.get('boatModel', ''), 'boatLength': first.get('boatLength', 0),
               'crew': [p['name'] for p in first.get('crew', [])], 'legs': legs, 'memories': memories}
+    if plan is not None:
+        result['planned'] = {k: plan.get(k, '') for k in ('start', 'end', 'from', 'to')}
+    result['prepare'] = prepare_list(c, u, owner, ident, names)
     result['markers'] = [dict(x) for x in c.execute('SELECT id,leg,ts,title,note,version FROM markers WHERE owner=? AND adventure=? ORDER BY ts,id', (owner, ident)) if x['leg'] in present]
     result['manual'] = manual(c, owner, ident)
     photos.attach(c, u, owner, ident, rows, names, result)
@@ -259,11 +273,12 @@ def invite(app, c, u, data):
     level, mine, host = data['access'], words(data['ownerName'], 100), u['id']
     name = words(data['name'], 100)
     rows = entries(c, host, ident)
-    if not rows:
+    plan = None if rows else planned(c, host, ident)
+    if not rows and plan is None:
         raise missing()
     if 'uid' in data and u['role'] != 'admin':
         raise Refused(403, 'Admin only')
-    people = rows[0][1].get('crew', [])
+    people = rows[0][1].get('crew', []) if rows else plan.get('crew', [])
     current = None
     if data.get('ref') is not None:
         current = c.execute('SELECT * FROM adventure_members WHERE ref=? AND owner=? AND adventure=? AND revoked=0', (identifier(data['ref']), host, ident)).fetchone()
@@ -282,7 +297,7 @@ def invite(app, c, u, data):
             raise Refused(409, name + ' is already on the crew list. Choose them from the list.')
         ref = str(uuid.uuid4())
         if level == 'crew':
-            add_to_crew(c, host, rows, name, ref)
+            add_to_crew(c, host, rows, name, ref, (ident, plan) if plan is not None else None)
     current = current or c.execute('SELECT * FROM adventure_members WHERE owner=? AND adventure=? AND crew_ref=? AND revoked=0', (host, ident, ref)).fetchone()
     if current and current['uid'] is not None:
         raise Refused(409, current['name'] + ' already has access')
@@ -320,9 +335,9 @@ def invite(app, c, u, data):
     return {'ref': member, 'link': None}
 
 
-def add_to_crew(c, host, rows, name, ref):
-    """Link or add one person in every leg, so the group stays consistent."""
-    for key, row, version in rows:
+def add_to_crew(c, host, rows, name, ref, plan=None):
+    """Link or add one person in every leg, or in the plan, so the group stays consistent."""
+    for key, row, version in rows or [(None, plan[1], None)] if plan else rows:
         crew = row.setdefault('crew', [])
         person = next((p for p in crew if p['name'].casefold() == name.casefold() and not p.get('crewRef')), None)
         if person:
@@ -331,7 +346,10 @@ def add_to_crew(c, host, rows, name, ref):
             raise Refused(409, 'The crew list is full')
         else:
             crew.append({'name': name, 'role': 'Crew', 'crewRef': ref})
-        c.execute('UPDATE logbook SET row=?,version=? WHERE uid=? AND key=?', (json.dumps(row, allow_nan=False), version + 1, host, key))
+        if key is None:
+            c.execute('UPDATE plans SET row=?,version=version+1 WHERE uid=? AND id=?', (json.dumps(row, allow_nan=False), host, plan[0]))
+        else:
+            c.execute('UPDATE logbook SET row=?,version=? WHERE uid=? AND key=?', (json.dumps(row, allow_nan=False), version + 1, host, key))
 
 
 def managed(c, u, data, extra=()):
@@ -360,11 +378,11 @@ def change_access(c, u, data):
 
 
 # Contributions ---------------------------------------------------------------
-def contributor(c, u, data):
+def contributor(c, u, data, plan=False):
     """Owner or crew. Guests are read-only."""
     owner = whole(data['host']) if 'host' in data else u['id']
     ident = identifier(data['id'])
-    level, rows = access(c, u, owner, ident)
+    level, rows = access(c, u, owner, ident, plan)
     if level == 'guest':
         raise Refused(403, 'Your access is read-only')
     return owner, ident, level, rows
@@ -517,7 +535,83 @@ def remove_manual(app, c, u, data):
 
 # HTTP ------------------------------------------------------------------------
 READS = ('adventure', 'adventure-track', 'passport')
+# Preparation lists, shared by everyone sailing. Guests read them.
+LISTS = ('tasks', 'provisions', 'equipment', 'inspection', 'safety')
+
+
+def prepare_list(c, u, owner, ident, names):
+    return [{'id': x['id'], 'list': x['list'], 'text': x['text'], 'who': x['who'], 'done': bool(x['done']), 'doneBy': names.get(x['done_by'], 'Crew member') if x['done'] else None,
+             'mine': x['author'] == u['id'], 'version': x['version']}
+            for x in c.execute('SELECT * FROM prepare_items WHERE owner=? AND adventure=? ORDER BY created,id', (owner, ident))]
+
+
+def prepare_text(value, limit):
+    if not isinstance(value, str) or len(value.strip()) > limit:
+        raise ValueError()
+    return ' '.join(value.split())
+
+
+def prepare_add(app, c, u, data):
+    """Add one or several lines, for example a whole checklist, to one list."""
+    if set(data) - {'account', 'host', 'id', 'list', 'items'}:
+        raise ValueError()
+    owner, ident, _, _ = contributor(c, u, data, plan=True)
+    items = data['items']
+    if data['list'] not in LISTS or not isinstance(items, list) or not 1 <= len(items) <= 60:
+        raise ValueError()
+    clean = [(prepare_text(x['text'], 200), prepare_text(x['who'], 100)) for x in items if isinstance(x, dict) and set(x) == {'text', 'who'}]
+    if len(clean) != len(items) or not all(text for text, _ in clean):
+        raise ValueError()
+    if not app.rate('prepare:' + str(u['id']), 60, 60):
+        raise Refused(429, 'Try again in a minute')
+    if c.execute('SELECT count(*) FROM prepare_items WHERE owner=? AND adventure=?', (owner, ident)).fetchone()[0] + len(clean) > 1000:
+        raise Refused(409, 'Up to 1,000 lines fit in the preparation lists')
+    now = int(time.time())
+    for i, (text, who) in enumerate(clean):
+        c.execute('INSERT INTO prepare_items VALUES(?,?,?,?,?,?,0,NULL,?,?,1)', (str(uuid.uuid4()), owner, ident, data['list'], text, who, u['id'], now * 1000 + i))
+    return view(c, u, owner, ident)
+
+
+def prepare_save(app, c, u, data):
+    """Change the text, who does it, or tick it. Anyone sailing may, as on a paper list."""
+    if set(data) - {'account', 'host', 'id', 'item'}:
+        raise ValueError()
+    owner, ident, _, _ = contributor(c, u, data, plan=True)
+    item = data['item']
+    if not isinstance(item, dict) or set(item) != {'id', 'version', 'text', 'who', 'done'} or not isinstance(item['done'], bool):
+        raise ValueError()
+    text, who, version = prepare_text(item['text'], 200), prepare_text(item['who'], 100), whole(item['version'])
+    if not app.rate('prepare:' + str(u['id']), 60, 60):
+        raise Refused(429, 'Try again in a minute')
+    if not text:
+        raise ValueError()
+    old = c.execute('SELECT * FROM prepare_items WHERE id=? AND owner=? AND adventure=?', (identifier(item['id']), owner, ident)).fetchone()
+    if not old:
+        raise Refused(404, 'This line was removed')
+    if old['version'] != version:
+        raise Refused(409, 'Someone changed this line. It shows the latest now.')
+    done_by = (old['done_by'] if old['done'] else u['id']) if item['done'] else None
+    c.execute('UPDATE prepare_items SET text=?,who=?,done=?,done_by=?,version=version+1 WHERE id=?', (text, who, int(item['done']), done_by, old['id']))
+    return view(c, u, owner, ident)
+
+
+def prepare_delete(app, c, u, data):
+    if set(data) - {'account', 'host', 'id', 'item'}:
+        raise ValueError()
+    owner, ident, level, _ = contributor(c, u, data, plan=True)
+    if not app.rate('prepare:' + str(u['id']), 60, 60):
+        raise Refused(429, 'Try again in a minute')
+    old = c.execute('SELECT author FROM prepare_items WHERE id=? AND owner=? AND adventure=?', (identifier(data['item']), owner, ident)).fetchone()
+    if not old or (level != 'owner' and old['author'] != u['id']):
+        raise Refused(404, 'This line was removed')
+    c.execute('DELETE FROM prepare_items WHERE id=?', (data['item'],))
+    return view(c, u, owner, ident)
+
+
 WRITES = {
+    'prepare-add': prepare_add,
+    'prepare-save': prepare_save,
+    'prepare-delete': prepare_delete,
     'adventure-invite': invite,
     'adventure-join': lambda app, c, u, data: join(c, u, data),
     'adventure-revoke': lambda app, c, u, data: revoke(c, u, data),

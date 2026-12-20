@@ -19,7 +19,9 @@ const Planner=(()=>{
       const actions=el('div','','actions'),edit=button('Edit / attach voyages',()=>open(plan)),copy=button('Plan another',()=>open(null,r));
       edit.className='editPlan';copy.className='copyPlan';
       const add=button('+ GPX leg',()=>importInto({id:plan.id,name:r.name,row:r,plan:{id:plan.id,version:plan.version,finish:true}}));add.className='addLeg';
-      actions.append(add,edit,copy);card.append(el('small',dates),el('h3',r.name),el('p',meta,'hint'),actions);
+      const prep=button('Prepare',()=>Prepare.open({id:plan.id}));prep.className='preparePlan';
+      const ask=button('Invite crew',()=>Together.manage(plan.id));ask.className='invitePlan';
+      actions.append(prep,ask,add,edit,copy);card.append(el('small',dates),el('h3',r.name),el('p',meta,'hint'),actions);
       $('planList').append(card);
     }
   }

@@ -3,6 +3,7 @@
 Usage: python3 -B deckfin-cloud/seed_test_server.py [port] [ui directory] [--demo]
 Accounts: adrian@example.invalid (admin), bob@example.invalid. Password: synthetic password
 """
+import time
 import json, math, os, sys, tempfile
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -53,6 +54,16 @@ if '--demo' in sys.argv:
   past('2026-10-24','2026-10-31','Athens','Hydra','Crew',0,50,boatLength=0,small=False)
   past('2026-12-05','2026-12-12','Tenerife','La Gomera','Crew',0,47,boat='Little Mia')
   c.execute('INSERT INTO manual_legs VALUES(?,1,?,?,1)',('523e4567-e89b-42d3-a456-426614174000',ADVENTURE,json.dumps({'date':'2026-12-06','end':'2026-12-06','from':'Masca','to':'Las Galletas','miles':25,'hours':None,'night':None,'note':'Demo: typed from the paper logbook, nobody recorded it.'})))
+if '--demo' in sys.argv:
+ # A planned adventure Bob was invited to, with a few lines in its preparation lists.
+ with server.db() as c:
+  PLAN,REF='623e4567-e89b-42d3-a456-426614174000','723e4567-e89b-42d3-a456-426614174000'
+  c.execute('INSERT INTO plans VALUES(1,?,?,1)',(PLAN,json.dumps({'name':'Summer in the Azores','start':'2027-07-03','end':'2027-07-10','from':'Horta','to':'Ponta Delgada','boat':'Demo Breeze','boatModel':'Bavaria 40','registration':'SECRET-REG','crew':[{'name':'Adrian','role':'Skipper'},{'name':'Bob Demo','role':'Crew','crewRef':REF}]})))
+  c.execute('INSERT INTO invite_crew(hash,owner,crew_ref,name,redeemed_uid) VALUES(?,1,?,?,2)',('demo-hash',REF,'Bob Demo'))
+  c.execute('INSERT INTO adventures VALUES(1,?,?)',(PLAN,'Adrian'))
+  c.execute("INSERT INTO adventure_members(ref,owner,adventure,uid,crew_ref,name,access,created) VALUES(?,1,?,2,?,?,'crew',?)",('823e4567-e89b-42d3-a456-426614174000',PLAN,REF,'Bob Demo',int(time.time())))
+  for n,(lst,text,who,done) in enumerate((('tasks','Book the ferry to Horta','Bob Demo',1),('tasks','Check the tidal gates','Adrian',0),('provisions','Water, 120 l','',0),('provisions','Coffee and oats','Bob Demo',0))):
+   c.execute('INSERT INTO prepare_items VALUES(?,1,?,?,?,?,?,?,1,?,1)',(f'{n}a3e4567-e89b-42d3-a456-426614174000',PLAN,lst,text,who,done,2 if done else None,1700000000000+n))
 httpd=ThreadingHTTPServer(('127.0.0.1',port),Preview)
 server.ORIGIN=f'http://localhost:{httpd.server_port}'
 server.SECURE=False

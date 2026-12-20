@@ -11,7 +11,7 @@ def bundle(out):
     (out/'DeployDeckfinActivity.command').chmod(0o755)
     src=base/'ui'
     page=(src/'cloud.html').read_text()
-    modules=['theme.js','activity.js','atlas.js','gpx.js','sailing.js','events.js','card.js','log.js','passage.js','adventures.js','planner.js','exif.js','gallery.js','crew.js','debrief.js','cinema.js','itinerary.js','pastlog.js','passport.js','logbook.js']
+    modules=['theme.js','activity.js','atlas.js','gpx.js','sailing.js','events.js','card.js','log.js','passage.js','adventures.js','planner.js','exif.js','gallery.js','crew.js','debrief.js','cinema.js','prepare.js','itinerary.js','pastlog.js','passport.js','logbook.js']
     for name in modules:
         page=page.replace(f'<script src="{name}"></script>','')
     (ui/'cloud.html').write_text(page)

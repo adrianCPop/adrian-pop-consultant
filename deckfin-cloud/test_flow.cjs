@@ -48,6 +48,17 @@ run('import, mark, share and keep',async({base,page})=>{
   assert.ok(skipper.$('cinema').hidden);
   assert.equal(skipper.$('dashboard').closest('main').hasAttribute('inert'),false,'The page is usable again');
 
+  // Getting ready together: one shared list, ticked by whoever did it.
+  skipper.$('roomPrepare').click();await until('prepare',()=>skipper.$('prepareDialog').open&&skipper.$('prepareForm'));
+  skipper.$('prepareText').value='Check the life jackets';skipper.$('prepareForm').requestSubmit();
+  await until('line added',()=>/Check the life jackets/.test(skipper.text('prepareItems')));
+  const tick=skipper.$('prepareItems').querySelector('input[type=checkbox]');tick.checked=true;tick.dispatchEvent(new (win(skipper).Event)('change'));
+  await until('ticked',()=>skipper.$('prepareItems').querySelector('.prepareLine.done'));
+  assert.match(skipper.text('prepareTabs'),/Tasks1\/1/);
+  const whoLine=skipper.$('prepareItems').querySelector('select');whoLine.value=whoLine.options[1].value;whoLine.dispatchEvent(new (win(skipper).Event)('change'));
+  await until('assigned',()=>/👤/.test(skipper.text('prepareItems')));
+  skipper.$('closePrepare').click();
+
   // 3. Invite through the existing flow.
   skipper.$('crewTab').click();await until('access',()=>skipper.$('accessDialog').open);
   const f=skipper.$('accessForm').elements;f.who.value=[...f.who.options].find(o=>o.text.startsWith('Ana')).value;f.who.onchange();f.ownerName.value='Adrian';

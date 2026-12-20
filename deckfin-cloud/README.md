@@ -74,6 +74,12 @@ Only me hides a photo from everyone else, including the owner. Crew can react an
 
 The rules live in `service/adventures.py` and `service/photos.py`. Run `python3 -B deckfin-cloud/seed_test_server.py 8791` for a local preview with synthetic accounts.
 
+## Getting ready
+
+Prepare, on a planned or recorded adventure, opens shared lists: tasks, provisions, personal kit, the boat check and the safety briefing. Everyone sailing can add a line, say who takes care of it and tick it; the list shows who ticked it. Guests read the lists. A line is removed by its author or the owner. Boat check, safety briefing and personal kit can start from a standard list, a reminder to adapt to the boat rather than a certified checklist.
+
+A plan stays private to its owner until the owner invites someone to it. An invited person sees the plan's name, dates, route, boat and crew names, never its registration or notes. Memories, photos and replays wait for the voyage itself. When the plan is recorded, its lists and members carry over, because the adventure keeps the same ID. `service/adventures.py` keeps the lists in `prepare_items`, a new table that earlier releases ignore.
+
 ## Relive the trip
 
 Relive the trip on an adventure opens a full-screen film of all its legs in date order. The boat moves along the GPS track and the camera follows it. Time is sailing time: pauses over five minutes play as one minute and nights in port disappear, so a week plays in about a minute and a half at 1×. Distance, GPS speed and course come from the track. Night is shaded where the sun had set at that position. Photos and debrief markers appear when the boat reaches them and hold for a moment. A leg without GPS is a card over the whole route, with no track. Legs recorded twice play one after another, as their sum in the adventure's total does. Weather is not shown, because the service keeps no weather data. Space plays and pauses, arrows step, Escape closes. `ui/cinema.js` builds the timeline, `tests/deckfin-cinema.test.mjs` checks it.

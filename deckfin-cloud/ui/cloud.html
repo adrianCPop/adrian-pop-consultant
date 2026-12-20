@@ -32,7 +32,7 @@
         <img id="roomCover" alt="" hidden draggable="false">
         <button id="positionCover" type="button" hidden>↕ Reposition cover</button>
         <div><div class="eyebrow" id="roomDates"></div><h2 id="roomTitle"></h2><p id="roomFacts"></p><p class="hint" id="roomMeta"></p></div>
-        <div class="actions"><button id="relive" class="primary">▶ Relive the trip</button><button id="roomAccess">Invite crew</button><button id="toMemories" type="button">Memories ↓</button></div>
+        <div class="actions"><button id="relive" class="primary">▶ Relive the trip</button><button id="roomPrepare" type="button">Prepare</button><button id="roomAccess">Invite crew</button><button id="toMemories" type="button">Memories ↓</button></div>
       </div>
       <fieldset id="coverTools" hidden>
         <legend>Drag the photo or adjust the frame</legend>
@@ -359,6 +359,14 @@
       <select id="cinemaRate" aria-label="Playback speed"><option value=".5">0.5×</option><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></div>
   </div>
 </section>
+<dialog id="prepareDialog" class="sheet" aria-labelledby="prepareTitle">
+  <div class="sidehead"><div><div class="eyebrow">Getting ready</div><h2 id="prepareTitle"></h2><p id="prepareWhen" class="hint"></p></div><button id="closePrepare" type="button" aria-label="Close">✕</button></div>
+  <div id="prepareTabs" class="switch prepareTabs" aria-label="Lists"></div>
+  <div id="prepareItems"></div>
+  <button id="prepareStandard" type="button" hidden>Start from the standard list</button>
+  <form id="prepareForm" class="prepareAdd"><input id="prepareText" maxlength="200" placeholder="Add a line…" aria-label="New line" required><select id="prepareWho" aria-label="Who takes care of it"></select><button class="primary">Add</button></form>
+  <p class="hint">Everyone sailing can add and tick lines. Guests can only read them. The standard lists are reminders to adapt to your boat.</p>
+</dialog>
 <dialog id="peopleDialog" class="sheet" aria-labelledby="peopleTitle">
   <form id="peopleForm"><div class="full"><div class="eyebrow">People aboard</div><h2 id="peopleTitle"></h2><p id="peopleWhen" class="hint"></p></div>
     <div id="peopleRows" class="full"></div><div class="full"><button type="button" id="addPerson">+ Add person</button></div>
@@ -453,4 +461,4 @@
   <form id="crewLookup"><label>Email address<input id="crewEmail" type="email" placeholder="Optional for a new link" autocomplete="off" maxlength="240"></label><button class="primary">Continue</button></form>
   <div id="crewResult" aria-live="polite"></div>
   <p class="hint">Invitations expire in 24 hours. Anyone with the link can register once. Verify the account with your friend before sharing your private log.</p>
-</dialog><article id="cv" aria-hidden="true"></article><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="theme.js"></script><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="adventures.js"></script><script src="planner.js"></script><script src="exif.js"></script><script src="gallery.js"></script><script src="crew.js"></script><script src="debrief.js"></script><script src="cinema.js"></script><script src="itinerary.js"></script><script src="pastlog.js"></script><script src="passport.js"></script><script src="logbook.js"></script><script src="cloud.js"></script></body></html>
+</dialog><article id="cv" aria-hidden="true"></article><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="theme.js"></script><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="adventures.js"></script><script src="planner.js"></script><script src="exif.js"></script><script src="gallery.js"></script><script src="crew.js"></script><script src="debrief.js"></script><script src="cinema.js"></script><script src="prepare.js"></script><script src="itinerary.js"></script><script src="pastlog.js"></script><script src="passport.js"></script><script src="logbook.js"></script><script src="cloud.js"></script></body></html>

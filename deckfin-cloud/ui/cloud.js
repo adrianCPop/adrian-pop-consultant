@@ -865,7 +865,7 @@ for(const n of $('importMenu').querySelectorAll('input,button'))n.addEventListen
 document.addEventListener('click',e=>{if(!$('importMenu').contains(e.target))$('importMenu').open=false});
 if($('passage'))Passage.mount();
 if($('planDialog'))Planner.mount();
-if($('room')){Together.mount();Debrief.mount();Cinema.mount();Itinerary.mount();Gallery.mount()}
+if($('room')){Together.mount();Debrief.mount();Cinema.mount();Prepare.mount();Itinerary.mount();Gallery.mount()}
 if(archive)$('passportTab').hidden=true;else{Passport.mount();Logbook.mount()}
 $('localGoals').hidden=!archive;
 if(archive){

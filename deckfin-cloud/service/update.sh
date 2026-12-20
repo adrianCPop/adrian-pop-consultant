@@ -17,8 +17,8 @@ docker exec -i "$old" sh -c 'cd /app && sha256sum -c -' <<'SUMS'
 ffdfaa9774602e6d9b3688246c66e1185539ad4ff851b6573549ea68276bd001  server.py
 ebff49e8c913a7531a68ebcd7bfdf2f385d45450d57b5cfca251bf4578d6455b  adventures.py
 f5d753b5b4cd8b577406c38bbf8cc081e19063ce73f76cbc11c08eb0f80c8b30  photos.py
-5c08134b55a0e5287497591b1a741cb04594ff21f6d76f42ee7cd4620e0e829b  passport.py
-2712389d94202776cb8334b02fb51affe90f9851c4df09660cf602ad10945f4d  journal.py
+e44db0ceb8c6ab8f51a4dbbd102de84073e77716a6826e547d05cd6e3b66e22d  passport.py
+afaf91858bf8e6fab4fc1448bea922960b80ebb0b7b02d27228e54462a24d9d4  journal.py
 SUMS
 docker exec "$front" nginx -t
 docker exec -i "$front" sh -c 'cd /opt/deckfin-ui && sha256sum -c -' <activity.sha
