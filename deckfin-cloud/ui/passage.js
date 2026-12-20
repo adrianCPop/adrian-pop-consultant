@@ -152,27 +152,96 @@ const Passage=(()=>{
     try{localStorage.setItem(storageKey,serialize());return 'Saved in this browser.'}
     catch{return 'Session only. Browser storage unavailable. Export a copy before closing.'}
   }
-  function loadLog(){
-    const key='deckfin.log.v1.'+(archive?'offline':user?.email);
-    if(key!==storageKey){
-      storageKey=key;book=new Map();
-      try{
-        const saved=localStorage.getItem(key);if(saved)book=readBook(JSON.parse(saved));
-      }catch{$('logMsg').textContent='Local log unavailable. Export before closing.'}
+  let cloudBook=new Map(),versions=new Map(),legacy=new Map(),localBook,writing=false;
+  const isLocal=()=>archive||current.source==='local';
+  function accept(snapshot){
+    const rows=new Map(),rev=new Map();
+    for(const {key,row,version} of snapshot.entries){
+      rows.set(key,DeckLog.clean(row));rev.set(key,version);
     }
+    cloudBook=rows;versions=rev;
+    if(current&&!isLocal())book=cloudBook;
+  }
+  async function sync(){
+    const snapshot=await api(scoped('logbook'));
+    if(viewing&&current&&snapshot.entries.length===versions.size&&snapshot.entries.every(e=>versions.get(e.key)===e.version))return;
+    accept(snapshot);
+    if(viewing&&current)loadLog();
+  }
+  function candidates(rows){
+    const keys=new Set(trips.map(t=>JSON.stringify([t.source,t.trip])));
+    return [...rows].filter(([key])=>keys.has(key)&&!cloudBook.has(key));
+  }
+  async function store(rows){
+    if(viewing||writing)throw Error('Log unavailable for editing.');
+    const entries=rows.map(([key,row])=>({key,row,version:versions.get(key)||0}));
+    if(!entries.length)return;
+    writing=true;
+    try{
+      const data=await api('logbook',{account:user.email,entries});
+      accept(data);
+    }finally{writing=false}
+  }
+  function addCrew(member={name:'',role:'Crew'}){
+    const rows=$('crewRows');
+    if(rows.children.length>=30)return;
+    const line=el('div','','crewRow'),name=el('input',''),role=el('select','');
+    name.type='text';name.maxLength=100;name.required=true;name.value=member.name;name.placeholder='Name';
+    name.setAttribute('aria-label','Crew name');role.setAttribute('aria-label','Crew role');
+    for(const title of ['Skipper','First mate','Watch leader','Crew','Guest'])role.add(new Option(title,title));
+    role.value=member.role;
+    line.append(name,role);
+    if(!viewing){
+      const remove=button('Remove',()=>{line.remove();$('addCrew').disabled=false});
+      remove.type='button';line.append(remove);
+    }
+    rows.append(line);$('addCrew').disabled=rows.children.length>=30;
+  }
+  function loadLog(){
+    if(!viewing&&!localBook){
+      storageKey='deckfin.log.v1.'+(archive?'offline':user.email);
+      localBook=new Map();
+      try{
+        const saved=localStorage.getItem(storageKey);
+        if(saved)localBook=readBook(JSON.parse(saved));
+      }catch{msg('Local log unavailable. Check your saved JSON export.')}
+      legacy=localBook;
+    }
+    book=isLocal()?localBook:cloudBook;
     const form=$('logForm'),row=book.get(logKey());
     form.reset();
+    const reuse=$('reuseBoat');
+    reuse.replaceChildren(new Option('Copy boat and crew from another voyage…',''));
+    if(!viewing)for(const [key,r] of [...book].sort((a,b)=>b[1].date.localeCompare(a[1].date))){
+      if(key!==logKey()&&r.boat)reuse.add(new Option([r.date,r.boat,r.from,r.to,r.crew.length+' crew'].filter(Boolean).join(' · '),key));
+    }
+    reuse.hidden=reuse.options.length===1;
     const recorded=['GPX','Device'].includes(label(current).kind);
     const draft=row||{date:date(points[0].ts),days:0,miles:profile.distance.toFixed(2)};
     for(const [name,v] of Object.entries(draft)){
       const input=form.elements.namedItem(name);
-      if(input.type==='checkbox')input.checked=v;else input.value=v;
+      if(!input)continue;
+      if(input.type==='checkbox')input.checked=v;else input.value=name==='boatLength'&&!v?'':v;
     }
-    form.elements.namedItem('confirmed').disabled=!recorded;
-    $('logMsg').textContent=recorded?(row?'Saved entry':'Review the GPS mileage and enter eligible days manually.'):'Practice entry. Only GPX and device voyages can count toward your targets.';
+    $('crewRows').replaceChildren();$('addCrew').disabled=false;
+    for(const m of row?.crew||[])addCrew(m);
+    $('myBoats').replaceChildren(...[...new Set([...book.values()].map(r=>r.boat).filter(Boolean))].map(b=>new Option(b,b)));
+    $('addCrew').hidden=$('crewHint').hidden=$('restoreLog').parentElement.hidden=form.querySelector('[type=submit]').hidden=!!viewing;
+    for(const input of form.querySelectorAll('input,textarea,select')){
+      if(['checkbox','select-one'].includes(input.type))input.disabled=!!viewing;
+      else input.readOnly=!!viewing;
+    }
+    form.elements.namedItem('confirmed').disabled=!!viewing||!recorded;
+    const n=viewing||isLocal()?0:candidates(legacy).length;
+    $('syncLog').hidden=!n;$('syncLog').textContent='Sync local entries ('+n+')';
+    $('logScope').textContent=viewing?'Read only · Shared passage log, including private notes and crew.':isLocal()?'Local review · Entries stay in this browser.':'Saved with this voyage in your account. Account viewers can read the entire entry, including crew and notes.';
+    $('logMsg').textContent=viewing?(row?'Saved entry':'No entry saved for this voyage.'):recorded?(row?'Saved entry':'Review GPS mileage and enter eligible days manually.'):'Practice entry. Only GPX and device voyages can count toward your targets.';
     showProgress();
   }
   function showProgress(){
+    const saved=book.get(logKey());
+    $('aboard').hidden=!saved?.boat;
+    $('aboard').textContent=saved?[saved.boat,saved.boatModel,saved.boatLength?saved.boatLength+' m':'',saved.crew.length?saved.crew.length+' crew':''].filter(Boolean).join(' · '):'';
     const totals=DeckLog.progress([...book.values()]);
     $('progressLog').replaceChildren(...[
       ['Miles','miles',2500],['Tidal NM · under 24 m','tidal',1250],['Sea days','days',50],['Skipper days','skipperDays',5],
@@ -186,25 +255,62 @@ const Passage=(()=>{
       el('p',[r.date,r.boat,r.role,[r.from,r.to].filter(Boolean).join(' → '),r.miles+' NM'].filter(Boolean).join(' · '),'hint')));
   }
   function bindLog(){
-    $('logForm').onsubmit=e=>{
-      e.preventDefault();
+    $('reuseBoat').onchange=e=>{
+      const row=book.get(e.target.value),form=$('logForm');
+      e.target.selectedIndex=0;
+      if(!row||viewing)return;
+      if((form.elements.boat.value||$('crewRows').children.length)&&!confirm('Replace the boat and crew in this draft? Notes, dates and mileage will stay unchanged.'))return;
+      for(const k of ['boat','boatModel','registration','boatLength'])form.elements[k].value=row[k]||'';
+      $('crewRows').replaceChildren();$('addCrew').disabled=false;
+      for(const m of row.crew)addCrew(m);
+      $('logMsg').textContent='Boat and crew copied. Review and save the entry.';
+    };
+    $('addCrew').onclick=()=>addCrew();
+    $('logForm').elements.boat.onchange=e=>{
+      if(viewing)return;
+      const boat=[...book.values()].filter(r=>r.boat===e.target.value).sort((a,b)=>b.date.localeCompare(a.date))[0];
+      if(boat)for(const k of ['boatModel','boatLength','registration']){
+        e.target.form.elements[k].value=boat[k]||'';
+      }
+    };
+    $('logForm').onsubmit=async e=>{
+      e.preventDefault();if(viewing||writing)return;
       try{
         const data=Object.fromEntries(new FormData(e.target));
-        for(const k of ['days','miles','planned'])data[k]=Number(data[k]);
+        data.crew=[...$('crewRows').children].map(line=>({name:line.querySelector('input').value,role:line.querySelector('select').value}));
+        for(const k of ['days','miles','planned','boatLength'])data[k]=Number(data[k]);
         for(const k of ['tidal','small','confirmed','overnight'])data[k]=data[k]==='on';
-        book.set(logKey(),DeckLog.clean(data));$('logMsg').textContent=saveBook();showProgress();
+        const row=DeckLog.clean(data),key=logKey();
+        if(isLocal()){book.set(key,row);$('logMsg').textContent=saveBook()}
+        else{
+          await store([[key,row]]);
+          if(key===logKey())$('logMsg').textContent='Saved to your account.';
+          $('syncLog').hidden=isLocal()||!candidates(legacy).length;
+        }
+        showProgress();
       }catch(err){$('logMsg').textContent=err.message}
     };
     $('backupLog').onclick=()=>download('deckfin-log.json','application/json',serialize());
+    async function merge(incoming){
+      if(viewing||writing)return;
+      const rows=isLocal()?[...incoming].filter(([key])=>!book.has(key)):candidates(incoming);
+      if(!rows.length){$('logMsg').textContent='No new matching entries.';return}
+      let note='';
+      if(isLocal()){for(const [k,v] of rows)book.set(k,v);note=saveBook()}
+      else{
+        if(!confirm('Upload '+rows.length+' entries matching your account voyages? Account viewers can read notes and crew. Existing entries are preserved.'))return;
+        await store(rows);note='Saved to your account.';
+      }
+      loadLog();$('logMsg').textContent=rows.length+' added, '+(incoming.size-rows.length)+' skipped. '+note;
+    }
+    $('syncLog').onclick=()=>merge(legacy).catch(err=>{$('logMsg').textContent=err.message});
     $('restoreLog').onchange=async e=>{
-      const file=e.target.files[0];if(!file)return;
+      const file=e.target.files[0];if(!file||viewing)return;
       try{
         if(file.size>10000000)throw Error('Log file too large.');
-        const incoming=readBook(JSON.parse(await file.text()));let count=0;
-        for(const [k,v] of incoming)if(!book.has(k)){book.set(k,v);count++}
-        loadLog();$('logMsg').textContent=count+' entries added. Existing entries preserved. '+saveBook();
+        await merge(readBook(JSON.parse(await file.text())));
       }catch(err){$('logMsg').textContent=err.message}finally{e.target.value=''}
     };
   }
-  return {mount,open,tick};
+  return {mount,open,tick,sync};
 })();

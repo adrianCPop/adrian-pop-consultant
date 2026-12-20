@@ -2,16 +2,74 @@
 const $=id=>document.getElementById(id);
 let invite=new URLSearchParams(location.hash.slice(1)).get('invite'), user, trips=[],points=[],current=null,seq=0;
 if(invite){history.replaceState(null,'',location.pathname);$('authTitle').textContent='Accept your invitation.';$('authCopy').textContent='Choose your account email and password (at least 12 characters).';$('authButton').textContent='Create account';$('password').autocomplete='new-password'}
-async function api(name,data){const r=await fetch('api/'+name,data===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json','X-Deckfin':'1'},body:JSON.stringify(data)});if(!r.ok){const e=await r.json().catch(()=>({}));throw Error(e.error||'Request failed')}return r.json()}
+let viewing=null;
+function scoped(name,params={}){
+  const q=new URLSearchParams(params);
+  if(viewing)q.set('owner',viewing.id);
+  return name+(q.size?'?'+q:'');
+}
+function leaveView(){
+  document.body.replaceChildren();
+  location.replace(location.pathname+'?view=mine');
+}
+async function api(name,data){const r=await fetch('api/'+name,data===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json','X-Deckfin':'1'},body:JSON.stringify(data)});if(!r.ok){if(viewing&&[401,403].includes(r.status))leaveView();const e=await r.json().catch(()=>({}));throw Error(e.error||'Request failed')}return r.json()}
 function msg(e){$('message').textContent=e instanceof Error?e.message:e}
 function el(tag,text,cls){let n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n}
 function button(text,fn){let n=el('button',text);n.onclick=()=>Promise.resolve(fn()).catch(msg);return n}
 $('authForm').onsubmit=async e=>{e.preventDefault();$('authError').textContent='';$('authButton').disabled=true;try{await api(invite?'register':'login',{email:$('email').value,password:$('password').value,invite});invite=null;$('password').value='';await start()}catch(e){$('authError').textContent=e.message}finally{$('authButton').disabled=false}};
-async function start(){user=await api('me');$('auth').hidden=true;$('dashboard').hidden=false;$('nav').hidden=false;$('identity').textContent=user.email;$('admin').hidden=user.role!=='admin';await loadTrips();await loadDevices();if(user.role==='admin')await admin()}
+async function start(){
+  user=await api('me');
+  const grants=user.sharedBy||[],requested=new URLSearchParams(location.search).get('view');
+  viewing=(requested===null?grants[0]:grants.find(g=>String(g.id)===requested))||null;
+  if($('workspace')&&grants.length){
+    const select=$('workspace');
+    select.replaceChildren(new Option('My account','mine'),...grants.map(g=>new Option(g.email+' · Read only',g.id)));
+    select.value=viewing?String(viewing.id):'mine';
+    select.onchange=()=>location.assign(location.pathname+'?view='+encodeURIComponent(select.value));
+    $('workspaceLabel').hidden=false;
+  }
+  $('auth').hidden=true;$('dashboard').hidden=false;$('nav').hidden=false;
+  $('identity').textContent=user.email;
+  $('admin').hidden=!!viewing||user.role!=='admin';
+  if(viewing){
+    $('workspaceTitle').textContent='Shared voyages';
+    $('imports').hidden=$('deviceForm').hidden=$('importHint').hidden=true;
+    $('deviceHint').textContent='Shared device status · Read only';
+  }
+  try{
+    await Passage.sync();
+    await loadTrips();await loadDevices();
+    if(!$('admin').hidden)await admin();
+  }catch(e){msg(e)}
+}
+async function checkView(){
+  if(!viewing)return;
+  try{
+    const me=await api('me');
+    if(me.email!==user.email||!me.sharedBy?.some(g=>g.id===viewing.id))leaveView();
+    else await Passage.sync();
+  }catch(e){msg(e)}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkView()});
+window.addEventListener('pageshow',e=>{if(e.persisted&&!archive)location.reload()});
 $('logout').onclick=async()=>{try{await api('logout',{});location.reload()}catch(e){msg(e)}};
 $('deviceForm').onsubmit=async e=>{e.preventDefault();try{const d=await api('device',{name:$('deviceName').value});$('deviceToken').textContent=d.token;$('deviceName').value='';await loadDevices()}catch(e){msg(e)}};
-async function loadDevices(){$('devices').replaceChildren();for(const d of await api('devices')){let n=el('div','','item');n.append(el('span',d.name+(d.active?' · Active':' · Revoked')));if(d.active)n.append(button('Revoke',async()=>{if(confirm('Revoke device access?')){await api('revoke-device',{id:d.id});await loadDevices()}}));$('devices').append(n)}}
-async function admin(){const data=await api('admin');$('members').replaceChildren();$('invites').replaceChildren();for(const u of data.users){let n=el('div','','item');n.append(el('span',u.email+' · '+u.role+(u.active?'':' · Disabled')));if(u.active&&u.role!=='admin')n.append(button('Disable',async()=>{if(confirm('Disable this account?')){await api('disable-user',{id:u.id});await admin()}}));$('members').append(n)}for(const i of data.invites){let n=el('div','','item'),active=!i.used&&i.expires>Date.now()/1000;n.append(el('span',active?'Pending · '+new Date(i.expires*1000).toLocaleString():i.used?'Used / revoked':'Expired'));if(active)n.append(button('Revoke',async()=>{await api('revoke-invite',{id:i.id});await admin()}));$('invites').append(n)}}
+async function loadDevices(){$('devices').replaceChildren();for(const d of await api(scoped('devices'))){let n=el('div','','item');n.append(el('span',d.name+(d.active?' · Active':' · Revoked')));if(!viewing&&d.active)n.append(button('Revoke',async()=>{if(confirm('Revoke device access?')){await api('revoke-device',{id:d.id});await loadDevices()}}));$('devices').append(n)}}
+async function admin(){const data=await api('admin');$('members').replaceChildren();$('invites').replaceChildren();for(const u of data.users){let n=el('div','','item');n.append(el('span',u.email+' · '+u.role+(u.active?'':' · Disabled')));
+    if(u.active&&u.role!=='admin'){
+      const share=button(u.shared?'Revoke access':'Share account',async()=>{
+        const prompt=u.shared?'Stop sharing with '+u.email+'?':'Let '+u.email+' read and export all current and future voyages and private log entries, and see device status?';
+        if(!confirm(prompt))return;
+        share.disabled=true;
+        try{await api('share',{id:u.id,enabled:!u.shared,account:user.email});await admin()}
+        finally{share.disabled=false}
+      });
+      share.dataset.share=String(u.id);
+      if(u.shared)n.append(el('strong','Viewer · All voyages and private log'));
+      n.append(share,button('Disable',async()=>{if(confirm('Disable this account?')){await api('disable-user',{id:u.id});await admin()}}));
+    }
+    $('members').append(n)}for(const i of data.invites){let n=el('div','','item'),active=!i.used&&i.expires>Date.now()/1000;n.append(el('span',active?'Pending · '+new Date(i.expires*1000).toLocaleString():i.used?'Used / revoked':'Expired'));if(active)n.append(button('Revoke',async()=>{await api('revoke-invite',{id:i.id});$('inviteLink').replaceChildren();await admin()}));$('invites').append(n)}}
+if($('reloadMembers'))$('reloadMembers').onclick=()=>admin().catch(msg);
 $('invite').onclick=async()=>{try{const d=await api('invite',{});let a=el('input','');a.readOnly=true;a.value=d.link;let copy=button('Copy invite',async()=>{await navigator.clipboard.writeText(d.link);msg('Invitation copied.')});$('inviteLink').replaceChildren(a,copy);await admin()}catch(e){msg(e)}};
 const archive=window.deckfinArchive;
 const {fields,analyse,label,fromFrame,segments,nearest}=Activity;
@@ -50,7 +108,7 @@ function list(){
 }
 async function loadTrips(){
   const id=++request;
-  const data=archive||await api('trips');
+  const data=archive||await api(scoped('trips'));
   if(id!==request)return;
   trips=data;
   list();
@@ -385,7 +443,7 @@ const views=$('overview'),atlasCanvas=$('atlas');
 const routeColors=['#78e3cc','#ff9665','#9ebeff','#e7c468','#dda0fd','#85d7fc'];
 let atlasData=null,atlasRequest=0,highlight=-1;
 function fetchTrack(t){
-  return t.data||api('track?'+new URLSearchParams({trip:t.trip,source:t.source}));
+  return t.data||api(scoped('track',{trip:t.trip,source:t.source}));
 }
 function statRow(target,items){
   target.replaceChildren(...items.map(([name,v,u])=>{
@@ -608,6 +666,7 @@ if(archive){
   loadTrips().then(()=>showOverview(true)).catch(msg);
 }else{
   start().catch(()=>{});
+  setInterval(()=>{if(!document.hidden)checkView()},15000);
   setInterval(async()=>{
     if(!user||document.hidden||timer||busy||($('seaLog')&&!$('seaLog').hidden)||(views&&!views.hidden)||anchor!==null||$('choose')===document.activeElement)return;
     try{

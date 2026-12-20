@@ -8,7 +8,13 @@ const DeckLog=(()=>{
       if(!Number.isFinite(r[k])||r[k]<0||r[k]>(k==='days'?366:50000))throw Error('Invalid log value for '+k);
     }
     if(!Number.isInteger(r.days))throw Error('Enter whole sea days.');
-    return {date,boat:text('boat'),from:text('from'),to:text('to'),notes:text('notes'),role:['Crew','Watch leader','Skipper'].includes(r.role)?r.role:'Crew',
+    const crew=r.crew??[],boatLength=r.boatLength??0;
+    if(!Array.isArray(crew)||crew.length>30||!Number.isFinite(boatLength)||boatLength<0||boatLength>200)throw Error('Check boat length and crew size.');
+    const members=crew.map(m=>{
+      if(!m||typeof m.name!=='string'||!m.name.trim()||m.name.length>100||!['Skipper','First mate','Watch leader','Crew','Guest'].includes(m.role))throw Error('Check crew names and roles.');
+      return {name:m.name.trim(),role:m.role};
+    });
+    return {date,boatModel:text('boatModel'),boatLength,registration:text('registration'),crew:members,boat:text('boat'),from:text('from'),to:text('to'),notes:text('notes'),role:['Crew','Watch leader','Skipper'].includes(r.role)?r.role:'Crew',
       days:r.days,miles:r.miles,planned:r.planned,tidal:r.tidal===true,small:r.small===true,overnight:r.overnight===true,confirmed:r.confirmed===true};
   }
   function progress(rows,now=Date.now()){

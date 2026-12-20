@@ -114,3 +114,10 @@ Cloud uses the simulation source for both Strava imports and simulated voyages. 
 **Date** 2026-12-20
 
 A change of course alone cannot identify a tack or a gybe. Unknown SOG alone cannot establish a stop. A non-increasing timestamp makes the endpoint-to-track ratio unreliable. Keep planned passage distance and eligibility manual. Historical weather uses an explicit archive link and local JSON import to preserve the same-origin rule for Cloud API requests.
+
+### FINDING-11: Separate account grants from voyage crew
+**Date** 2026-12-20
+
+An invitation creates an independent member account. A named owner-to-member grant is required on each shared read, including the voyage list, individual track, passage log and device status. A crew name alone conveys no access. Keep boat and crew as voyage snapshots. When copying the crew to another passage, leave the original notes and logged mileage behind. Normalize the voyage key, check account identity and row versions on save, and never migrate local-only reviews into a shared account.
+
+The sharing UI requires the matching Deckfin service. The release preserves the existing data volume, tests the additive schema on a temporary database and keeps a separate checked backup. Reverting the frontend alone does not revoke service access.

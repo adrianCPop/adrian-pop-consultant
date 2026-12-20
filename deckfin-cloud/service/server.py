@@ -1,0 +1,237 @@
+import os, sqlite3, secrets, hashlib, hmac, time, json, math, sys, re, threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit, parse_qs
+from http.cookies import SimpleCookie
+from contextlib import contextmanager
+ROOT=Path(__file__).parent
+DB=os.getenv('DECKFIN_DB','/data/deckfin.sqlite3')
+ORIGIN=os.getenv('DECKFIN_ORIGIN','https://adrianpop.tech')
+SECURE=ORIGIN.startswith('https:')
+BASE='/deckfin/cloud/'
+def token(): return secrets.token_urlsafe(32)
+def digest(s): return hashlib.sha256(s.encode()).hexdigest()
+def pw(p,salt): return hashlib.scrypt(p.encode(),salt=bytes.fromhex(salt),n=16384,r=8,p=1).hex()
+@contextmanager
+def db():
+ c=sqlite3.connect(DB,timeout=10); c.row_factory=sqlite3.Row
+ try:
+  with c: yield c
+ finally: c.close()
+def init():
+ with db() as c:
+  c.executescript("""PRAGMA journal_mode=WAL;
+  CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE,salt TEXT,pw TEXT,role TEXT,active INTEGER DEFAULT 1);
+  CREATE TABLE IF NOT EXISTS invites(hash TEXT PRIMARY KEY,role TEXT,expires INTEGER,used INTEGER DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,uid INTEGER,expires INTEGER);
+  CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY,uid INTEGER,name TEXT,hash TEXT UNIQUE,active INTEGER DEFAULT 1);
+  CREATE TABLE IF NOT EXISTS points(uid INTEGER,trip TEXT,ts INTEGER,lat REAL,lon REAL,sog REAL,cog REAL,hs REAL,roll REAL,source TEXT,PRIMARY KEY(uid,trip,source,ts));
+  CREATE TABLE IF NOT EXISTS shares(owner INTEGER NOT NULL REFERENCES users(id),member INTEGER NOT NULL REFERENCES users(id),enabled INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(owner,member));
+  CREATE TABLE IF NOT EXISTS logbook(uid INTEGER NOT NULL,key TEXT NOT NULL,row TEXT NOT NULL,version INTEGER NOT NULL,PRIMARY KEY(uid,key));
+  """)
+def invite(c,role='member'):
+ t=token(); c.execute('INSERT INTO invites(hash,role,expires) VALUES (?,?,?)',(digest(t),role,int(time.time())+86400)); return ORIGIN+BASE+'#invite='+t
+def bootstrap():
+ with db() as c:
+  c.execute('BEGIN IMMEDIATE')
+  if c.execute("SELECT 1 FROM users WHERE role='admin'").fetchone(): print('Admin already exists.'); return
+  c.execute("UPDATE invites SET used=1 WHERE role='admin'"); print(invite(c,'admin'))
+def valid_point(p):
+ if not isinstance(p,dict): raise ValueError('Invalid point')
+ def number(k,lo,hi,required=False):
+  v=p.get(k)
+  if v is None and not required:return None
+  if isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) or not lo<=v<=hi:raise ValueError('Invalid '+k)
+  return v
+ return (int(number('ts',946684800000,4102444800000,True)),number('lat',-85,85,True),number('lon',-180,180,True),number('sog',0,100),number('cog',0,360),number('hs',0,40),number('roll',-180,180))
+rates={}; lock=threading.Lock()
+def rate(key,n,seconds):
+ now=time.monotonic()
+ with lock:
+  if len(rates)>10000:rates.clear()
+  q=[t for t in rates.get(key,[]) if t>now-seconds]
+  if len(q)>=n:return False
+  rates[key]=q+[now];return True
+class H(BaseHTTPRequestHandler):
+ def log_message(self,*a): pass
+ def setup(self):super().setup();self.connection.settimeout(20)
+ def send(self,status,data=b'',kind='application/json',headers=()):
+  if not isinstance(data,bytes):data=json.dumps(data,allow_nan=False).encode()
+  self.send_response(status);self.send_header('Content-Type',kind);self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('X-Frame-Options','DENY');self.send_header('Referrer-Policy','no-referrer')
+  self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+  for k,v in headers:self.send_header(k,v)
+  self.end_headers();self.wfile.write(data)
+ def err(self,n,msg):self.send(n,{'error':msg})
+ def cookie(self):
+  try:
+   c=SimpleCookie(self.headers.get('Cookie',''));return c['df_session'].value
+  except (KeyError,ValueError):return ''
+ def user(self,c):
+  return c.execute('SELECT u.* FROM users u JOIN sessions s ON s.uid=u.id WHERE s.hash=? AND s.expires>? AND u.active=1',(digest(self.cookie()),int(time.time()))).fetchone()
+ def session(self,c,uid):
+  t=token();c.execute('DELETE FROM sessions WHERE expires<?',(int(time.time()),));c.execute('INSERT INTO sessions VALUES (?,?,?)',(digest(t),uid,int(time.time())+86400*7));return ('Set-Cookie','df_session='+t+'; Path=/deckfin/; HttpOnly; SameSite=Strict; Max-Age=604800'+('; Secure' if SECURE else ''))
+ def read_owner(self,c,u,allowed=('owner',)):
+  q=parse_qs(urlsplit(self.path).query,keep_blank_values=True)
+  if set(q)-set(allowed) or any(len(v)!=1 for v in q.values()):self.err(400,'Invalid query');return None
+  raw=q.get('owner',[str(u['id'])])[0]
+  if not re.fullmatch(r"[1-9][0-9]{0,17}",raw):self.err(400,'Invalid owner');return None
+  owner=int(raw)
+  if owner!=u['id'] and not c.execute('SELECT 1 FROM shares s JOIN users o ON o.id=s.owner WHERE s.owner=? AND s.member=? AND s.enabled=1 AND o.active=1',(owner,u['id'])).fetchone():
+   self.err(403,'Account is not shared');return None
+  return owner
+ def file(self,name):
+  f=ROOT/name; typ={'html':'text/html; charset=utf-8','js':'application/javascript','css':'text/css'}[name.rsplit('.',1)[-1]];self.send(200,f.read_bytes(),typ)
+ def do_GET(self):
+  path=urlsplit(self.path).path
+  with db() as c:
+   u=self.user(c)
+   if path==BASE:self.file('cloud.html');return
+   if path==BASE+'cloud.js':self.file('cloud.js');return
+   if path==BASE+'cloud.css':self.file('cloud.css');return
+   if path in ['/deckfin/voyage.html','/deckfin/voyage.js','/deckfin/simulator.html','/deckfin/ais.js']:
+    if not u:self.send(303,b'',headers=[('Location',BASE)]);return
+    self.file(path.split('/')[-1]);return
+   if not u:self.err(401,'Sign in required');return
+   if path==BASE+'api/me':self.send(200,{'email':u['email'],'role':u['role'],'sharedBy':[dict(x) for x in c.execute('SELECT u.id,u.email FROM shares s JOIN users u ON u.id=s.owner WHERE s.enabled=1 AND s.member=? AND s.owner<>? AND u.active=1 ORDER BY u.email',(u['id'],u['id']))]});return
+   if path==BASE+'api/trips':
+    owner=self.read_owner(c,u)
+    if owner is None:return
+    self.send(200,[dict(x) for x in c.execute('SELECT trip,source,count(*) AS count,max(ts) AS latest FROM points WHERE uid=? GROUP BY trip,source ORDER BY latest DESC',(owner,))]);return
+   if path==BASE+'api/track':
+    q=parse_qs(urlsplit(self.path).query,keep_blank_values=True)
+    owner=self.read_owner(c,u,('owner','trip','source'))
+    if owner is None:return
+    trip=q.get('trip',[''])[0];source=q.get('source',[''])[0]
+    rows=c.execute('SELECT ts,lat,lon,sog,cog,hs,roll FROM points WHERE uid=? AND trip=? AND source=? ORDER BY ts DESC LIMIT 20000',(owner,trip,source)).fetchall();self.send(200,[dict(x) for x in reversed(rows)]);return
+   if path==BASE+'api/logbook':
+    owner=self.read_owner(c,u)
+    if owner is None:return
+    self.send(200,{'entries':[dict(key=x['key'],row=json.loads(x['row']),version=x['version']) for x in c.execute('SELECT key,row,version FROM logbook WHERE uid=? ORDER BY key',(owner,))]});return
+   if path==BASE+'api/admin' and u['role']=='admin':
+    self.send(200,{'users':[dict(x) for x in c.execute('SELECT u.id,u.email,u.role,u.active,coalesce(s.enabled,0) AS shared FROM users u LEFT JOIN shares s ON s.member=u.id AND s.owner=?',(u['id'],))],'invites':[dict(x) for x in c.execute("SELECT substr(hash,1,16) AS id,role,expires,used FROM invites WHERE role='member' ORDER BY expires DESC")]});return
+   if path==BASE+'api/devices':
+    owner=self.read_owner(c,u)
+    if owner is None:return
+    columns='name,active' if owner!=u['id'] else 'id,name,active'
+    self.send(200,[dict(x) for x in c.execute(f'SELECT {columns} FROM devices WHERE uid=?',(owner,))]);return
+   self.err(404,'Not found')
+ def do_POST(self):
+  try:self.post()
+  except (ValueError,TypeError,KeyError,json.JSONDecodeError):self.err(400,'Invalid input')
+  except sqlite3.IntegrityError:self.err(409,'Already exists')
+ def post(self):
+  path=urlsplit(self.path).path
+  if not path.startswith(BASE+'api/'):self.err(404,'Not found');return
+  action=path[len(BASE+'api/'):]
+  if action!='ingest' and (self.headers.get('Origin')!=ORIGIN or self.headers.get('X-Deckfin')!='1'):self.err(403,'Invalid origin');return
+  if self.headers.get_content_type()!='application/json':self.err(415,'JSON required');return
+  size=int(self.headers.get('Content-Length',0))
+  if not 0<size<=2_000_000:self.err(413,'Invalid request size');return
+  data=json.loads(self.rfile.read(size))
+  if not isinstance(data,dict):raise ValueError()
+  if 'owner' in data or (action in ('share','logbook') and urlsplit(self.path).query):self.err(403,'Owner cannot be selected for writes');return
+  with db() as c:
+   u=self.user(c)
+   if action in ('login','register'):
+    if not rate('auth:'+self.client_address[0],30,300):self.err(429,'Try again later');return
+    email=data.get('email','').strip().lower();password=data.get('password','')
+    if not re.fullmatch(r'[^\s@]{1,100}@[^\s@]{1,140}',email) or not isinstance(password,str) or not 12<=len(password)<=256:raise ValueError()
+    if action=='register':
+     c.execute('BEGIN IMMEDIATE') if not c.in_transaction else None
+     inv=c.execute('SELECT * FROM invites WHERE hash=? AND used=0 AND expires>?',(digest(data.get('invite','')),int(time.time()))).fetchone()
+     if not inv:self.err(403,'Expired or invalid invite');return
+     salt=secrets.token_hex(16);cur=c.execute('INSERT INTO users(email,salt,pw,role) VALUES (?,?,?,?)',(email,salt,pw(password,salt),inv['role']));uid=cur.lastrowid;c.execute('UPDATE invites SET used=1 WHERE hash=?',(inv['hash'],))
+    else:
+     row=c.execute('SELECT * FROM users WHERE email=? AND active=1',(email,)).fetchone()
+     if not row or not hmac.compare_digest(row['pw'],pw(password,row['salt'])):
+      if not row:pw(password,'0'*32)
+      self.err(401,'Invalid credentials');return
+     uid=row['id']
+    hdr=self.session(c,uid);c.commit();self.send(200,{'ok':True},headers=[hdr]);return
+   if action=='ingest':
+    key=self.headers.get('Authorization','')
+    dev=c.execute('SELECT d.* FROM devices d JOIN users u ON u.id=d.uid WHERE d.hash=? AND d.active=1 AND u.active=1',(digest(key.removeprefix('Bearer ')),)).fetchone() if key.startswith('Bearer ') else None
+    if not dev:self.err(401,'Device token required');return
+    if not rate('device:'+str(dev['id']),120,60):self.err(429,'Rate limited');return
+    uid=dev['uid'];source='device:'+str(dev['id'])
+   elif not u:self.err(401,'Sign in required');return
+   elif action in ('upload','demo'):uid=u['id'];source='simulation'
+   elif action=='share':
+    if u['role']!='admin':self.err(403,'Admin only');return
+    if data.get('account')!=u['email']:self.err(403,'Account mismatch');return
+    ident=data.get('id');enabled=data.get('enabled')
+    if isinstance(ident,bool) or not isinstance(ident,int) or not 0<ident<10**18 or not isinstance(enabled,bool):raise ValueError()
+    c.execute('BEGIN IMMEDIATE')
+    target=c.execute("SELECT id FROM users WHERE id=? AND role='member' AND active=1",(ident,)).fetchone()
+    if not target:self.err(404,'Active member not found');return
+    c.execute('INSERT INTO shares(owner,member,enabled) VALUES(?,?,?) ON CONFLICT(owner,member) DO UPDATE SET enabled=excluded.enabled',(u['id'],ident,int(enabled)));c.commit();self.send(200,{'ok':True});return
+   elif action=='logbook':
+    if data.get('account')!=u['email']:self.err(403,'Account mismatch');return
+    entries=data.get('entries')
+    if not isinstance(entries,list) or len(entries)>10000:raise ValueError()
+    cleaned=[];seen=set()
+    for item in entries:
+     if not isinstance(item,dict) or set(item)!={'key','row','version'}:raise ValueError()
+     key,row,version=item['key'],item['row'],item['version']
+     if not isinstance(key,str) or len(key)>500 or key in seen or isinstance(version,bool) or not isinstance(version,int) or version<0:raise ValueError()
+     seen.add(key)
+     pair=json.loads(key)
+     if not isinstance(pair,list) or len(pair)!=2 or not all(isinstance(x,str) and x for x in pair):raise ValueError()
+     if key!=json.dumps(pair,ensure_ascii=False,separators=(',',':')):raise ValueError()
+     if not c.execute('SELECT 1 FROM points WHERE uid=? AND source=? AND trip=? LIMIT 1',(u['id'],pair[0],pair[1])).fetchone():raise ValueError()
+     if not isinstance(row,dict):raise ValueError()
+     required={'date','boat','from','to','notes','role','days','miles','planned','tidal','small','overnight','confirmed'}
+     optional={'boatModel','boatLength','registration','crew'}
+     if set(row)-required-optional or required-set(row):raise ValueError()
+     date=row['date']
+     if not isinstance(date,str) or not re.fullmatch(r'\d{4}-\d\d-\d\d',date) or not __import__('datetime').date.fromisoformat(date):raise ValueError()
+     vals=[row[k] for k in ('days','miles','planned')]
+     if any(isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) or v<0 or v>(366 if k=='days' else 50000) for k,v in zip(('days','miles','planned'),vals)) or not isinstance(vals[0],int):raise ValueError()
+     if any(not isinstance(row[k],bool) for k in ('tidal','small','overnight','confirmed')):raise ValueError()
+     if row['role'] not in ('Crew','Watch leader','Skipper'):raise ValueError()
+     if any(not isinstance(row[k],str) or len(row[k])>(1500 if k=='notes' else 100) for k in ('boat','from','to','notes')):raise ValueError()
+     clean={'date':date,**{k:str(row.get(k,'') or '').strip()[:(1500 if k=='notes' else 100)] for k in ('boat','from','to','notes')},'role':row['role'],'days':vals[0],'miles':vals[1],'planned':vals[2],**{k:row[k] for k in ('tidal','small','overnight','confirmed')}}
+     model=row.get('boatModel','');registration=row.get('registration','');length=row.get('boatLength',0);crew=row.get('crew',[])
+     if not isinstance(model,str) or len(model)>100 or not isinstance(registration,str) or len(registration)>100 or isinstance(length,bool) or not isinstance(length,(int,float)) or not math.isfinite(length) or not 0<=length<=200 or not isinstance(crew,list) or len(crew)>30:raise ValueError()
+     clean.update(boatModel=model,boatLength=length,registration=registration)
+     clean_crew=[]
+     for person in crew:
+      if not isinstance(person,dict) or set(person)!={'name','role'} or not isinstance(person['name'],str) or not 1<=len(person['name'].strip())<=100 or person['role'] not in ('Skipper','First mate','Watch leader','Crew','Guest'):raise ValueError()
+      clean_crew.append({'name':person['name'].strip(),'role':person['role']})
+     clean['crew']=clean_crew;cleaned.append((key,clean,version))
+    c.execute('BEGIN IMMEDIATE')
+    for key,row,version in cleaned:
+     old=c.execute('SELECT version FROM logbook WHERE uid=? AND key=?',(u['id'],key)).fetchone()
+     if (old['version'] if old else 0)!=version:
+      c.rollback();self.err(409,'Logbook changed; reload before saving');return
+    for key,row,version in cleaned:
+     c.execute('INSERT INTO logbook(uid,key,row,version) VALUES(?,?,?,?) ON CONFLICT(uid,key) DO UPDATE SET row=excluded.row,version=excluded.version',(u['id'],key,json.dumps(row,allow_nan=False),version+1))
+    c.commit();self.send(200,{'entries':[dict(key=x['key'],row=json.loads(x['row']),version=x['version']) for x in c.execute('SELECT key,row,version FROM logbook WHERE uid=? ORDER BY key',(u['id'],))]});return
+   elif action=='logout':
+    c.execute('DELETE FROM sessions WHERE hash=?',(digest(self.cookie()),));c.commit();self.send(200,{'ok':True},headers=[('Set-Cookie','df_session=; Path=/deckfin/; HttpOnly; SameSite=Strict; Max-Age=0'+('; Secure' if SECURE else ''))]);return
+   elif action=='device':
+    name=data.get('name','').strip()[:80]
+    if not name:raise ValueError()
+    t=token();c.execute('INSERT INTO devices(uid,name,hash) VALUES (?,?,?)',(u['id'],name,digest(t)));c.commit();self.send(200,{'token':t});return
+   elif action=='revoke-device':
+    c.execute('UPDATE devices SET active=0 WHERE id=? AND uid=?',(int(data['id']),u['id']));c.commit();self.send(200,{'ok':True});return
+   elif action in ('invite','revoke-invite','disable-user'):
+    if u['role']!='admin':self.err(403,'Admin only');return
+    if action=='invite':
+     link=invite(c);c.commit();self.send(200,{'link':link});return
+    if action=='revoke-invite':c.execute("UPDATE invites SET used=1 WHERE substr(hash,1,16)=? AND role='member'",(data['id'],))
+    else:
+     c.execute("UPDATE users SET active=0 WHERE id=? AND role='member'",(int(data['id']),));c.execute('UPDATE shares SET enabled=0 WHERE member=?',(int(data['id']),));c.execute("DELETE FROM sessions WHERE uid IN(SELECT id FROM users WHERE active=0)")
+    c.commit();self.send(200,{'ok':True});return
+   else:self.err(404,'Not found');return
+   if action=='demo':
+    now=int(time.time()*1000);data={'trip':'Canary demo '+str(now),'points':[{'ts':now+i*60000,'lat':28.05-.002*i,'lon':-16.72-.009*i,'sog':6+math.sin(i/8),'cog':250,'hs':1.8+.6*math.sin(i/10),'roll':8*math.sin(i/3)} for i in range(60)]}
+   trip=data.get('trip','').strip();points=data.get('points')
+   if not 1<=len(trip)<=100 or not isinstance(points,list) or not 1<=len(points)<=5000:raise ValueError()
+   rows=[(uid,trip,*valid_point(p),source) for p in points]
+   if c.execute('SELECT count(*) FROM points WHERE uid=?',(uid,)).fetchone()[0]+len(rows)>1000000:self.err(413,'Account storage limit reached');return
+   c.executemany('INSERT OR IGNORE INTO points VALUES (?,?,?,?,?,?,?,?,?,?)',rows);c.commit();self.send(200,{'accepted':len(rows),'trip':trip})
+if __name__=='__main__':
+ init()
+ if len(sys.argv)>1 and sys.argv[1]=='bootstrap':bootstrap()
+ else:ThreadingHTTPServer(('0.0.0.0',8080),H).serve_forever()

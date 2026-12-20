@@ -201,3 +201,13 @@ input{accent-color:var(--teal)}
 #logList{overflow-wrap:anywhere;max-height:190px;overflow:auto}
 @media(max-width:900px){#helm{grid-template-columns:repeat(2,minmax(0,1fr))}#helmData{grid-column:1/-1;padding:6px}#helm canvas{height:115px}}
 @media(max-width:700px){#passageTabs{display:grid;width:100%;grid-template-columns:1fr 1fr}#passageTabs button{padding:6px 4px}#passage .sidehead{gap:6px}#lightState{display:block;margin-left:0}#logForm{grid-template-columns:repeat(2,minmax(0,1fr))}#logForm button{grid-column:1/-1}.mapMode .actions{margin-left:auto}#passage .summary{gap:7px}#passage .summary>div{min-width:0}#eventList button{gap:8px}}
+#workspaceLabel{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+#workspace{max-width:min(76vw,420px);color:var(--teal);background:var(--panel);border:1px solid var(--border);padding:8px;border-radius:8px}
+#members .item{flex-wrap:wrap;overflow-wrap:anywhere}
+#members strong{font-size:12px;color:var(--teal)}
+#logForm :disabled{opacity:1;-webkit-text-fill-color:currentColor}
+#logForm textarea[readonly]{min-height:96px}
+.crewBox{background:var(--bg);border-radius:8px;padding:12px}
+.crewRow{display:grid;grid-template-columns:2fr 1fr auto;gap:8px;margin-top:8px}
+.crewBox .hint{margin:8px 0 0}
+@media(max-width:540px){.crewRow{grid-template-columns:1fr 1fr}.crewRow input{grid-column:1/-1}}
