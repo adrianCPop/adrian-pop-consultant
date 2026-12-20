@@ -300,6 +300,7 @@ const Together=(()=>{
       if(!t)return;
       showOverview(false);await select(t);seek(0);$('map').scrollIntoView({block:'center'});$('play').click();
     };
+    $('toMemories').onclick=()=>$('room').scrollIntoView({block:'start',behavior:'smooth'});
     $('roomAccess').onclick=()=>manage(room.id).catch(msg);
     $('accessForm').onsubmit=submit;$('accessForm').elements.who.onchange=pick;
     $('accessForm').elements.relink.onchange=$('accessForm').elements.account.onchange=actionLabel;

@@ -454,3 +454,17 @@ input{accent-color:var(--teal)}
 @media(max-width:520px){.tripCard summary{padding:13px 14px;gap:10px}.tripBody{padding:0 14px 10px}.tripText strong{font-size:16px}}
 #ymMileage{overflow-x:auto}#ymMileage table,#cv table{width:100%;border-collapse:collapse;font-size:14px}#ymMileage :is(th,td){text-align:left;padding:7px 8px;border-bottom:1px solid var(--border)}#ymMileage :is(th,td):nth-child(3){text-align:right}#ymMileage tr:last-child th{border-top:2px solid var(--text)}
 .ymSum{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;list-style:none;padding:0;margin:0 0 14px}.ymSum li{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:12px 14px}.ymSum b{display:block;font-size:20px}
+/* Phone: an iOS-style tab bar with the four places. Memories and Crew live in the adventure. */
+.tabIcon{display:none}#toMemories{display:none}
+@media(max-width:700px){
+  #viewTabs{padding:4px max(4px,env(safe-area-inset-left)) calc(4px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--head) 92%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+  #viewTabs #memoriesTab,#viewTabs #crewTab{display:none}
+  #viewTabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:52px;padding:4px 0 2px;font-size:10.5px;font-weight:600;letter-spacing:.1px;color:var(--muted);background:transparent;border:0;border-radius:10px}
+  #viewTabs button[aria-pressed=true]{color:var(--teal);background:transparent}
+  #viewTabs button:active{background:var(--raise)}
+  .tabIcon{display:block;width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  #viewTabs button[aria-pressed=true] .tabIcon{stroke-width:2.2}
+  body{padding-bottom:calc(68px + env(safe-area-inset-bottom))}
+  #toMemories{display:inline-flex}
+}
+@media(max-width:420px){#viewTabs button{font-size:10.5px}}
