@@ -520,14 +520,17 @@ function basemap(g,w,h,ox,oy,level=zoom,enabled=$('tiles').checked,marine=false)
   }
 }
 // The Deckfin sailboat from the logo, upright, its bow (the jib side) turned east or west with the course.
-const LOGO_BOAT=typeof Path2D==='undefined'?null:new Path2D('M1 22 17 2v17zm19-19 11 19-11-3zM0 24h34l-6 4H5z');
+const BOAT=typeof Path2D==='undefined'?null:{sails:new Path2D('M1 22 17 2v17zm19-19 11 19-11-3z'),hull:new Path2D('M0 24h34l-6 4H5z')};
 function drawBoat(g,x,y,course,size=1){
   g.save();g.translate(x,y);
-  g.fillStyle='#ff844b40';g.beginPath();g.arc(0,0,21*size,0,Math.PI*2);g.fill();
-  if(!LOGO_BOAT){g.restore();return}
+  g.fillStyle='#ffffff55';g.beginPath();g.arc(0,0,21*size,0,Math.PI*2);g.fill();
+  if(!BOAT){g.restore();return}
   const west=Number.isFinite(course)&&((course%360)+360)%360>180;
-  g.scale((west?-1:1)*.95*size,.95*size);g.translate(-17,-17);
-  g.lineJoin='round';g.lineWidth=3;g.strokeStyle='#0b222d';g.stroke(LOGO_BOAT);g.fillStyle='#ff864a';g.fill(LOGO_BOAT);
+  g.scale((west?-1:1)*.95*size,.95*size);g.translate(-17,-16);
+  g.lineJoin='round';g.lineWidth=2.4;g.strokeStyle='#0d3b66';
+  g.stroke(BOAT.sails);g.fillStyle='#ffffff';g.fill(BOAT.sails);
+  g.stroke(BOAT.hull);g.fillStyle='#1f6fd1';g.fill(BOAT.hull);
+  g.beginPath();g.moveTo(17,2);g.lineTo(17,24);g.lineWidth=1.6;g.stroke();
   g.restore();
 }
 function drawMap(){
