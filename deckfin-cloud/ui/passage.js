@@ -4,7 +4,8 @@ const Passage=(()=>{
   const fmt=(n,unit='',d=1)=>Number.isFinite(n)?n.toFixed(d)+unit:'—';
   const names={port:'Port turn',starboard:'Starboard turn',stop:'Stop',tack:'Possible tack',gybe:'Possible gybe',up:'Headed up',away:'Bore away'};
   function open(preserve){
-    report=Sailing.summary(points);found=SailEvents.detect(points);bins=Sailing.polar(points);
+    report=Sailing.summary(points);if(!preserve){wx=null;$('clearWeather').hidden=true;$('wxMsg').textContent=''} // Another leg, another wind.
+    found=SailEvents.detect(points);bins=Sailing.polar(points);
     if($('boatCrew'))$('boatCrew').disabled=false;
     $('passageCard').disabled=$('cockpitMode').disabled=false;
     const waves=Sailing.waves(points),motion=Sailing.heave(points),roll=profile.stats.roll;
@@ -21,9 +22,8 @@ const Passage=(()=>{
     const winds=[...new Set(bins.map(b=>b.wind))].sort((a,b)=>a-b);
     $('windBin').replaceChildren(...winds.map(w=>new Option(w+'–'+(w+5)+' kn TWS',w)));
     $('windBin').hidden=$('polarGraph').hidden=!winds.length;
-    $('eventCount').textContent=points.length>20000?'Detector limited to 20,000 samples':events.length+' detected events';
     if(!preserve){
-      $('filterEvents').value='all';wx=null;$('clearWeather').hidden=true;$('wxMsg').textContent='';
+      $('filterEvents').value='all';
       loadLog();
     }
     const url=new URL(DeckLog.weatherURL(points));
@@ -32,13 +32,14 @@ const Passage=(()=>{
     listEvents();drawPolar();
   }
   // The wind of a leg is the person's own word, kept on this device. Without it a turn stays a turn.
-  const DIRS='N NNE NE ENE E ESE SE SSE S SSW SW WSW W WNW NW NNW'.split(' '),windKey=()=>'deckfin.wind.'+(user?.email||'')+'.'+tripKey(current);
+  const DIRS='N NNE NE ENE E ESE SE SSE S SSW SW WSW W WNW NW NNW'.split(' '),winds=new Map(),windKey=()=>'deckfin.wind.'+(user?.email||'')+'.'+tripKey(current)+(current?.source==='local'?'.'+points[0]?.ts:'');
   function name(){
-    let kept='';try{kept=localStorage.getItem(windKey())||''}catch{}
+    let kept=winds.get(windKey())||'';if(!kept)try{kept=localStorage.getItem(windKey())||''}catch{}
     const pick=$('windFrom');if(pick.options.length<2)pick.replaceChildren(new Option('Not known',''),...DIRS.map(d=>new Option(d,d)));
     pick.value=DIRS.includes(kept)?kept:'';
     const typed=pick.value?DIRS.indexOf(pick.value)*22.5:null;
     events=SailEvents.winded(points,found,ts=>wx?DeckLog.weatherAt(wx,ts)?.direction??typed:typed);
+    $('eventCount').textContent=points.length>20000?'Detector limited to 20,000 samples':events.length+' detected events';
     // Asked once for each leg, where there is a turn to name. The answer can be changed under Manoeuvres.
     const asks=!archive&&!wx&&!kept&&found.some(e=>['port','starboard'].includes(e.type));$('windAsk').hidden=!asks;
     if(asks){
@@ -50,12 +51,12 @@ const Passage=(()=>{
       }));
     }
     const count=t=>events.filter(e=>e.type===t).length,lost=t=>{const v=events.filter(e=>e.type===t).map(e=>sailed?.turns.find(x=>x.index===e.index)?.lost).filter(Number.isFinite);return v.length>=3?', typically losing '+fmt(Metrics.median(v))+' kn':''};
-    const some=n=>n===1?'':'s',known=events.some(e=>e.by==='wind');
-    $('windSaid').textContent=known||typed!==null&&!wx?'Wind '+(wx?'from the weather file':'from '+pick.value)+': '+count('tack')+' tack'+some(count('tack'))+' and '+count('gybe')+' gybe'+some(count('gybe'))+'.':'';
+    const some=n=>n===1?'':'s',known=events.some(e=>e.by==='wind'),left=count('port')+count('starboard');
+    $('windSaid').textContent=known||typed!==null&&!wx?'Wind '+(wx?'from the weather file':'from '+pick.value)+': '+count('tack')+' tack'+some(count('tack'))+' and '+count('gybe')+' gybe'+some(count('gybe'))+'.'+(left?' '+left+(left===1?' turn':' turns')+' could not be named: too short, too slow or too close to another.':''):'';
     $('windNote').textContent=known||typed!==null||wx?count('tack')+' tack'+some(count('tack'))+lost('tack')+' and '+count('gybe')+' gybe'+some(count('gybe'))+lost('gybe')+', by the wind '+(wx?'of the weather file':'you chose')+'. One direction for a whole leg is a simplification.':'';
   }
   function wind(v){
-    try{if(v)localStorage.setItem(windKey(),v);else localStorage.removeItem(windKey())}catch{msg('This browser does not allow saving the wind.')}
+    winds.set(windKey(),v);try{localStorage.setItem(windKey(),v)}catch{msg('The wind is kept until you close the page: this browser does not allow saving it.')}
     name();listEvents();
   }
   // The passage in plain words and its records, each with its place on the track.

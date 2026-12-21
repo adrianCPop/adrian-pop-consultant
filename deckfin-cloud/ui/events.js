@@ -2,6 +2,27 @@
 const SailEvents=(()=>{
   const rad=Math.PI/180, wrap=n=>((n+540)%360)-180;
   const finite=n=>typeof n==='number'&&Number.isFinite(n);
+  // How far the course really went round between two samples, the way it went. Null when they are too far apart to tell.
+  function swept(p,i,j){
+    let sum=0,last=null,sure=true;
+    for(let k=i;k<=j;k++){if(!finite(p[k]?.cog))continue;if(last!==null){const d=wrap(p[k].cog-last);if(Math.abs(d)>110)sure=false;sum+=d}last=p[k].cog}
+    return sure?sum:null;
+  }
+  // A slow turn can be found twice. It is one when the course kept going round the same way in between.
+  function joined(p,events){
+    const out=[],turn=e=>e.type!=='stop';
+    for(const e of events){
+      const l=out.findLast(turn);
+      if(turn(e)&&l&&Math.sign(l.delta)===Math.sign(e.delta)&&p[e.index].ts-p[l.end].ts<150000){
+        // Twenty seconds on one course in between make it two turns.
+        let steady=false;
+        for(let i=l.end,j=i;i<e.index&&!steady;i++){while(j<e.index&&p[j].ts<p[i].ts+20000)j++;if(p[j].ts<p[i].ts+20000)break;const d=swept(p,i,j);steady=d===null||Math.abs(d)<12}
+        if(!steady){l.end=e.index;l.delta=Number((l.delta+e.delta).toFixed(1));if(['tack','gybe'].includes(e.type))l.type=e.type;continue}
+      }
+      out.push({...e});
+    }
+    return out;
+  }
   function detect(input){
     if(!Array.isArray(input)||input.length>20000)return [];
     const p=input, out=[], n=p.length;
@@ -47,35 +68,38 @@ const SailEvents=(()=>{
       }
       out.push({index:i,end:i,type,delta:Number(delta.toFixed(1))});last=q.ts;
     }
-    out.sort((a,b)=>a.index-b.index);return out;
+    out.sort((a,b)=>a.index-b.index);return joined(p,out);
   }
   // With the direction the wind came from, a change of course has a name: bow through the wind is a tack,
   // stern through it a gybe. The course comes from positions before and after the turn, not from single readings.
   function winded(p,events,windAt){
-    const made=(a,b)=>{ // course and speed between two moments
-      let i=0,j=p.length-1;for(let lo=0,hi=j;lo<=hi;){const m=(lo+hi)>>1;if(p[m].ts<a){lo=m+1;i=lo}else hi=m-1;if(lo>hi)i=lo}
-      for(let lo=0,hi=p.length-1;lo<=hi;){const m=(lo+hi)>>1;if(p[m].ts<=b){j=m;lo=m+1}else hi=m-1}
-      if(!p[i]||!p[j]||p[j].ts-p[i].ts<40000)return null;
+    const first=t=>{let lo=0,hi=p.length;while(lo<hi){const m=(lo+hi)>>1;if(p[m].ts<t)lo=m+1;else hi=m}return lo};
+    // Course and speed made good between two moments.
+    const made=(a,b)=>{
+      const i=first(a),j=first(b+1)-1;
+      if(i>=j||p[j].ts-p[i].ts<25000)return null;
       const A=p[i],B=p[j],dy=(B.lat-A.lat)*60,dx=wrap(B.lon-A.lon)*60*Math.cos((A.lat+B.lat)/2*rad),h=(B.ts-A.ts)/3600000;
-      return {course:Math.atan2(dx,dy)/rad,kn:Math.hypot(dx,dy)/h};
+      return {course:Math.atan2(dx,dy)/rad,kn:Math.hypot(dx,dy)/h,i,j};
     };
-    let last=null;
+    const turns=events.filter(e=>e.type!=='stop');
     return events.map(e=>{
-      const t=p[e.index].ts,wind=windAt(t);
+      const wind=windAt(p[e.index].ts);
       if(!['port','starboard'].includes(e.type)||!finite(wind))return e;
-      const a=made(t-110000,t-20000),b=made(t+20000,t+110000);
-      if(!a||!b||a.kn<1.5||b.kn<1.5)return e; // Harbour manoeuvres are not sailing.
+      // The steady courses on either side, without reaching into the turn before or after.
+      const n=turns.indexOf(e),from=p[e.index].ts,to=p[e.end].ts,last=turns[n-1]?p[turns[n-1].end].ts+15000:-Infinity,next=turns[n+1]?p[turns[n+1].index].ts-15000:Infinity;
+      const a=made(Math.max(from-110000,last),from-25000)||made(Math.max(from-110000,last),from-15000),b=made(to+30000,Math.min(to+110000,next))||made(to+15000,Math.min(to+110000,next));
+      if(!a||!b||a.kn<1.5||b.kn<1.5)return e; // Harbour manoeuvres and too short a course are not named.
       let sweep=wrap(b.course-a.course);
       if(Math.abs(sweep)<25)return e;
-      if(Math.abs(sweep)>120&&Math.sign(sweep)!==Math.sign(e.delta))sweep-=360*Math.sign(sweep);
+      const round=swept(p,a.i,b.j);
+      if(round===null){if(Math.abs(sweep)>120)return e}
+      else sweep=[sweep-360,sweep,sweep+360].reduce((x,y)=>Math.abs(y-round)<Math.abs(x-round)?y:x);
       // Angle of the course to the wind: 0 is straight into it, 180 straight before it.
-      const from=wrap(a.course-wind),to=from+sweep,through=v=>Math.min(from,to)<v&&Math.max(from,to)>v;
+      const was=wrap(a.course-wind),is=was+sweep,through=v=>Math.min(was,is)<v&&Math.max(was,is)>v;
       const bow=through(0)||through(360)||through(-360),stern=through(180)||through(-180);
-      const type=bow&&stern?e.type:bow?'tack':stern?'gybe':Math.abs(wrap(to))<Math.abs(from)?'up':'away';
-      // One long turn can be found twice. The second finding is the same manoeuvre.
-      if(last&&last.type===type&&Math.sign(last.sweep)===Math.sign(sweep)&&t-last.t<150000)return {...e,type:'same'};
-      last={type,sweep,t};return {...e,type,by:'wind'};
-    }).filter(e=>e.type!=='same');
+      if(bow&&stern)return e;
+      return {...e,type:bow?'tack':stern?'gybe':Math.abs(wrap(is))<Math.abs(was)?'up':'away',by:'wind'};
+    });
   }
   // What each main direction would make of the turns, to help someone remember where the wind was.
   // A leg sailed for long straight into a direction makes that direction unlikely, unless the engine was on.

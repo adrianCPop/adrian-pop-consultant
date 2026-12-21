@@ -55,6 +55,16 @@ run('import, mark, share and keep',async({base,page})=>{
   skipper.$('addPast').click();assert.ok(!skipper.$('addDialog').open&&skipper.$('pastDialog').open);skipper.$('cancelPast').click();
   skipper.$('overviewTab').click();await until('list again',()=>at()==='trips'&&tile());
 
+  tile().click();await until('trip for weather',()=>at()==='trip'&&button(skipper,'itineraryList','Replay'));button(skipper,'itineraryList','Replay').click();await until('leg for weather',()=>at()==='leg'&&skipper.text('story'));
+  while(!/Training sail/.test(skipper.text('tripTitle'))){const c=skipper.$('choose');c.value=[...c.options].find(o=>/Training sail/.test(o.textContent)).value;await c.onchange({target:c});await new Promise(r=>setTimeout(r,200))}
+  // The weather file of one leg never speaks for the next one.
+  const hours=[...Array(48)].map((_,i)=>Date.UTC(2026,10,20)/1000+i*3600),all=v=>hours.map(()=>v);
+  await pick(skipper,'wxFile',file(skipper,'wx.json',JSON.stringify({utc_offset_seconds:0,latitude:28.2,longitude:-16.6,hourly_units:{wind_speed_10m:'kn',temperature_2m:'°C',wind_direction_10m:'°'},hourly:{time:hours,wind_speed_10m:all(12),wind_direction_10m:all(180),temperature_2m:all(20)}})));
+  assert.match(skipper.text('windNote'),/of the weather file/);
+  const legs=skipper.$('choose'),here=legs.value;legs.value=[...legs.options].find(o=>o.value!==here).value;await legs.onchange({target:legs});
+  await until('next leg',()=>skipper.$('clearWeather').hidden);assert.doesNotMatch(skipper.text('windNote'),/weather file/);
+  legs.value=here;await legs.onchange({target:legs});await until('first leg',()=>/by the wind you chose/.test(skipper.text('windNote')));
+
   // The whole adventure as a film: it reaches the marker, pauses on it, and Escape returns.
   skipper.$('overviewTab').click();await until('relive',()=>!skipper.$('roomHead').hidden&&skipper.$('relive'));
   skipper.$('relive').click();await until('cinema',()=>!skipper.$('cinema').hidden&&skipper.text('cinemaLeg'));
