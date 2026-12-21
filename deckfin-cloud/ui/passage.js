@@ -239,7 +239,7 @@ const Passage=(()=>{
         const invite=button('Invite',()=>{
           const existing=invitations.get(line.dataset.ref);
           if(existing?.status==='accepted'){
-            $('admin').open=true;
+            Shell.account();$('admin').open=true;
             const target=$('members').querySelector('[data-share="'+existing.memberId+'"]');
             (target||$('members')).scrollIntoView({block:'center'});target?.focus();return;
           }

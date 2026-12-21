@@ -68,7 +68,7 @@ const Together=(()=>{
     if(!room){Debrief.draw();Itinerary.draw();Passport.offer()}
     section.hidden=$('roomHead').hidden=$('memoriesTab').hidden=!room;
     Planner.render();
-    $('crewTab').hidden=room?.access!=='owner';
+    Shell.room(room);
     if(!room)return;
     const state=JSON.stringify(room);
     if(state===shown)return;
@@ -76,20 +76,20 @@ const Together=(()=>{
     const guest=room.access==='guest',select=$('memoryForm').elements.leg,picked=select.value;
     $('roomTitle').textContent=room.name;
     $('roomMeta').textContent=room.access==='owner'
-      ?(room.members.length?room.members.filter(m=>m.status==='active').length+' with access · '+room.members.filter(m=>m.status!=='active').length+' pending':'Only you can see this adventure. Invite the people who sailed it.')
+      ?(room.members.length?room.members.filter(m=>m.status==='active').length+' with access · '+room.members.filter(m=>m.status!=='active').length+' pending':'Only you can see this trip. Invite the people who sailed it.')
       :'Shared by '+room.ownerName+(guest?' · View only':'');
     $('roomAccess').hidden=room.access!=='owner';
     // A plan has no voyage yet to remember. Memories and photos open once it is sailed.
     const ahead=!!room.planned&&!room.legs.length&&!room.manual.length;
     $('memoryForm').hidden=guest||ahead;
-    select.replaceChildren(new Option('The whole adventure',''),...room.legs.map(l=>new Option(label(l).title,l.leg)));
+    select.replaceChildren(new Option('The whole trip',''),...room.legs.map(l=>new Option(label(l).title,l.leg)));
     select.value=[...select.options].some(o=>o.value===picked)?picked:'';
     $('memoryList').replaceChildren(...Gallery.timeline(room,memory));
     if(!room.memories.length&&!room.photos.length)$('memoryList').append(el('p',ahead?'Memories and photos open once you sail. Until then, get ready together in Prepare.':guest?'Nothing shared yet.':'Be the first to share a memory or a photo.','hint'));
     const first=room.legs[0],last=room.legs.at(-1),a=first?.start,b=last?.end;
     $('roomDates').textContent=a?(date(a)===date(b)?day.format(a):day.formatRange(a,b)):'';
     const mine=(atlasData&&rowsOf(room))||[],total=Activity.overview(mine);
-    $('roomFacts').textContent=[room.boat,room.legs.length+room.manual.length+(room.legs.length+room.manual.length===1?' passage':' passages'),mine.length?Itinerary.totals().text+' · '+duration(total.elapsed)+(room.manual.length?' recorded':' at sea'):''].filter(Boolean).join(' · ');
+    $('roomFacts').textContent=[room.boat,room.legs.length+room.manual.length+(room.legs.length+room.manual.length===1?' leg':' legs'),mine.length?Itinerary.totals().text+' · '+duration(total.elapsed)+(room.manual.length?' recorded':' at sea'):''].filter(Boolean).join(' · ');
     // Still being planned: the dates and route of the plan, and nothing to replay yet.
     const plan=room.planned;
     $('relive').hidden=!!plan&&!room.legs.length&&!room.manual.length;
@@ -133,6 +133,10 @@ const Together=(()=>{
     if(turn!==shows||views.hidden)return;
     enter(data);
   }
+  // Another trip was chosen. Nothing of the previous one stays on screen while it loads.
+  function only(id){
+    shows++;if(!guestView()&&room&&room.id!==id)enter(null);
+  }
   // The replay needs the photos of the adventure this voyage belongs to.
   async function forVoyage(t){
     if(archive||viewing||!t)return;
@@ -154,7 +158,7 @@ const Together=(()=>{
     busyRoom=true;form.inert=true;
     try{
       room=await send('memory-save',{...target(room),memory:{id:draft?.id||null,version:draft?.version||0,leg:form.elements.leg.value||null,body:form.elements.body.value}});
-      const done=draft?'Memory updated.':'Memory shared with the adventure.';
+      const done=draft?'Memory updated.':'Memory shared with the trip.';
       compose(null);draw();$('roomMsg').textContent=done;
     }catch(err){$('roomMsg').textContent=err.message}
     finally{busyRoom=false;form.inert=false}
@@ -184,7 +188,7 @@ const Together=(()=>{
       }
       const remove=el('button','Revoke');remove.type='button';
       remove.onclick=guard(async()=>{
-        if(!confirm('Stop sharing this adventure with '+m.name+'? Their memories stay here until you remove them. Files they saved cannot be recalled.'))return;
+        if(!confirm('Stop sharing this trip with '+m.name+'? Their memories stay here until you remove them. Files they saved cannot be recalled.'))return;
         await send('adventure-revoke',{id:managing.id,ref:m.ref});
         $('accessLink').replaceChildren();changed=true;await reload();
       });
@@ -225,7 +229,7 @@ const Together=(()=>{
     changed=true;
     await reload();
     const out=$('accessLink');
-    if(!link){out.replaceChildren(el('p',details.name+' can open this adventure now.'));return}
+    if(!link){out.replaceChildren(el('p',details.name+' can open this trip now.'));return}
     const field=el('input','');field.readOnly=true;field.value=link;field.setAttribute('aria-label','Invitation link for '+details.name);
     const copy=el('button','Copy link');copy.type='button';copy.className='primary';
     copy.onclick=async()=>{
@@ -235,7 +239,7 @@ const Together=(()=>{
     const actions=el('div','','actions');actions.append(copy);
     if(navigator.share){
       const share=el('button','Send…');share.type='button';
-      share.onclick=()=>navigator.share({title:'Deckfin · '+managing.name,text:'Join our adventure “'+managing.name+'” on Deckfin.',url:link}).catch(()=>{});
+      share.onclick=()=>navigator.share({title:'Deckfin · '+managing.name,text:'Join our trip “'+managing.name+'” on Deckfin.',url:link}).catch(()=>{});
       actions.append(share);
     }
     out.replaceChildren(el('strong','Link for '+details.name),field,actions,
@@ -280,7 +284,7 @@ const Together=(()=>{
   }
   function offer(token){
     $('joinBanner').hidden=false;
-    $('joinText').textContent='You are invited to an adventure. Join as '+user.email+'?';
+    $('joinText').textContent='You are invited to a trip. Join as '+user.email+'?';
     $('joinNow').onclick=()=>join(token).catch(msg);
     $('joinLater').onclick=()=>{$('joinBanner').hidden=true};
   }
@@ -296,23 +300,21 @@ const Together=(()=>{
     }catch{}
   }
   async function memories(){
+    if(room&&!views.hidden&&(guestView()||$('tripFilter').value===room.id)){Shell.show('memories');return}
     wantedTrip=guestView()?null:views.hidden&&room?room.id:$('tripFilter').value||room?.id;
     await showOverview(true);
     if(!room||views.hidden)return;
-    setTab('memoriesTab');$('room').scrollIntoView({block:'start'});
+    Shell.show('memories');
   }
   function mount(){
     $('memoriesTab').onclick=()=>memories().catch(msg);
-    $('crewTab').onclick=()=>manage(room.id).catch(msg);
     $('memoryForm').onsubmit=save;$('cancelMemory').onclick=()=>compose(null);
     $('relive').onclick=()=>Cinema.open(room).catch(msg);
-    $('roomPrepare').onclick=()=>Prepare.open(room).catch(msg);
-    $('toMemories').onclick=()=>$('room').scrollIntoView({block:'start',behavior:'smooth'});
     $('roomAccess').onclick=()=>manage(room.id).catch(msg);
     $('accessForm').onsubmit=submit;$('accessForm').elements.who.onchange=pick;
     $('accessForm').elements.relink.onchange=$('accessForm').elements.account.onchange=actionLabel;
     $('closeAccess').onclick=()=>$('accessDialog').close();
     $('accessDialog').onclose=()=>closed().catch(msg);
   }
-  return {mount,room:()=>room,own:async(name,data)=>{room=await send(name,{id:room.id,...data});draw()},forVoyage,busy:()=>busyRoom||!!draft||Debrief.busy()||Itinerary.busy()||Passport.busy(),act,nameOf,target:()=>target(room),keepDraft,snapshot,trips,track,show,refresh,manage,join,offer,viewKey};
+  return {mount,room:()=>room,own:async(name,data)=>{room=await send(name,{id:room.id,...data});draw()},forVoyage,busy:()=>busyRoom||!!draft||Debrief.busy()||Itinerary.busy()||Passport.busy(),act,nameOf,target:()=>target(room),keepDraft,snapshot,trips,track,show,only,refresh,manage,join,offer,viewKey};
 })();

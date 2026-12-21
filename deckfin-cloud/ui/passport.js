@@ -169,11 +169,11 @@ const Passport=(()=>{
     if(named)text.append(el('strong',l.title));
     text.append(el('small',[span.format(l.start),l.adventure?.name,l.boat,[l.from,l.to].filter(Boolean).join(' → '),l.role==='Skipper'?'Skipper':''].filter(Boolean).join(' · ')));
     if(l.log?.tidal&&!only(l))text.append(el('small',!l.counts&&l.past?'Tidal · held for overlapping dates':l.boatLength>=24?'Tidal · 24 m or longer':l.boatLength>0||l.log.small?'Tidal · under 24 m':'Tidal · check length or confirm under 24 m'));
-    if(l.kept)text.append(el('small','Your own entry. The voyage itself is no longer in an adventure you can open.'));
+    if(l.kept)text.append(el('small','Your own entry. The voyage itself is no longer in a trip you can open.'));
     const miles=el('div','','historyMiles');miles.append(el('b',only(l)?nm(l.row.miles||l.row.planned):nm(sailed(l)||(l.past?l.row.miles:l.manual?l.typed.miles:0))),el('span',state,'state '+(['Confirmed','Logged by you'].includes(state)?'ok':state==='GPS estimate'?'':'off')));
     if(l.past){
       if(!l.counts&&!only(l))actions.append(button('Count it anyway',()=>savePast([{id:l.leg,version:l.version,row:{...l.row,separate:true,included:false}}])));
-      actions.append(button('Edit',()=>openPast(l)),...(!only(l)&&!l.row.included&&homes().length?[button('Add to adventure',()=>openMove(l))]:[]),button('Remove',()=>{if(confirm('Remove this past voyage?'))return send('experience-delete',{id:l.leg})}));
+      actions.append(button('Edit',()=>openPast(l)),...(!only(l)&&!l.row.included&&homes().length?[button('Add to trip',()=>openMove(l))]:[]),button('Remove',()=>{if(confirm('Remove this past voyage?'))return send('experience-delete',{id:l.leg})}));
       row.append(text,miles,actions);return row;
     }
     if(l.journal?.notes)text.append(el('p',l.journal.notes,'reflection'));
@@ -274,9 +274,9 @@ const Passport=(()=>{
   }
   async function load(){const next=await api('passport');data??=next;return data}
   async function show(page='passport'){
-    showOverview(false);atlasRequest++;
-    $('replayView').hidden=views.hidden=true;$('passport').hidden=false;setTab(page+'Tab');
-    $('passportPage').hidden=page!=='passport';$('logbookPage').hidden=page!=='logbook';
+    Shell.leave();stop();atlasRequest++;
+    $('replayView').hidden=views.hidden=true;$('passport').hidden=false;
+    $('passportPage').hidden=page!=='passport';$('logbookPage').hidden=page!=='logbook';Shell.sync();
     if(data)redraw();
     const id=++turn;$('passportMsg').textContent=data?'':'Reading your voyages…';
     const next=await api('passport');
@@ -447,7 +447,6 @@ const Passport=(()=>{
     $('pageFiles').onchange=e=>addPages(e).catch(err=>{$('pastStatus').textContent=err.message});
     $('closePage').onclick=()=>$('pageDialog').close();$('pageEntry').onclick=()=>{$('pageDialog').close();openPast(null,pastPage)};
     $('removePage').onclick=async()=>{if(!confirm('Remove this photo? Voyages you copied from it stay.'))return;try{await send('page-delete',{id:pastPage});$('pageDialog').close()}catch(err){$('pageMsg').textContent=err.message}};
-    for(const n of $('logMenu').querySelectorAll('button,input'))n.addEventListener(n.type==='file'?'change':'click',()=>{$('logMenu').open=false});
     $('passportTab').onclick=()=>show().catch(err=>{$('passportMsg').textContent=err.message});
     $('renamePassport').onclick=()=>{$('nameForm').hidden=!$('nameForm').hidden;$('nameForm').elements.holder.value=data?.name||'';if(!$('nameForm').hidden)$('nameForm').elements.holder.focus()};
     $('nameForm').onsubmit=guarded($('nameForm'),$('passportMsg'),async f=>{await send('passport-name',{name:f.holder.value});$('nameForm').hidden=true});

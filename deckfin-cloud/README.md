@@ -74,13 +74,19 @@ Only me hides a photo from everyone else, including the owner. Crew can react an
 
 The rules live in `service/adventures.py` and `service/photos.py`. Run `python3 -B deckfin-cloud/seed_test_server.py 8791` for a local preview with synthetic accounts.
 
+## Finding your way
+
+There are four places: Trips, Logbook, Passport and Account. Trips is only a list: upcoming plans, sailed trips, trips shared with you and single sails. A trip opens its own page with Journey (map and legs), Memories, Crew and Prepare. A leg opens the replay, with playback under the map and Charts, Moments, Analysis and Details below it. Each step has a way back, and the browser's Back button follows it, closing an open dialog first. `+ Add` asks what you want to add and is the only way in for plans, GPS files, past trips, CSV and logbook photos. Devices, administration, appearance and the lab tools are under Account.
+
+`ui/shell.js` sets `data-page` on the dashboard and `cloud.css` shows the parts of that page. Text on screen says trip and leg; the API and the code keep `adventure`.
+
 ## Upcoming
 
-Planned adventures sit at the top of Adventures, soonest first, while all voyages are listed. Each card says how soon it starts, the dates, route, boat, how many are aboard and how much of Prepare is ticked, with Prepare and Invite crew at hand; the rest is under More. A plan whose dates have passed moves to the end and asks for its voyage. Choosing one adventure in the filter hides the strip.
+Planned trips are at the top of Trips, soonest first. Each card says how soon it starts, the dates, route, boat, how many are aboard and how much is ticked. It opens the trip on Prepare. A plan whose dates have passed moves to the end and asks for its voyage.
 
 ## Getting ready
 
-Prepare, on a planned or recorded adventure, opens shared lists: tasks, provisions, personal kit, the boat check and the safety briefing. Everyone sailing can add a line, say who takes care of it and tick it; the list shows who ticked it. Guests read the lists. A line is removed by its author or the owner. Boat check, safety briefing and personal kit can start from a standard list, a reminder to adapt to the boat rather than a certified checklist.
+Prepare, on the page of a planned or sailed trip, shows everything there is to get ready with how far it is. It holds shared lists: tasks, provisions, personal kit, the boat check and the safety briefing. Everyone sailing can add a line, say who takes care of it and tick it; the list shows who ticked it. Guests read the lists. A line is removed by its author or the owner. Boat check, safety briefing and personal kit can start from a standard list, a reminder to adapt to the boat rather than a certified checklist.
 
 Availability shows the plan's days, or the voyage's, for everyone with access; each person marks their own as yes, maybe or no. Watches is set by the owner: when the first watch starts, how long each lasts (2, 3, 4 or 6 hours), for how many days and who is in each team; everyone reads the rota, in boat time. Emergency keeps each person's contact ashore, phone and anything the skipper should know. Only that person and the owner see it, not the rest of the crew and not guests. A member who loses access disappears from both.
 

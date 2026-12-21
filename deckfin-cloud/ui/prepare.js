@@ -23,6 +23,34 @@ const Prepare=(()=>{
     const out=[];for(let t=Date.parse(a+'T00:00Z');t<=Date.parse(b+'T00:00Z')&&out.length<62;t+=86400000)out.push(stamp(t).slice(0,10));
     return out;
   }
+  // Everything there is to prepare, in plain words, with how far it is.
+  const GROUPS=[['Do and pack',['tasks','provisions','equipment']],['Boat and safety',['inspection','safety','contacts']],['Crew plan',['days','watches']]];
+  const ROWS={tasks:['Tasks','Who books, buys or checks what'],provisions:['Provisions','The shared shopping list'],equipment:['Personal kit','What everyone brings'],inspection:['Boat check','Go through it before leaving the dock'],safety:['Safety briefing','Tell the crew before the first leg'],
+    contacts:['Emergency contacts','Who to call ashore, seen only by the owner'],days:['Who can sail when','Everyone marks their own days'],watches:['Watches','Who is on deck, hour by hour']};
+  function progress(r,k){
+    const mine=(r.prepare||[]).filter(x=>x.list===k),done=mine.filter(x=>x.done).length;
+    if(k==='days'){const all=r.availability.filter(p=>p.sailing),n=all.filter(p=>Object.keys(p.days).length).length;return [n+' of '+all.length+' answered',n===all.length]}
+    if(k==='watches')return r.watch?['Set',true]:['Not set',false];
+    if(k==='contacts'){
+      if(r.access==='guest')return ['',false];
+      if(r.access!=='owner')return r.emergency.some(x=>x.mine)?['Yours is in',true]:['Add yours',false];
+      const missing=r.emergencyMissing||[];
+      return missing.length?[missing.length+' missing',false]:[r.emergency.length?'All in':'Add yours',!!r.emergency.length];
+    }
+    return mine.length?[done+' of '+mine.length+' done',done===mine.length]:['Empty',false];
+  }
+  function hub(r,box){
+    const at=box.contains(document.activeElement)?document.activeElement.dataset.list:null;
+    box.replaceChildren(...GROUPS.map(([title,keys])=>{
+      const part=el('section','','hubGroup');part.append(el('h3',title));
+      for(const k of keys){
+        const [text,ok]=progress(r,k),row=button('',()=>open(r,k)),name=el('span','');row.className='hubRow';row.dataset.list=k;
+        name.append(el('strong',ROWS[k][0]),el('small',ROWS[k][1]));row.append(name,el('span',text,ok?'hubState ok':'hubState'),el('i','›'));part.append(row);
+      }
+      return part;
+    }));
+    if(at)box.querySelector('[data-list="'+at+'"]')?.focus({preventScroll:true});
+  }
   const SIGN={yes:'✓',maybe:'?',no:'✕'},NEXT={'':'yes',yes:'maybe',maybe:'no',no:''};
   let room=null,list='tasks';
   const send=(name,data)=>api(name,{account:user.email,...(room.access==='owner'?{}:{host:room.owner}),id:room.id,...data});
@@ -30,15 +58,8 @@ const Prepare=(()=>{
   const mayRemove=x=>room.access==='owner'||x.mine;
   function draw(){
     if(!room)return;
-    $('prepareTitle').textContent=room.name;
-    const p=room.planned,dates=p?[p.start,p.end].filter(Boolean).join(' – '):'',route=p?[p.from,p.to].filter(Boolean).join(' → '):'';
-    $('prepareWhen').textContent=[dates,route,room.access==='guest'?'You can read these lists':''].filter(Boolean).join(' · ');
+    $('prepareTitle').textContent=ROWS[list][0];$('prepareWhen').textContent=room.name;
     const items=room.prepare||[];
-    $('prepareTabs').replaceChildren(...[...LISTS,...VIEWS].map(([k,label])=>{
-      const mine=items.filter(x=>x.list===k),b=el('button','');b.type='button';
-      b.append(el('span',label),el('small',mine.length?mine.filter(x=>x.done).length+'/'+mine.length:''));
-      b.setAttribute('aria-pressed',String(k===list));b.onclick=()=>{list=k;draw()};return b;
-    }));
     const box=$('prepareItems');box.replaceChildren();
     const extra=VIEWS.some(([k])=>k===list);
     $('prepareForm').hidden=$('prepareStandard').hidden=$('prepareNote').hidden=extra;
@@ -177,9 +198,9 @@ const Prepare=(()=>{
     if(!room)return;
     room=await api('adventure?'+new URLSearchParams({...(room.access==='owner'?{}:{owner:room.owner}),id:room.id}));draw();
   }
-  async function open(a){
+  async function open(a,at='tasks'){
     room=await api('adventure?'+new URLSearchParams({...(a.owner&&a.access&&a.access!=='owner'?{owner:a.owner}:{}),id:a.id}));
-    list='tasks';draw();
+    list=at;draw();
     if(!$('prepareDialog').open)$('prepareDialog').showModal();
   }
   function mount(){
@@ -187,8 +208,8 @@ const Prepare=(()=>{
     $('prepareStandard').onclick=()=>standard().catch(msg);
     $('closePrepare').onclick=()=>$('prepareDialog').close();
     // Ticks change how ready a plan is, so Upcoming asks again.
-    $('prepareDialog').addEventListener('close',()=>{room=null;Planner.forget?.()});
+    $('prepareDialog').addEventListener('close',()=>{room=null;Planner.forget();Together.refresh(true).catch(msg)});
   }
-  return {mount,open,lists:LISTS,standard:STANDARD,current:()=>room,rota,span};
+  return {mount,open,hub,progress,lists:LISTS,standard:STANDARD,current:()=>room,rota,span};
 })();
 if(typeof module!=='undefined')module.exports=Prepare;

@@ -127,7 +127,7 @@ const Logbook=(()=>{
       head.append(el('h3',g.year),el('span',whole(g.miles)+' NM · '+plural(g.days,'day')+' · '+plural(g.sailed,'trip')));
       part.append(head,...g.trips.map(t=>{const n=trip(t);n.open=open.has(t.id);return n}));return part;
     }));
-    if(!legs.length)$('history').append(el('p','Add a voyage from your paper logbook, import a GPX or join an adventure to start your logbook.','hint'));
+    if(!legs.length)$('history').append(el('p','Add a voyage from your paper logbook, import a GPX or join a trip to start your logbook.','hint'));
     known();
   }
   // People ----------------------------------------------------------------------

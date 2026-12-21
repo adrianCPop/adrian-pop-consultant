@@ -511,3 +511,51 @@ input{accent-color:var(--teal)}
 .planMain{margin-top:auto}.planMore summary{cursor:pointer;color:var(--muted);font-size:13px;margin-top:8px}.planMore .actions{margin-top:8px}
 .planNew{flex:0 0 200px;border:1.5px dashed var(--border);background:none;border-radius:14px;color:var(--muted);font-weight:600;min-height:160px}
 .contactCard small{white-space:pre-line}
+
+/* One place at a time. #dashboard[data-page] says which. */
+#viewTabs{margin-top:0}#viewTabs .tabIcon{display:none}
+.plain{border:0;background:none;padding:0;color:var(--teal);font-weight:600;text-decoration:none}#goBack{display:block;margin:18px 0 0;padding:6px 0;min-height:36px;font-size:15px}#goBack[hidden]{display:none}
+.head{margin-top:20px}#dashboard:not([data-page=trips]) .head{display:none}.head h1,.pageTitle{font-size:clamp(28px,3.4vw,40px);letter-spacing:-1px;margin:0}#passport,#settingsPage{margin-top:22px}
+#dashboard[data-page=trips] :is(#roomHead,#overviewStats,#tripTabs,.atlasGrid,#routes,#room,#crewSection,#prepareSection,.mapNote){display:none}
+#dashboard[data-page=trip] :is(#tripList,#planSection){display:none}
+[data-page=trip] #overview[data-section=journey] :is(#routes,#room,#crewSection,#prepareSection),[data-page=trip] #overview[data-section=memories] :is(#overviewStats,.atlasGrid,#atlasStatus,#crewSection,#prepareSection,.mapNote),[data-page=trip] #overview[data-section=crew] :is(#overviewStats,.atlasGrid,#atlasStatus,#routes,#room,#prepareSection,.mapNote),[data-page=trip] #overview[data-section=prepare] :is(#overviewStats,.atlasGrid,#atlasStatus,#routes,#room,#crewSection,.mapNote){display:none}
+#dashboard[data-plain][data-page=trip] #routes{display:flex}#dashboard[data-plain] #atlasStatus{display:block}#dashboard[data-plain]:is([data-page=trip],[data-page=trips]) #overviewStats{display:grid}#dashboard[data-plain][data-page=trip] :is(#tripTabs,#crewSection,#prepareSection,#room){display:none}#dashboard[data-plain]:is([data-page=trip],[data-page=trips]) #overview .atlasGrid{display:grid}body:has(#dashboard[data-offline]) #addDialog [data-to=logbook]{display:none!important}
+#overview[data-planned] :is([data-section=journey],[data-section=memories]){display:none}
+#tripTabs,#legTabs{display:flex;margin:18px 0}#tripTabs button,#legTabs button{flex:1;padding:10px 8px;font-size:14px;min-height:44px}
+/* Trips */
+#planSection{margin:18px 0 8px}#tripList h2,#planHeading{font-size:20px;letter-spacing:-.3px;margin:22px 0 12px}#planHeading{margin:0}
+.tripGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(270px,100%),1fr));gap:14px}
+.tripTile{display:grid;gap:3px;padding:0 0 16px;text-align:left;overflow:hidden;border:1px solid var(--border);border-radius:16px;background:var(--panel);color:var(--text);font-weight:400;align-content:start}
+.tripTile>:not(.tileArt){padding:0 16px}.tripTile strong{font-size:18px;letter-spacing:-.3px;margin-top:12px;overflow-wrap:anywhere}.tileWhen{font-size:14px}.tripTile small{color:var(--muted);font-size:13px}
+.tileArt{display:grid;place-items:center;aspect-ratio:2/1;overflow:hidden;background:linear-gradient(140deg,var(--raise3),var(--raise));font-size:44px}.tileArt img{width:100%;height:100%;object-fit:cover}.tileArt svg{width:100%;height:100%}.tileArt polyline{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke;stroke-width:3px}
+.tripTile:is(:hover,:focus-visible){border-color:var(--teal)}
+#singleList{display:grid;gap:8px}.singleRow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;align-items:center;text-align:left;padding:12px 16px;border-radius:12px;font-weight:400}.singleRow small{grid-column:1;color:var(--muted)}.singleRow span{grid-area:1/2/3/3;font-size:20px;color:var(--muted)}
+#paperTrips{margin-top:22px}#paperTrips .plain{font-size:inherit;min-height:0}
+.firstTrip{padding:clamp(24px,6vw,56px);text-align:center;border:1.5px dashed var(--border);border-radius:16px;margin-top:20px}.firstTrip p{color:var(--muted)}
+.planOpen{border:0;background:none;padding:0;font:inherit;letter-spacing:inherit;color:inherit;text-align:left;min-height:0}
+/* One trip */
+#roomWhen{display:inline-block;margin-bottom:10px}#roomWhen[hidden]{display:none}#roomHead .actions{position:relative;z-index:3}.roomHero{overflow:visible}.roomHero #roomCover{border-radius:12px}
+#overview .atlasGrid{grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr)}#itinerary{margin:0}#overview:has(#itinerary[hidden]) .atlasGrid{grid-template-columns:minmax(0,1fr)}#atlasMap{min-height:420px}
+#dashboard:not([data-plain]) #routes{max-height:none;overflow:visible}#dashboard:not([data-plain]) .adventure>:not(.moments){display:none}#dashboard:not([data-plain]) :is(.looseLegs){display:none}#dashboard:not([data-plain]) .adventure{padding:18px 20px}
+#crewSection,#prepareSection{margin:4px 0 22px}#tripPeople{list-style:none;margin:14px 0;padding:0;display:grid;gap:8px}#tripPeople li{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--panel)}#tripPeople strong,#tripPeople small{display:block}#tripPeople small{color:var(--muted)}
+#tripPeople .crewFace{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:50%;background:var(--raise3);color:var(--teal);font-size:13px;font-weight:700}
+#prepareHub{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:20px;align-items:start}.hubGroup{border:1px solid var(--border);border-radius:16px;background:var(--panel);overflow:hidden}.hubGroup h3{margin:0;padding:16px 16px 8px;font-size:15px;color:var(--muted)}
+.hubRow{display:flex;align-items:center;gap:12px;width:100%;padding:13px 16px;border:0;border-top:1px solid var(--border);border-radius:0;background:none;text-align:left;font-weight:400;min-height:64px}.hubRow:hover{background:var(--raise)}.hubRow>span:first-child{flex:1;min-width:0}.hubRow strong,.hubRow small{display:block}.hubRow small{color:var(--muted);font-size:13px}.hubRow i{font-style:normal;font-size:20px;color:var(--muted)}
+.hubState{font-size:13px;color:var(--muted);white-space:nowrap}.hubState.ok{color:var(--teal);font-weight:650}
+/* One leg */
+.workspace{grid-template-columns:minmax(0,1fr);margin-top:6px}aside{position:static!important}#trips,aside .sidehead,#importHint{display:none}.legPick{display:flex;align-items:end;gap:8px}.legPick .mobileList{flex:1;display:flex;align-items:center;gap:12px;min-width:0}.legPick select{flex:1;min-width:0;max-width:460px}
+#player{margin-top:14px}#player[hidden]{display:none}.replay{margin:0;padding:12px 14px;border:1px solid var(--border);border-radius:14px;background:var(--panel)}
+#replayView[data-leg=charts] :is(#legPhotos,#debrief,#passage),#replayView[data-leg=moments] #analysis,#replayView:is([data-leg=analysis],[data-leg=details]) :is(#legPhotos,#debrief,.chartHead,.chartRead,#segmentPanel,.plot,#guide,#instruments,#details,#markSegment){display:none}#replayView[data-leg=moments] #markSegment{display:none}
+#replayView[data-leg=details] :is(#passage>.sidehead,#sailStats,#passageNote,#passageTabs),#passageTabs [data-panel=seaLog]{display:none}#replayView:is([data-leg=analysis],[data-leg=details]) #passage{margin-top:0;border-top:0;padding-top:0}
+/* Account and add */
+#settingsPage{max-width:760px}.settingRow{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 16px;margin-top:10px;border:1px solid var(--border);border-radius:14px;background:var(--panel)}.settingRow[hidden]{display:none}.settingRow :is(strong,small){display:block}.settingRow small{color:var(--muted)}
+#settingsPage .settings{margin-top:10px}#nav{display:grid;gap:10px;margin-top:10px}#nav[hidden]{display:none}#nav a{padding:14px 16px;border:1px solid var(--border);border-radius:14px;background:var(--panel);font-weight:650;text-decoration:none;color:var(--text)}#nav a small{display:block;font-weight:400;color:var(--muted)}#nav #logout{min-height:48px}
+.choices{display:grid;gap:8px;margin-top:14px}.choice{display:grid!important;gap:2px;width:100%;padding:14px 16px;text-align:left;border:1px solid var(--border);border-radius:12px;background:var(--raise);cursor:pointer;font-weight:400;min-height:60px}.choice[hidden]{display:none!important}.choice strong{font-size:16px}.choice small{color:var(--muted);font-size:13px}.choice:is(:hover,:focus-within,:focus-visible){border-color:var(--teal)}
+.moreChoices{margin-top:14px}.moreChoices summary{cursor:pointer;color:var(--muted)}#addDialog[data-logbook] .tripsOnly{display:none!important}
+.cvActions{margin:14px 0}#logbookReview{border-color:var(--border)}
+@media(max-width:900px){#overview .atlasGrid{grid-template-columns:minmax(0,1fr)}#atlasMap{min-height:300px}}
+@media(max-width:700px){#viewTabs .tabIcon{display:block}.head{margin-top:8px}#goBack{margin-top:4px}#tripTabs button,#legTabs button{padding:10px 4px;font-size:13px}.legPick .mobileList{display:flex}#imports{position:static}}
+
+.choice{position:relative;color:var(--text)}.choice input[type=file]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+#roomAccess.primary{color:#14282c;border-color:transparent}label.settingRow{color:var(--text)}#dashboard:not([data-plain]) #itineraryTotal{display:none}
+.scene>#playBar{grid-column:1/-1;order:3}#playBar[hidden]{display:none}@media(max-width:700px){.scene>#playBar{order:0}}

@@ -78,6 +78,8 @@ const Adventures=(()=>{
     }
     return panel;
   }
+  // What the owner can do with a sailed trip, offered on its page.
+  const acts=new Map();
   function adventure(legs,allowFocus){
     const card=el('article','','adventure'),log=legs[0].log,group=log.sailingTrip;
     const start=legs[0].points[0].ts,end=Math.max(...legs.map(l=>l.points.at(-1).ts));
@@ -87,7 +89,7 @@ const Adventures=(()=>{
     for(let i=0;i<3;i++)flags.append(el('i',''));
     head.append(el('span',group.name,'kicker'),flags);
     const range=date(start)===date(end)?formatDate.format(start):formatDate.formatRange(start,end);
-    card.append(head,el('h2',log.boat?'Adventure on '+log.boat:group.name),
+    card.append(head,el('h2',log.boat?'Trip on '+log.boat:group.name),
       el('p',[range,log.boatModel,log.boatLength?log.boatLength+' m':''].filter(Boolean).join(' · '),'adventureMeta'));
     if(log.crew.length)card.append(roster(log.crew));
     if(!viewing||legs.some(l=>l.log?.crewMoment||l.log?.crewMood))card.append(moments(legs));
@@ -106,11 +108,12 @@ const Adventures=(()=>{
     card.append(band,details);
     if(!archive&&!viewing&&Planner.available()){
       const again=button('Plan another',()=>Planner.open(null,log));
-      const edit=button('Edit adventure',async()=>{
+      const edit=button('Edit trip',async()=>{
         const t=legs[0].trip;
         await replay(t);
         if(same(current,t))$('boatCrew').click();
       });
+      acts.set(group.id,{gpx:()=>importInto({id:group.id,name:group.name,row:log}),edit:()=>edit.onclick(),copy:()=>Planner.open(null,log)});
       const actions=el('div','','actions');
       const share=button('Invite crew',()=>Together.manage(group.id));
       share.className='shareAdventure';
@@ -142,5 +145,5 @@ const Adventures=(()=>{
       target.append(loose);
     }
   }
-  return {render};
+  return {render,acts};
 })();

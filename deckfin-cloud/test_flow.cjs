@@ -15,11 +15,11 @@ run('import, mark, share and keep',async({base,page})=>{
   await until('adventure',()=>button(skipper,'routes','+ GPX leg'));
 
   // 1. A broken file changes nothing. A good one becomes a leg of the open adventure.
-  button(skipper,'routes','+ GPX leg').click();await pick(skipper,'gpxLeg',file(skipper,'bad.gpx','<gpx><trk>'));
+  (await until('GPX action',()=>button(skipper,'routes','+ GPX leg'))).click();await pick(skipper,'gpxLeg',file(skipper,'bad.gpx','<gpx><trk>'));
   assert.match(skipper.text('message'),/Invalid GPX|Expected GPX|No timestamped/);
   await pick(skipper,'gpxLeg',file(skipper,'nozone.gpx',gpx().replaceAll('.000Z','')));assert.match(skipper.text('message'),/UTC offset/);
   assert.equal((await fetch(new URL('api/trips',base),{headers:{Cookie:skipper.jar.cookie}}).then(r=>r.json())).length,3);
-  button(skipper,'routes','+ GPX leg').click();await pick(skipper,'gpxLeg',file(skipper,'sail.gpx',gpx()));
+  (await until('GPX action',()=>button(skipper,'routes','+ GPX leg'))).click();await pick(skipper,'gpxLeg',file(skipper,'sail.gpx',gpx()));
   assert.match(skipper.text('message'),/Training sail is now part of Winter in the Canaries/);
   await pick(skipper,'gpxLeg',file(skipper,'sail.gpx',gpx()));assert.match(skipper.text('message'),/already in Winter/);
   assert.match(skipper.text('totals'),/Distance.*NM/);assert.match(skipper.text('scope'),/calculated from GPS positions/);
@@ -35,6 +35,24 @@ run('import, mark, share and keep',async({base,page})=>{
   scrub.value=50;scrub.oninput();assert.notEqual(skipper.text('timestamp'),moment);
   skipper.$('markerList').querySelector('.markerGo').click();assert.equal(skipper.text('timestamp'),moment);
 
+  // Trips, one trip, one leg: every step has a way back, also with the browser's own button.
+  const at=()=>skipper.$('dashboard').dataset.page,back=()=>win(skipper).history.back(),tile=()=>skipper.$('tripGrid').querySelector('.tripTile');
+  skipper.$('overviewTab').click();await until('list',()=>at()==='trips'&&tile());
+  assert.match(tile().textContent,/Winter in the Canaries.*legs/);tile().click();
+  await until('trip',()=>at()==='trip'&&skipper.$('overview').dataset.section==='journey'&&button(skipper,'itineraryList','Replay'));
+  button(skipper,'itineraryList','Replay').click();await until('leg',()=>at()==='leg'&&/Winter in the Canaries/.test(skipper.text('goBack')));
+  await until('moments',()=>![...skipper.$('legTabs').children].find(b=>b.dataset.leg==='moments').hidden);
+  skipper.$('boatCrew').click();assert.equal(skipper.$('replayView').dataset.leg,'details');
+  [...skipper.$('legTabs').children].find(b=>b.dataset.leg==='charts').click();assert.equal(skipper.$('seaLog').hidden,true);
+  skipper.$('accountTab').click();assert.equal(at(),'settings');assert.equal(skipper.$('settingsPage').hidden,false);
+  back();await until('back to the leg',()=>at()==='leg'&&skipper.$('settingsPage').hidden);
+  back();await until('back to the trip',()=>at()==='trip');
+  back();await until('back to the list',()=>at()==='trips');
+  skipper.$('logbookTab').click();await until('logbook page',()=>at()==='logbook');
+  skipper.$('addLog').click();assert.ok(skipper.$('addDialog').open&&skipper.$('addDialog').hasAttribute('data-logbook'));
+  skipper.$('addPast').click();assert.ok(!skipper.$('addDialog').open&&skipper.$('pastDialog').open);skipper.$('cancelPast').click();
+  skipper.$('overviewTab').click();await until('list again',()=>at()==='trips'&&tile());
+
   // The whole adventure as a film: it reaches the marker, pauses on it, and Escape returns.
   skipper.$('overviewTab').click();await until('relive',()=>!skipper.$('roomHead').hidden&&skipper.$('relive'));
   skipper.$('relive').click();await until('cinema',()=>!skipper.$('cinema').hidden&&skipper.text('cinemaLeg'));
@@ -49,26 +67,27 @@ run('import, mark, share and keep',async({base,page})=>{
   assert.equal(skipper.$('dashboard').closest('main').hasAttribute('inert'),false,'The page is usable again');
 
   // Getting ready together: one shared list, ticked by whoever did it.
-  skipper.$('roomPrepare').click();await until('prepare',()=>skipper.$('prepareDialog').open&&skipper.$('prepareForm'));
+  const step=n=>[...skipper.$('prepareHub').querySelectorAll('.hubRow')].find(b=>b.textContent.startsWith(n));step('Tasks').click();await until('prepare',()=>skipper.$('prepareDialog').open&&skipper.$('prepareForm'));
   skipper.$('prepareText').value='Check the life jackets';skipper.$('prepareForm').requestSubmit();
   await until('line added',()=>/Check the life jackets/.test(skipper.text('prepareItems')));
   const tick=skipper.$('prepareItems').querySelector('input[type=checkbox]');tick.checked=true;tick.dispatchEvent(new (win(skipper).Event)('change'));
   await until('ticked',()=>skipper.$('prepareItems').querySelector('.prepareLine.done'));
-  assert.match(skipper.text('prepareTabs'),/Tasks1\/1/);
   const whoLine=skipper.$('prepareItems').querySelector('select');whoLine.value=whoLine.options[1].value;whoLine.dispatchEvent(new (win(skipper).Event)('change'));
   await until('assigned',()=>/👤/.test(skipper.text('prepareItems')));
-  const tab=n=>[...skipper.$('prepareTabs').querySelectorAll('button')].find(b=>b.textContent.startsWith(n));
-  tab('Availability').click();skipper.$('prepareItems').querySelector('.prepareGrid td button').click();
+  // Closing a list brings back the overview, with the new progress.
+  skipper.$('closePrepare').click();await until('progress',()=>/1 of 1 done/.test(step('Tasks').textContent));
+  const tab=async n=>{if(skipper.$('prepareDialog').open)skipper.$('closePrepare').click();step(n).click();await until(n,()=>skipper.$('prepareDialog').open&&skipper.text('prepareTitle')===n)};
+  await tab('Who can sail when');skipper.$('prepareItems').querySelector('.prepareGrid td button').click();
   await until('day marked',()=>skipper.$('prepareItems').querySelector('.prepareGrid td.yes'));
-  tab('Watches').click();skipper.$('prepareItems').querySelector('.watchForm').requestSubmit();
+  await tab('Watches');skipper.$('prepareItems').querySelector('.watchForm').requestSubmit();
   await until('rota',()=>skipper.$('prepareItems').querySelectorAll('.watchLine').length>0);
-  tab('Emergency').click();const ice=skipper.$('prepareItems').querySelector('.contactForm');
+  await tab('Emergency contacts');const ice=skipper.$('prepareItems').querySelector('.contactForm');
   ice.elements.contact.value='Maria';ice.elements.phone.value='+40 700 000 000';ice.requestSubmit();
   await until('contact saved',()=>/Remove mine/.test(skipper.text('prepareItems')));
   skipper.$('closePrepare').click();
 
   // 3. Invite through the existing flow.
-  skipper.$('crewTab').click();await until('access',()=>skipper.$('accessDialog').open);
+  skipper.$('roomAccess').click();await until('access',()=>skipper.$('accessDialog').open);
   const f=skipper.$('accessForm').elements;f.who.value=[...f.who.options].find(o=>o.text.startsWith('Ana')).value;f.who.onchange();f.ownerName.value='Adrian';
   skipper.$('accessForm').requestSubmit();const link=await until('link',()=>skipper.$('accessLink').querySelector('input')?.value);skipper.$('accessDialog').close();
   const ana=await page({},'#'+link.split('#')[1]);await until('join',()=>!ana.$('authSwitch').hidden);await ana.auth('ana');
@@ -98,11 +117,11 @@ run('import, mark, share and keep',async({base,page})=>{
   for(const path of ['adventure?id='+id,'passport','logbook','admin'])assert.doesNotMatch((await get(skipper.jar,path))[1],/froze/,path);
   skipper.$('passportTab').click();skipper.$('logbookTab').click();await until('skipper logbook',()=>/Training sail/.test(skipper.text('history')));assert.doesNotMatch(skipper.text('passport'),/froze/);
   const bob=await page();await until('sign in',()=>!bob.$('auth').hidden);await bob.auth('bob');
-  await until('bob',()=>!bob.$('dashboard').hidden&&bob.text('workspaceTitle')==='Your voyages');
+  await until('bob',()=>!bob.$('dashboard').hidden&&bob.text('workspaceTitle')==='Your trips');
   const leg=JSON.parse((await get(ana.jar,'adventure?owner=1&id='+id))[1]).legs[0].leg;
   for(const path of ['adventure?owner=1&id='+id,'adventure-track?owner=1&id='+id+'&leg='+leg])assert.equal((await get(bob.jar,path))[0],404);
   assert.equal((await get(bob.jar,'trips?owner=1'))[0],403);
-  const direct=await page(bob.jar,'?view=a-1-'+id);await until('direct link shows his own account',()=>direct.text('workspaceTitle')==='Your voyages');
+  const direct=await page(bob.jar,'?view=a-1-'+id);await until('direct link shows his own account',()=>direct.text('workspaceTitle')==='Your trips');
   assert.doesNotMatch(direct.$('dashboard').textContent,/Canaries|reef/);
 
   // A leg only the logbook knows: shown to the crew, confirmed by each person for themselves.
@@ -115,7 +134,7 @@ run('import, mark, share and keep',async({base,page})=>{
   assert.equal(skipper.$('claimForm').elements.miles.value,'25');assert.match(skipper.text('nightHint'),/Not recorded/);
   skipper.$('claimForm').requestSubmit();await until('logged',()=>!skipper.$('claimDialog').open&&button(skipper,'itineraryList','In my logbook ✓'));
   assert.equal(skipper.text('itineraryTotal'),(gps+25).toFixed(2)+' NM · '+gps.toFixed(2)+' GPS + 25 logbook');
-  assert.match(skipper.text('itineraryList'),/Masca – Las Galletas.*25 NM.*From logbook · no GPS/);assert.match(skipper.text('roomFacts'),/4 passages/);
+  assert.match(skipper.text('itineraryList'),/Masca – Las Galletas.*25 NM.*From logbook · no GPS/);assert.match(skipper.text('roomFacts'),/4 legs/);
   await until('No track is invented',()=>skipper.$('routes').querySelectorAll('.adventure .legLink').length===3);
   ana.$('overviewTab').click();ana.$('room').ownerDocument.dispatchEvent(new (win(ana).Event)('visibilitychange'));
   await until('crew sees it',()=>/Masca – Las Galletas/.test(ana.text('itineraryList')));

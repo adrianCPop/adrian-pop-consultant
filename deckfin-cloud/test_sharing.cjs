@@ -147,7 +147,7 @@ async function page(role,legacy=false,query=''){
   t.$('tripFilter').value=first.row.sailingTrip.id;t.$('tripFilter').onchange();await wait();
   const card=t.$('routes').querySelector('.adventure');
   assert.equal(t.$('routes').children.length,1);
-  assert.equal(card.querySelector('h2').textContent,'Adventure on Little Mia');
+  assert.equal(card.querySelector('h2').textContent,'Trip on Little Mia');
   assert.match(card.textContent,/Sailor/);
   assert.match(card.textContent,/All smiles/);assert.match(card.textContent,/Everybody saw the whales!/);
   assert.doesNotMatch(card.textContent,/Leg one only|Skipper|Instructor|test.invalid/);
@@ -163,7 +163,7 @@ async function page(role,legacy=false,query=''){
    assert.doesNotMatch(viewer.$('routes').textContent,/Leg one only|Skipper|Instructor|test.invalid/);
    assert.equal(viewer.$('routes').querySelector('.momentEdit'),null);
   }finally{viewer.close();shared=false}
-  t.$('replayTab').click();t.$('trips').children[1].click();await wait();
+  t.$('trips').children[1].click();await wait();
   assert.equal(t.$('tripName').value,'Canaries');
   t.form.elements.boatLength.value='';t.form.elements.boatLength.oninput();
   t.form.elements.crewMood.value='In sync';t.form.elements.notes.value='Own notes';t.form.elements.boat.value='Updated boat';
@@ -177,7 +177,7 @@ async function page(role,legacy=false,query=''){
   assert.ok(entries.every(e=>!e.row.small),'Clear the previous derived under-24 flag across the group');
   assert.equal(entries[0].row.crewMoment,'Everybody saw the whales!');
   t.$('overviewTab').click();await wait();
-  assert.equal(t.$('routes').querySelector('h2').textContent,'Adventure on Updated boat');
+  assert.equal(t.$('routes').querySelector('h2').textContent,'Trip on Updated boat');
   t.$('routes').querySelector('[aria-label="Next crew moment"]').click();await wait();
   assert.match(t.$('routes').textContent,/In sync/);
   t.$('routes').querySelectorAll('.legLink')[1].click();await wait();
@@ -222,7 +222,7 @@ async function page(role,legacy=false,query=''){
   edit.$('planTracks').querySelector('input').click();
   f.requestSubmit();await wait();
   assert.equal(plans.length,0);assert.equal(entries.length,1);assert.equal(entries[0].row.sailingTrip.id,id);
-  assert.match(edit.$('routes').textContent,/Adventure on Little Mia/);
+  assert.match(edit.$('routes').textContent,/Trip on Little Mia/);
   assert.equal(entries[0].row.confirmed,false);
   edit.$('routes').querySelector('.editAdventure').click();await wait();
   assert.ok(edit.$('tripEditor').open);edit.form.elements.notes.value='One leg';

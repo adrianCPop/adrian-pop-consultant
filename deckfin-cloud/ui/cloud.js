@@ -5,8 +5,8 @@ if(invite){history.replaceState(null,'',location.pathname);$('authTitle').textCo
 if(joining){
   history.replaceState(null,'',location.pathname);
   const mode=()=>{
-    $('authTitle').textContent='Join the adventure.';
-    $('authCopy').textContent=newAccount?'Choose your account email and password (at least 12 characters).':'Sign in to add this adventure to your account.';
+    $('authTitle').textContent='Join the trip.';
+    $('authCopy').textContent=newAccount?'Choose your account email and password (at least 12 characters).':'Sign in to add this trip to your account.';
     $('authButton').textContent=newAccount?'Create account & join':'Sign in & join';
     $('password').autocomplete=newAccount?'new-password':'current-password';
     $('authSwitch').textContent=newAccount?'I already have an account':'I need a new account';
@@ -29,15 +29,15 @@ async function api(name,data){const r=await fetch('api/'+name,data===undefined?{
 function msg(e){$('message').textContent=e instanceof Error?e.message:e}
 function el(tag,text,cls){let n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n}
 function button(text,fn){let n=el('button',text);n.onclick=()=>Promise.resolve(fn()).catch(msg);return n}
-$('authForm').onsubmit=async e=>{e.preventDefault();$('authError').textContent='';$('authButton').disabled=true;try{const signup=invite||(joining&&newAccount);await api(signup?'register':'login',{email:$('email').value,password:$('password').value,invite:signup?invite||joining:null});$('password').value='';const token=joining;invite=joining=null;if(token&&!signup){user=await api('me');try{await Together.join(token);return}catch(err){await start();msg(err);return}}await start()}catch(e){$('authError').textContent=e.message}finally{$('authButton').disabled=false}};
-async function start(){
+$('authForm').onsubmit=async e=>{e.preventDefault();$('authError').textContent='';$('authButton').disabled=true;try{const signup=invite||(joining&&newAccount);await api(signup?'register':'login',{email:$('email').value,password:$('password').value,invite:signup?invite||joining:null});$('password').value='';const token=joining;invite=joining=null;if(token&&!signup){user=await api('me');try{await Together.join(token);return}catch(err){await start();msg(err);return}}await start(signup&&!!token)}catch(e){$('authError').textContent=e.message}finally{$('authButton').disabled=false}};
+async function start(joined=false){
   user=await api('me');
   const grants=user.sharedBy||[],requested=new URLSearchParams(location.search).get('view');
   const invited=(user.adventures||[]).map(a=>({id:a.owner,adventure:a.id,name:a.name,key:Together.viewKey(a)}));
-  viewing=(requested===null?grants[0]||invited[0]:grants.find(g=>String(g.id)===requested)||invited.find(a=>a.key===requested))||null;
-  if($('workspace')&&(grants.length||invited.length)){
+  viewing=(requested===null?grants[0]||(joined?invited[0]:null):grants.find(g=>String(g.id)===requested)||invited.find(a=>a.key===requested))||null;
+  if($('workspace')&&grants.length){
     const select=$('workspace');
-    select.replaceChildren(new Option('My account','mine'),...invited.map(a=>new Option('Adventure · '+a.name,a.key)),...grants.map(g=>new Option(g.email+' · Read only',g.id)));
+    select.replaceChildren(new Option('My account','mine'),...invited.map(a=>new Option('Trip · '+a.name,a.key)),...grants.map(g=>new Option(g.email+' · Read only',g.id)));
     select.value=viewing?viewing.key||String(viewing.id):'mine';
     select.onchange=()=>location.assign(location.pathname+'?view='+encodeURIComponent(select.value));
     $('workspaceLabel').hidden=false;
@@ -62,7 +62,7 @@ async function start(){
     await loadTrips();if(!viewing?.adventure)await loadDevices();
     if(!$('admin').hidden)await admin();
     if(viewing&&!viewing.adventure)$('passportTab').hidden=true;
-    if(!trips.length||viewing?.adventure)showOverview(true);
+    showOverview(true);
   }catch(e){msg(e)}
 }
 let legsChanged=false;
@@ -233,14 +233,14 @@ async function select(t,preserve=false){
   $('scrub').max=points.length-1;
   $('scrub').value=preserve&&!atEnd&&previous!=null?nearest(profile.time,previous-points[0].ts):points.length-1;
   $('csv').disabled=$('gpx').disabled=false;
-  $('analysis').hidden=false;
+  $('analysis').hidden=$('player').hidden=$('playBar').hidden=false;
   $('play').disabled=profile.elapsed<=0;
   $('miles').disabled=!profile.distance;
   if(!profile.distance)axis='time';
   if(!preserve||!profile.stats[metric])metric=channelKeys()[0];
   $('frame').textContent='';
   if(!preserve)$('rate').value=profile.elapsed<=300000?'1':profile.elapsed<3600000?'60':'300';
-  list();summary();setupMap(!preserve);prepareTrack(preserve);if($('passage'))Passage.open(preserve);setupCharts();if($('room')){Gallery.strip();Debrief.draw();Passport.offer();Together.forVoyage(t).catch(msg)}}finally{if(id===seq)busy=false}
+  list();summary();setupMap(!preserve);prepareTrack(preserve);if($('passage'))Passage.open(preserve);setupCharts();if($('room')){Gallery.strip();Debrief.draw();Passport.offer();Together.forVoyage(t).catch(msg)}}finally{if(id===seq){busy=false;Shell.settle()}}
 }
 function summary(){
   const a=profile;
@@ -592,12 +592,11 @@ function openDetails(){
   if(!points.length){msg('Import or record a voyage first.');return}
   document.querySelector('[data-panel="seaLog"]').click();$('seaLog').scrollIntoView({block:'start'});
 }
-function setTab(id){for(const tab of ['overviewTab','memoriesTab','replayTab','logbookTab','passportTab'])$(tab)?.setAttribute('aria-pressed',tab===id)}
 function showOverview(show){
   if(!views)return Promise.resolve();
-  Passport.hide();
+  Shell.leave();Passport.hide();
   stop();views.hidden=!show;$('replayView').hidden=show;
-  setTab(show?'overviewTab':'replayTab');
+  if(!show){Shell.sync(true);setTimeout(Shell.settle)}
   if(show){if(archive){$('atlasTiles').checked=false;$('atlasCredit').hidden=true}return loadOverview().catch(msg)}
   atlasRequest++;if(points.length){if(followFit)fit();drawChart();render()}
   if(current&&$('room'))Together.forVoyage(current).catch(msg);
@@ -612,12 +611,17 @@ async function loadOverview(){
     const group=Passage.groupOf(t);
     if(group)groups.set(group.id,group.name);
   }
+  // A plan is a trip too. It has a page before it has a track.
+  const plans=Planner.list(),sailed=groups.size;
+  for(const p of plans)if(!groups.has(p.id))groups.set(p.id,p.row.name);
   if(filter){
     filter.replaceChildren(new Option('All voyages',''),...[...groups].map(([id,name])=>new Option(name,id)));
     filter.value=groups.has(selected)?selected:'';
     $('tripFilterLabel').hidden=!groups.size||!!viewing?.adventure;
     filter.onchange=()=>loadOverview().catch(msg);
   }
+  if($('room'))Together.only(filter?.value||null);
+  Shell.sync();Planner.render();
   const source=filter?.value?recorded.filter(t=>Passage.groupOf(t)?.id===filter.value):recorded;
   const rows=[];let failed=0;
   highlight=-1;atlasData=null;
@@ -633,21 +637,21 @@ async function loadOverview(){
   const total=Activity.overview(rows);
   statRow($('overviewStats'),[['Recorded voyages',total.count],['GPS distance',total.distance.toFixed(2),'NM'],['Elapsed time',duration(total.elapsed)],['Peak speed',number(total.peak,'sog'),'kn']]);
   atlasData=Atlas.routes(rows);
-  const notes=[];
-  if(!rows.length)notes.push('Import a GPX or record a device voyage to see it here.');
+  const notes=[],plain=archive||viewing;
+  if(!rows.length&&plain)notes.push('Nothing recorded yet.');
   if(failed)notes.push(failed+' voyages could not be loaded. Totals are partial.');
   if(total.truncated)notes.push(total.truncated+' truncated tracks. Only the last 20,000 points of each are included.');
   if(total.gaps)notes.push(total.gaps+' gaps over five minutes excluded from distance.');
   status.textContent=notes.join(' ');
   lastRows=rows;views.toggleAttribute('data-solo',!!(filter?.value||viewing?.adventure));
   list.replaceChildren();Adventures.render(list,rows,filter?.value);
-  drawAtlas();
-  await Together.show(filter?.value||(groups.size===1?[...groups.keys()][0]:null),rows);
+  drawAtlas();Shell.list(rows);
+  await Together.show(filter?.value||(sailed===1?[...groups.keys()][0]:null),rows);
   if(id!==atlasRequest||archive)return;
   const room=Together.room(),stats=$('overviewStats');
   if((filter?.value||viewing?.adventure)&&room?.manual.length){
     const n=Itinerary.totals();
-    if('gps' in n)statRow(stats,[['Passages',room.legs.length+room.manual.length],['Total distance',(n.gps+n.log).toFixed(2),'NM'],['Of which by GPS',n.gps.toFixed(2),'NM'],['Peak GPS speed',number(total.peak,'sog'),'kn']]);
+    if('gps' in n)statRow(stats,[['Legs',room.legs.length+room.manual.length],['Total distance',(n.gps+n.log).toFixed(2),'NM'],['Of which by GPS',n.gps.toFixed(2),'NM'],['Peak GPS speed',number(total.peak,'sog'),'kn']]);
   }else if(!viewing&&!filter?.value){
     // All voyages means all of them, not only the recorded ones.
     const h=await Logbook.lifetime();
@@ -684,12 +688,10 @@ function drawAtlas(){
   },w,h);
 }
 if(views){
-  $('overviewTab').onclick=()=>showOverview(true);
-  $('replayTab').onclick=()=>{if($('passage')&&!$('seaLog').hidden)document.querySelector('[data-panel="timeline"]').click();showOverview(false);scrollTo?.({top:0})};
+  $('overviewTab').onclick=()=>(viewing?.adventure?showOverview(true):Shell.home()).catch(msg);
   $('logbookTab').onclick=()=>{
     if(archive||viewing&&!viewing.adventure)openDetails();else Passport.show('logbook').catch(err=>{$('passportMsg').textContent=err.message});
   };
-  $('reloadAtlas').onclick=async()=>{try{await loadTrips();if(!views.hidden)await loadOverview()}catch(e){msg(e)}};
   $('atlasTiles').onchange=()=>{$('atlasCredit').hidden=!$('atlasTiles').checked;drawAtlas()};
   new ResizeObserver(drawAtlas).observe(atlasCanvas);
 }
@@ -806,7 +808,7 @@ if($('gpxFile')){
   let target=null;
   importInto=next=>{
     if($('logForm').dataset.dirty){msg('Save the open log entry first, then import.');return}
-    if(!next.row.boat){msg('Add the boat to this adventure first.');return}
+    if(!next.row.boat){msg('Add the boat to this trip first.');return}
     target=next;$('gpxLeg').click();
   };
   $('gpxLeg').onchange=e=>importGpx(e.target,target);
@@ -861,8 +863,7 @@ function repaint(){
   if(!views.hidden){$('routes').replaceChildren();Adventures.render($('routes'),lastRows,$('tripFilter')?.value);drawAtlas()}
 }
 Theme.mount(repaint);
-for(const n of $('importMenu').querySelectorAll('input,button'))n.addEventListener(n.type==='file'?'change':'click',()=>{$('importMenu').open=false});
-document.addEventListener('click',e=>{if(!$('importMenu').contains(e.target))$('importMenu').open=false});
+Shell.mount();
 if($('passage'))Passage.mount();
 if($('planDialog'))Planner.mount();
 if($('room')){Together.mount();Debrief.mount();Cinema.mount();Prepare.mount();Itinerary.mount();Gallery.mount()}

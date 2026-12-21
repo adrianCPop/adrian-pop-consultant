@@ -191,3 +191,8 @@ The local Cloud service and the deployed nginx exact locations each supply a CSP
 **Date** 2026-12-20
 
 The app had two things called Logbook and a headline of GPS miles only, so 2,000 logged miles looked missing. Show a person's trips in one place, with one figure that says what it is made of. Put details such as passages and duplicate lines inside the trip they describe, and offer the decision next to the problem.
+
+### FINDING-22: A list, a thing and its parts are three pages
+**Date** 2026-12-21
+
+Each phase added its feature to the page that was open, until one page held the list, one opened trip, lifetime totals and settings, with the same action offered in several places. Give each feature one home by asking what it belongs to: the account, a trip or a leg. When reorganising, take every control of the old page and check in a browser that it is visible somewhere in the new one, for each role: owner, crew, guest, shared account and archive. Clear the previous item before loading the next, or an action can reach the wrong trip.

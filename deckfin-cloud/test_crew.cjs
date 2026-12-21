@@ -37,7 +37,7 @@ const {until,open,tiny,assert}=require('./ui_harness.cjs');
 
     // A friend registers through the link and sees only this adventure.
     const ana=await page({},'#'+link.split('#')[1]);
-    await until('join form',()=>/Join the adventure/.test(ana.text('authTitle')));
+    await until('join form',()=>/Join the trip/.test(ana.text('authTitle')));
     assert.equal(ana.$('authSwitch').hidden,false);
     await ana.auth('ana');
     await until('shared adventure',()=>ana.text('workspaceTitle')==='Winter in the Canaries'&&!ana.$('room').hidden&&ana.$('routes').querySelectorAll('.legLink').length===2);
@@ -92,11 +92,11 @@ const {until,open,tiny,assert}=require('./ui_harness.cjs');
     owner.$('logbookTab').click();assert.ok(!owner.$('logbookPage').hidden&&owner.$('passportPage').hidden&&owner.$('replayView').hidden);
     assert.equal(owner.$('logbookTab').getAttribute('aria-pressed'),'true');
     owner.$('memoriesTab').click();await until('memories tab',()=>!owner.$('overview').hidden&&!owner.$('room').hidden&&owner.$('memoriesTab').getAttribute('aria-pressed')==='true');
-    assert.equal(ana.$('crewTab').hidden&&!ana.$('logbookTab').hidden,true,'Members have their own logbook but do not manage the crew');
+    assert.equal(ana.$('roomAccess').hidden&&!ana.$('logbookTab').hidden,true,'Members have their own logbook but do not manage the crew');
 
     // An existing account uses a second link. A guest gets no composer.
-    owner.$('reloadAtlas').click();
-    await until('owner sees the memory',()=>/Coffee at/.test(owner.text('memoryList')));
+    owner.$('overviewTab').click();
+    await until('owner sees the memory',()=>!owner.$('room').hidden&&/Coffee at/.test(owner.text('memoryList')));
     assert.match(owner.text('roomMeta'),/1 with access/);
     owner.$('memoryForm').elements.body.value='Welcome aboard';owner.$('memoryForm').requestSubmit();
     await until('two contributors',()=>owner.$('memoryList').querySelectorAll('.memory').length===2);
@@ -120,7 +120,8 @@ const {until,open,tiny,assert}=require('./ui_harness.cjs');
     await bob.auth('bob');
     await until('joined',()=>bob.calls.includes('api/adventure-join'));
     await new Promise(r=>setTimeout(r,100));
-    const guest=await page(bob.jar);
+    const home=await page(bob.jar);await until('the shared trip is on his own list',()=>/Winter in the Canaries.*Shared by Adrian/.test(home.text('sharedGrid')));assert.equal(home.$('dashboard').dataset.page,'trips');
+    const guest=await page(bob.jar,'?view=a-1-123e4567-e89b-42d3-a456-426614174000');
     await until('guest view',()=>!guest.$('room').hidden&&guest.$('memoryList').querySelectorAll('.memory').length===2);
     assert.equal(guest.$('positionCover').hidden,true);
     assert.equal(guest.$('roomCover').style.objectPosition,'50% 15%');
@@ -171,7 +172,7 @@ const {until,open,tiny,assert}=require('./ui_harness.cjs');
     owner.$('accessDialog').close();await new Promise(r=>setTimeout(r,200));
     assert.equal(owner.$('logForm').elements.notes.value,'Unsaved');
     const back=await page(ana.jar);
-    await until('own empty account',()=>back.text('workspaceTitle')==='Your voyages'&&!back.$('dashboard').hidden);
+    await until('own empty account',()=>back.text('workspaceTitle')==='Your trips'&&!back.$('dashboard').hidden);
     assert.equal(back.$('workspaceLabel').hidden,true);assert.doesNotMatch(back.$('dashboard').textContent,/Canaries|Coffee/);
     // Her open page drops the adventure as soon as a write is refused.
     // A background access check can already have cleared the page on slow runs.
@@ -196,7 +197,7 @@ const {until,open,tiny,assert}=require('./ui_harness.cjs');
     const legLink=name=>[...two.$('routes').querySelectorAll('.legLink')].find(n=>n.textContent.includes(name));
     legLink('Morning Sail').click();await until('strip',()=>!two.$('replayView').hidden&&!two.$('legPhotos').hidden);
     two.$('overviewTab').click();await until('all voyages',()=>two.$('routes').querySelectorAll('.adventure').length===2&&two.$('room').hidden);
-    two.$('replayTab').click();await until('strip returns',()=>!two.$('legPhotos').hidden&&!two.$('memoriesTab').hidden);
+    legLink('Morning Sail').click();await until('strip returns',()=>!two.$('legPhotos').hidden&&!two.$('memoriesTab').hidden);
     two.$('memoriesTab').click();await until('first adventure',()=>!two.$('room').hidden&&!two.$('overview').hidden&&two.text('roomTitle')==='Winter in the Canaries');
     two.$('memoryForm').elements.body.value='Only for the Canaries';
     two.$('tripFilter').value='';two.$('tripFilter').onchange();
@@ -207,6 +208,21 @@ const {until,open,tiny,assert}=require('./ui_harness.cjs');
     two.$('tripFilter').value='123e4567-e89b-42d3-a456-426614174000';two.$('tripFilter').onchange();
     await until('back to the first',()=>two.text('roomTitle')==='Winter in the Canaries');
     assert.equal(two.$('memoryForm').elements.body.value,'Only for the Canaries');
+    // Choosing another trip never leaves the previous one on screen, not even while it loads.
+    const page2=()=>two.$('dashboard').dataset.page,tileOf=name=>[...two.$('tripGrid').querySelectorAll('.tripTile')].find(n=>n.textContent.includes(name));
+    two.$('overviewTab').click();await until('tiles',()=>page2()==='trips'&&tileOf('Black Sea'));
+    tileOf('Winter in the Canaries').click();await until('first trip',()=>!two.$('roomHead').hidden&&two.text('roomTitle')==='Winter in the Canaries');
+    two.$('overviewTab').click();await until('tiles again',()=>page2()==='trips'&&tileOf('Black Sea'));
+    tileOf('Black Sea').click();assert.ok(two.$('roomHead').hidden||two.text('roomTitle')==='Black Sea');
+    await until('second trip',()=>!two.$('roomHead').hidden&&two.text('roomTitle')==='Black Sea');
+    // Sections switch at once. Back closes the dialog on top and keeps the one below with its text.
+    two.$('memoriesTab').click();assert.equal(two.$('overview').dataset.section,'memories');
+    const W2=two.$('room').ownerDocument.defaultView;
+    two.$('newAdventure').click();two.$('planForm').elements.namedItem('name').value='Half typed';two.$('crewDialog').showModal();
+    W2.history.back();await until('top dialog closed',()=>!two.$('crewDialog').open);
+    assert.ok(two.$('planDialog').open&&two.$('planForm').elements.namedItem('name').value==='Half typed');two.$('cancelPlan').click();
+    const reads=()=>two.calls.filter(c=>c.startsWith('api/trips')).length,had=reads();
+    two.$('overviewTab').click();await until('the list looks for new voyages',()=>reads()>had);await new Promise(r=>setTimeout(r,500));
     console.log('PASS: invite, register, existing account, guest, memories, moderation and revocation');
   }finally{for(const p of pages)p.close();server.kill()}
 })().catch(e=>{console.error(e);process.exitCode=1});

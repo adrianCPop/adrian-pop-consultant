@@ -10,6 +10,11 @@ const Planner=(()=>{
     ...(line.dataset.ref?{crewRef:line.dataset.ref}:{})
   }));
   // Upcoming: the next trips first, at the top of Adventures, with how soon and how ready.
+  function acts(id){
+    if(!id)return plans.length>0;
+    const plan=plans.find(p=>p.id===id);if(!plan)return null;const r=plan.row;
+    return {gpx:()=>importInto({id,name:r.name,row:r,plan:{id,version:plan.version,finish:true}}),edit:()=>open(plan),copy:()=>open(null,r)};
+  }
   const DAY=86400000,fmt=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
   const localToday=()=>{const d=new Date();return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())};
   function when(r,today=localToday()){
@@ -52,7 +57,7 @@ const Planner=(()=>{
       const route=[r.from,r.to].filter(Boolean).join(' → ');
       const status=el('div','','planReady');status.append(el('span','…'));
       const main=el('div','','actions planMain');
-      const prep=button('Prepare',()=>Prepare.open({id:plan.id}));prep.className='preparePlan primary';
+      const prep=button('Prepare',()=>Shell.trip(plan.id,'prepare'));prep.className='preparePlan primary';
       const ask=button('Invite crew',()=>Together.manage(plan.id));ask.className='invitePlan';
       main.append(prep,ask);
       const more=el('details','','planMore'),list=el('div','','actions');more.append(el('summary','More'),list);
@@ -61,12 +66,11 @@ const Planner=(()=>{
       const add=button('+ GPX leg',()=>importInto({id:plan.id,name:r.name,row:r,plan:{id:plan.id,version:plan.version,finish:true}}));add.className='addLeg';
       list.append(add,edit,copy);
       if(w.state==='past'||w.state==='now')main.append(add);
-      card.append(top,el('h3',r.name),route?el('p',route,'planRoute'):'',el('p',meta,'hint'),status,main,more);
+      const name=button(r.name,()=>Shell.trip(plan.id));name.className='planOpen';const title=el('h3','');title.append(name);
+      card.append(top,title,route?el('p',route,'planRoute'):'',el('p',meta,'hint'),status,main,more);
       $('planList').append(card);
       readiness(plan,status);
     }
-    const make=button('+ Plan an adventure',()=>open());make.className='planNew';
-    $('planList').append(make);
   }
   function accept(snapshot){
     if(!$('planDialog'))return;
@@ -127,14 +131,14 @@ const Planner=(()=>{
   function update(){
     const n=selected().length;
     $('planCount').textContent=n?' · '+n+' selected':'';
-    $('savePlan').textContent=n?'Create adventure · '+n+(n===1?' leg':' legs'):editing?'Save changes':'Save plan';
-    $('planPrivacy').textContent=n?'This becomes a recorded adventure visible to account viewers. Existing notes and mileage stay intact. New entries use estimated GPS distance and remain unconfirmed until reviewed.':'Private until you attach recordings. Only the name is required.';
+    $('savePlan').textContent=n?'Create trip · '+n+(n===1?' leg':' legs'):editing?'Save changes':'Save plan';
+    $('planPrivacy').textContent=n?'This becomes a recorded trip visible to account viewers. Existing notes and mileage stay intact. New entries use estimated GPS distance and remain unconfirmed until reviewed.':'Private until you attach recordings. Only the name is required.';
     field('boat').required=n>0;
   }
   function open(plan=null,copy=null){
     if(!enabled||saving)return;
     editing=plan;form().reset();$('planError').textContent='';
-    $('planTitle').textContent=plan?'Edit adventure':'New adventure';
+    $('planTitle').textContent=plan?'Edit trip':'New trip';
     const row=plan?.row||{};
     for(const k of fields)field(k).value=row[k]||'';
     fillBoat(copy||row);
@@ -168,7 +172,7 @@ const Planner=(()=>{
     const keys=selected(),id=editing?.id||crypto.randomUUID(),version=editing?.version||0;
     $('planError').textContent='';
     try{
-      if(!r.name||r.crew.some(m=>!m.name))throw Error('Enter an adventure name and a name for each crew member.');
+      if(!r.name||r.crew.some(m=>!m.name))throw Error('Enter a trip name and a name for each crew member.');
       if(r.start&&r.end&&r.start>r.end)throw Error('End date must be on or after departure.');
       if(keys.length&&!r.boat)throw Error('Enter the boat name before attaching voyages.');
       const legs=keys.map(key=>trips.find(t=>Passage.tripKey(t)===key));
@@ -194,9 +198,8 @@ const Planner=(()=>{
         else if(current&&current.source!=='local')Passage.showProgress();
       }else await Passage.store([],{id,version,row:r});
       $('planDialog').close();
-      if($('tripFilter'))$('tripFilter').value='';
-      showOverview(true);
-      msg(rows.length?'Adventure saved with '+rows.length+' recorded '+(rows.length===1?'leg.':'legs.'):'Adventure plan saved privately.');
+      await Shell.trip(id);
+      msg(rows.length?'Trip saved with '+rows.length+' recorded '+(rows.length===1?'leg.':'legs.'):editing?'Trip saved.':'Trip saved. Only you see it until you invite someone.');
     }catch(err){$('planError').textContent=err.message}
     finally{saving=false;form().inert=false;$('savePlan').disabled=false}
   }
@@ -210,6 +213,6 @@ const Planner=(()=>{
     };
     form().onsubmit=submit;
   }
-  return {mount,open,invites,accept,available:()=>enabled,render:()=>{if($('planDialog')&&enabled)render()},forget:()=>{ready.clear();if($('planDialog')&&enabled)render(true)},when};
+  return {mount,open,acts,list:()=>enabled?plans:[],invites,accept,available:()=>enabled,render:()=>{if($('planDialog')&&enabled)render()},forget:()=>{ready.clear();if($('planDialog')&&enabled)render(true)},when};
 })();
 if(typeof module!=='undefined')module.exports=Planner;

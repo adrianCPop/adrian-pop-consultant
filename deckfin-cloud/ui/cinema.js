@@ -140,7 +140,7 @@ const Cinema=(()=>{
       tracks[l.leg]=row?.points||await fetchTrack(trips.find(t=>t.trip===l.trip&&t.source===l.source)||l).catch(()=>[]);
     }
     film=build(room.legs,tracks,room.manual||[],room.photos||[],room.markers||[]);
-    if(!film.segments.length){msg('There is nothing to replay in this adventure yet.');return}
+    if(!film.segments.length){msg('There is nothing to replay in this trip yet.');return}
     const all=film.segments.filter(s=>s.kind==='track').flatMap(s=>s.points);
     $('cinema').hidden=false;document.body.classList.add('cinemaOpen');
     // Everything behind the film is out of reach until it closes.
