@@ -49,6 +49,34 @@ const SailEvents=(()=>{
     }
     out.sort((a,b)=>a.index-b.index);return out;
   }
-  return {detect};
+  // With the direction the wind came from, a change of course has a name: bow through the wind is a tack,
+  // stern through it a gybe. The course comes from positions before and after the turn, not from single readings.
+  function winded(p,events,windAt){
+    const made=(a,b)=>{ // course and speed between two moments
+      let i=0,j=p.length-1;for(let lo=0,hi=j;lo<=hi;){const m=(lo+hi)>>1;if(p[m].ts<a){lo=m+1;i=lo}else hi=m-1;if(lo>hi)i=lo}
+      for(let lo=0,hi=p.length-1;lo<=hi;){const m=(lo+hi)>>1;if(p[m].ts<=b){j=m;lo=m+1}else hi=m-1}
+      if(!p[i]||!p[j]||p[j].ts-p[i].ts<40000)return null;
+      const A=p[i],B=p[j],dy=(B.lat-A.lat)*60,dx=wrap(B.lon-A.lon)*60*Math.cos((A.lat+B.lat)/2*rad),h=(B.ts-A.ts)/3600000;
+      return {course:Math.atan2(dx,dy)/rad,kn:Math.hypot(dx,dy)/h};
+    };
+    let last=null;
+    return events.map(e=>{
+      const t=p[e.index].ts,wind=windAt(t);
+      if(!['port','starboard'].includes(e.type)||!finite(wind))return e;
+      const a=made(t-110000,t-20000),b=made(t+20000,t+110000);
+      if(!a||!b||a.kn<1.5||b.kn<1.5)return e; // Harbour manoeuvres are not sailing.
+      let sweep=wrap(b.course-a.course);
+      if(Math.abs(sweep)<25)return e;
+      if(Math.abs(sweep)>120&&Math.sign(sweep)!==Math.sign(e.delta))sweep-=360*Math.sign(sweep);
+      // Angle of the course to the wind: 0 is straight into it, 180 straight before it.
+      const from=wrap(a.course-wind),to=from+sweep,through=v=>Math.min(from,to)<v&&Math.max(from,to)>v;
+      const bow=through(0)||through(360)||through(-360),stern=through(180)||through(-180);
+      const type=bow&&stern?e.type:bow?'tack':stern?'gybe':Math.abs(wrap(to))<Math.abs(from)?'up':'away';
+      // One long turn can be found twice. The second finding is the same manoeuvre.
+      if(last&&last.type===type&&Math.sign(last.sweep)===Math.sign(sweep)&&t-last.t<150000)return {...e,type:'same'};
+      last={type,sweep,t};return {...e,type,by:'wind'};
+    }).filter(e=>e.type!=='same');
+  }
+  return {detect,winded};
 })();
 if(typeof module!=='undefined')module.exports=SailEvents;

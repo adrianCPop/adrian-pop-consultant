@@ -42,6 +42,7 @@ run('import, mark, share and keep',async({base,page})=>{
   await until('trip',()=>at()==='trip'&&skipper.$('overview').dataset.section==='journey'&&button(skipper,'itineraryList','Replay'));
   button(skipper,'itineraryList','Replay').click();await until('leg',()=>at()==='leg'&&/Winter in the Canaries/.test(skipper.text('goBack')));
   assert.match(skipper.text('story'),/^Left at \d\d:\d\d UTC and arrived at/);assert.doesNotMatch(skipper.text('story')+skipper.text('findings'),/NaN|undefined|null/);
+  assert.equal(skipper.$('windFrom').options.length,17);skipper.$('windFrom').value='NE';skipper.$('windFrom').onchange();assert.match(skipper.text('windNote'),/0 tacks and 0 gybes, by the wind you chose/);
   await until('moments',()=>![...skipper.$('legTabs').children].find(b=>b.dataset.leg==='moments').hidden);
   skipper.$('boatCrew').click();assert.equal(skipper.$('replayView').dataset.leg,'details');
   [...skipper.$('legTabs').children].find(b=>b.dataset.leg==='charts').click();assert.equal(skipper.$('seaLog').hidden,true);
@@ -161,14 +162,14 @@ run('import, mark, share and keep',async({base,page})=>{
   const names=()=>[...ana.$('expenseFor').querySelectorAll('input')];assert.deepEqual(names().map(i=>[i.parentElement.textContent,i.checked]),[['Adrian',true],['Ana Test',true]]);
   cost.title.value='Marina <b>San Miguel</b>';cost.amount.value='45,555';ana.$('expenseForm').requestSubmit();assert.match(ana.text('expenseMsg'),/Enter an amount/);
   cost.amount.value='45,51';ana.$('expenseForm').requestSubmit();
-  await until('cost added',()=>/Marina <b>San Miguel<\/b>.*paid by Ana Test for everyone.*45.51 EUR/.test(ana.text('expenseList')));
-  assert.match(ana.text('expenseSettle'),/Adrian owes you 22.76 EUR/);assert.equal(cost.title.value,'');ana.$('closeExpenses').click();
+  await until('cost added',()=>/Marina <b>San Miguel<\/b>.*paid by you for everyone · about 22.7[56] EUR each.*45.51 EUR/.test(ana.text('expenseList')));
+  assert.match(ana.text('expenseSettle'),/Adrian owes you 22.76 EUR/);assert.match(ana.text('expenseSettle'),/You45\.5122\.7[56]\+22\.7[56]/,'Paid, share and balance');assert.equal(cost.title.value,'');ana.$('closeExpenses').click();
   await until('row',()=>ana.text('expenseState')==='1 to settle');
   skipper.$('openExpenses').click();await until('who are you',()=>skipper.$('expenseDialog').open&&skipper.$('expenseSelf').classList.contains('ask'));
   assert.equal(skipper.$('expenseForm').hidden,true,'First the owner says who they are');const mine=skipper.$('expenseMe');mine.value=[...mine.options].find(o=>o.text==='Adrian').value;mine.onchange();
   await until('skipper sees it',()=>!skipper.$('expenseForm').hidden&&/You owe Ana Test 22.76 EUR/.test(skipper.text('expenseSettle')));
   button(skipper,'expenseSettle','Mark as paid').click();await until('paid',()=>/Everyone is even/.test(skipper.text('expenseSettle')));
-  assert.match(skipper.text('expenseList'),/Adrian paid Ana Test/);
+  assert.match(skipper.text('expenseList'),/You paid Ana Test/);
   // Ana corrects the cost while the skipper has it open: his old figures must not come back unseen.
   button(skipper,'expenseList','Edit').click();const his=skipper.$('expenseForm').elements;his.amount.value='50';
   ana.$('openExpenses').click();await until('ana again',()=>ana.$('expenseDialog').open&&button(ana,'expenseList','Edit'));button(ana,'expenseList','Edit').click();

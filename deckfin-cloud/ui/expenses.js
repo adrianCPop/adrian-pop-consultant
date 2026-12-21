@@ -7,9 +7,11 @@ const Expenses=(()=>{
   function accounts(items){
     const all=new Map();
     for(const x of items){
-      if(!all.has(x.currency))all.set(x.currency,{currency:x.currency,total:0,balance:new Map()});
+      if(!all.has(x.currency))all.set(x.currency,{currency:x.currency,total:0,balance:new Map(),people:new Map()});
       const a=all.get(x.currency),add=(who,v)=>a.balance.set(who,(a.balance.get(who)||0)+v);
-      if(x.kind==='expense')a.total+=x.amount;
+      const who=id=>{if(!a.people.has(id))a.people.set(id,{paid:0,share:0,sent:0,got:0});return a.people.get(id)};
+      if(x.kind==='expense'){a.total+=x.amount;who(x.payer).paid+=x.amount;shares(x.amount,x.shared).forEach((v,i)=>{who(x.shared[i]).share+=v})}
+      else{who(x.payer).sent+=x.amount;who(x.shared[0]).got+=x.amount}
       add(x.payer,x.amount);shares(x.amount,x.shared).forEach((v,i)=>add(x.shared[i],-v));
     }
     for(const a of all.values()){
@@ -45,7 +47,7 @@ const Expenses=(()=>{
   }
   const today=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10)};
   const day=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
-  const name=id=>room.expenses.people.find(p=>p.id===id)?.name||'Someone';
+  const name=(id,start)=>id===room.expenses.me?(start?'You':'you'):room.expenses.people.find(p=>p.id===id)?.name||'Someone';
   // One write at a time, so a double tap cannot add a cost twice.
   async function write(what,data,done){
     if(sending)return null;
@@ -79,20 +81,30 @@ const Expenses=(()=>{
       const part=el('section','','settle');part.append(el('h3','Total '+money(a.total,a.currency)));
       if(!a.transfers.length)part.append(el('p','Everyone is even.','hint'));
       for(const t of a.transfers){
-        const line=el('div','','settleLine'),text=el('span','');text.append(el('b',t.from===me?'You':name(t.from)),(t.from===me?' owe ':' owes ')+(t.to===me?'you':name(t.to))+' ',el('b',money(t.amount,a.currency)));
+        const line=el('div','','settleLine'),text=el('span','');text.append(el('b',name(t.from,true)),(t.from===me?' owe ':' owes ')+name(t.to)+' ',el('b',money(t.amount,a.currency)));
         line.append(text,button('Mark as paid',()=>{
-          if(!confirm(name(t.from)+' paid '+name(t.to)+' '+money(t.amount,a.currency)+'?'))return;
+          if(!confirm(name(t.from,true)+' paid '+name(t.to)+' '+money(t.amount,a.currency)+'?'))return;
           return write('expense-save',{state,expense:{id:null,version:0,row:{kind:'payment',title:'',amount:t.amount,currency:a.currency,payer:t.from,shared:[t.to],day:today()}}},'Marked as paid.');
         }));part.append(line);
       }
-      settle.append(part);
+      // Where each balance comes from, so anyone can check it.
+      const how=el('details',''),table=el('table','','shareTable'),head=table.createTHead().insertRow(),moved=[...a.people.values()].some(p=>p.sent||p.got);
+      for(const t of ['','Paid','Share',...(moved?['Settled']:[]),'Balance']){const th=el('th',t);th.scope='col';head.append(th)}
+      const body=table.createTBody();
+      for(const [id,p] of a.people){
+        const row=body.insertRow(),th=el('th',name(id,true)),sum=a.balance.get(id);th.scope='row';row.append(th);
+        for(const v of [p.paid,p.share,...(moved?[p.sent-p.got]:[])])row.insertCell().textContent=money(v,'').trim();
+        const last=row.insertCell();last.textContent=(sum>0?'+':'')+money(sum,'').trim();last.className=sum<0?'owes':'';
+      }
+      how.append(el('summary','How this is worked out'),table,el('p','Balance is what someone paid minus their share. Debts are combined, so fewer payments are needed: who pays whom can differ from a single expense, the totals cannot.','hint'));
+      part.append(how);settle.append(part);
     }
     const all=[...items].sort((a,b)=>b.day.localeCompare(a.day));
     if(!all.length)list.append(el('p',aboard.length?'No expenses yet. Add the first one above.':'','hint'));
     for(const x of all){
       const line=el('div','','expenseLine'),text=el('div',''),pay=x.kind==='payment';
-      const who=!pay&&x.shared.length===aboard.length&&aboard.every(p=>x.shared.includes(p))?'everyone':x.shared.map(name).join(', ');
-      text.append(el('strong',pay?name(x.payer)+' paid '+name(x.shared[0]):x.title),el('small',day.format(Date.parse(x.day))+(pay?' · marked by '+x.author:' · paid by '+name(x.payer)+' for '+who)));
+      const who=!pay&&x.shared.length===aboard.length&&aboard.every(p=>x.shared.includes(p))?'everyone':x.shared.map(id=>name(id)).join(', ');
+      text.append(el('strong',pay?name(x.payer,true)+' paid '+name(x.shared[0]):x.title),el('small',day.format(Date.parse(x.day))+(pay?' · marked by '+x.author:' · paid by '+name(x.payer)+' for '+who+(x.shared.length>1?' · '+(x.amount%x.shared.length?'about ':'')+money(Math.round(x.amount/x.shared.length),x.currency)+' each':''))));
       line.append(text,el('b',money(x.amount,x.currency)));
       if(x.mine||room.access==='owner'){
         const acts=el('div','','actions'),what=pay?'this payment':x.title;
@@ -127,8 +139,9 @@ const Expenses=(()=>{
     const f=$('expenseForm').elements,{people,me,items}=room.expenses,before=[...items].reverse().find(i=>i.kind==='expense'&&i.mine);
     f.title.value=x?.title||'';f.amount.value=x?(x.amount/100).toFixed(2):'';f.day.value=x?.day||today();
     f.currency.value=x?.currency||before?.currency||'EUR';
-    const aboard=people.filter(p=>p.aboard).map(p=>p.id),kept=(before?.shared||[]).filter(id=>aboard.includes(id));
-    choices(x?.payer||me||(aboard.includes(before?.payer)?before.payer:aboard[0]),x?x.shared:kept.length?kept:aboard,true);
+    // Everyone unless someone is unticked: carrying over the last choice left people out unnoticed.
+    const aboard=people.filter(p=>p.aboard).map(p=>p.id);
+    choices(x?.payer||me||(aboard.includes(before?.payer)?before.payer:aboard[0]),x?x.shared:aboard,true);
     $('saveExpense').textContent=x?'Save changes':'Add expense';$('cancelExpense').hidden=!x;
   }
   async function submit(e){

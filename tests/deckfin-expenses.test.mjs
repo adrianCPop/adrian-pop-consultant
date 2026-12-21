@@ -34,3 +34,10 @@ test('amounts are read as cents, never rounded silently',()=>{
   for(const text of ['','0','12.345','-4','1e3','1,234.50','abc'])assert.equal(E.cents(text),null,text);
   assert.equal(E.money(123405,'EUR'),'1,234.05 EUR');
 });
+test('each balance shows what was paid and what the share was',()=>{
+  const [a]=E.accounts([cost('Me',5000,['Jesus','Me']),cost('Jesus',15000,['Jesus','Mara','Me']),cost('Me',1000,['Mara','Me'])]);
+  assert.deepEqual([...a.people].map(([n,p])=>[n,p.paid,p.share]),[['Me',6000,8000],['Jesus',15000,7500],['Mara',0,5500]]);
+  assert.deepEqual(a.transfers,[{from:'Mara',to:'Jesus',amount:5500},{from:'Me',to:'Jesus',amount:2000}]);
+  const [b]=E.accounts([cost('Ana',9000,['Ana','Bo']),paid('Bo','Ana',4500)]);
+  assert.deepEqual([...b.people].map(([n,p])=>[n,p.paid,p.share,p.sent,p.got]),[['Ana',9000,4500,0,4500],['Bo',0,4500,4500,0]]);
+});

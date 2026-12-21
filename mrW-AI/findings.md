@@ -216,3 +216,8 @@ nginx waits 30 seconds for the Cloud service and every write action holds the SQ
 **Date** 2026-12-21
 
 The leg summary passed its first tests and still called short tacking a stop, hours at anchor "No stops", and a slower new course the price of a turn. Speed worked out from positions is noise at anchor, so stillness is judged by displacement over three minutes. Test every statement against synthetic tracks whose truth is known: anchorage with GPS wander at 1 to 30 s, short tacks, light air, dropouts, stray positions, dock blips, recorder pauses and triangular courses, plus random ones. Each fix here broke an earlier case, so keep all of them as tests.
+
+### FINDING-27: A correct figure that cannot be checked looks wrong
+**Date** 2026-12-21
+
+The owner doubted a split that was right: combined debts showed a payment larger than any single share, with nothing to explain it. Show how a balance is made up next to it. The form also carried over the last split, which quietly left someone out of the next cost; a default that excludes people must be visible or absent. In the same way "no tacks" meant that the wind was unknown. Say what is missing and ask for it.
