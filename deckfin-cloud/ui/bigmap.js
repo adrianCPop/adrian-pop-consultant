@@ -2,7 +2,7 @@
 // Any map over the whole screen, and back. It stays the same map: the drawing follows the new size.
 const BigMap=(()=>{
   const FRAMES=['map','atlasMap','routeFrame','passportWorld'];
-  let open=null,button=null;
+  let open=null,button=null,behind=[],own=false;
   function set(frame){
     if(open===frame)return;
     const before=open;open=frame;
@@ -11,17 +11,27 @@ const BigMap=(()=>{
       f.classList.toggle('big',on);Icon.on(b,on?'close':'full');b.setAttribute('aria-label',on?'Close the full-size map':'Show the map full size');b.setAttribute('aria-pressed',on);
       if(f.id==='map')$('playBar').classList.toggle('bigBar',on);
     }
+    // Nothing behind the map takes the focus. Windows opened from it still do.
+    for(const n of behind)n.removeAttribute('inert');behind=[];
+    if(frame){
+      const keep=[frame,...(frame.id==='map'?[$('playBar')]:[])];
+      for(let n=frame;n.parentElement&&n!==document.body;n=n.parentElement)for(const x of n.parentElement.children)if(x!==n&&!x.matches('dialog,script,style')&&!x.hasAttribute('inert')&&!keep.some(k=>x.contains(k))){x.setAttribute('inert','');behind.push(x)}
+    }
     document.body.classList.toggle('mapOpen',!!frame);
     if([before,frame].some(f=>f?.id==='routeFrame'))Route.refit();
     (frame?frame.querySelector('.bigMap'):button)?.focus({preventScroll:true});
   }
-  const close=()=>{if(open)set(null)};
+  // Opening is a step of its own, so Back closes the map also on the first page of a tab.
+  function show(frame){button=frame.querySelector('.bigMap');set(frame);history.pushState({...history.state,map:true},'')}
+  function close(step=true){if(!open)return;set(null);if(step&&history.state?.map){own=true;history.back()}}
+  // True when the browser's step was only about the map.
+  function stepped(){if(own){own=false;return true}if(open){set(null);return true}return false}
   function mount(){
     for(const id of FRAMES){
       const f=$(id);if(!f)continue;
       let tools=f.querySelector('.tools');if(!tools){tools=el('div','','tools');f.append(tools)}
       const b=el('button','','bigMap');b.type='button';Icon.on(b,'full');b.setAttribute('aria-label','Show the map full size');b.setAttribute('aria-pressed','false');
-      b.onclick=()=>{if(open)close();else{button=b;set(f)}};tools.append(b);
+      b.onclick=()=>{if(open)close();else show(f)};tools.append(b);
     }
     document.addEventListener('keydown',e=>{if(e.key==='Escape'&&open&&!document.querySelector('dialog[open]')){e.preventDefault();close()}});
   }
@@ -39,5 +49,5 @@ const BigMap=(()=>{
     };
     canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{if(at.delete(e.pointerId)&&!at.size)up?.()};
   }
-  return {mount,close,hands,isOpen:id=>!!open&&(!id||open.id===id)};
+  return {mount,close,stepped,hands,isOpen:id=>!!open&&(!id||open.id===id)};
 })();

@@ -108,7 +108,7 @@ A planned trip has a Route tab. The owner taps the map to add points, drags them
 
 ## Weather
 
-Weather comes from Open-Meteo's free service, which is for private, non-commercial use. It is asked for only when someone taps for it. `service/weather.py` sends positions rounded to a tenth of a degree and dates, nothing else, asks for the sea cell so that a point near an island does not get its mountain, and keeps answers in memory for half an hour (forecast) or a day (past).
+Weather comes from Open-Meteo's free service, which is for private, non-commercial use. It is asked for only when someone taps for it. `service/weather.py` sends positions rounded to a tenth of a degree and dates, nothing else, asks for the sea cell so that a point near an island does not get its mountain, and keeps only the hours asked for in memory, half an hour for a forecast and a day for the past.
 
 A recorded leg gets the wind, gusts, waves and sky for each hour where the boat was, in Analysis, Weather, with arrows on the map. The rows stay on the device. They are model estimates and can be wrong near land, so they never overrule the wind someone chose; Use the weather estimate is one of the answers to where the wind came from. An own Open-Meteo file still works.
 

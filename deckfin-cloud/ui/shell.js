@@ -20,6 +20,7 @@ const Shell=(()=>{
     if(now==='leg')legTabs();
     const state={page:now,trip:now==='trip'?tripId():null,leg:now==='leg'&&current?[current.source,current.trip]:null},key=JSON.stringify(state);
     if(quiet||key===last)return;
+    if(last)BigMap.close(false); // Another page: its map goes with it.
     const first=!last;last=key;
     if(!restoring)history[first?'replaceState':'pushState']({deckfin:state},'');
     if(!first)scrollTo?.({top:0});
@@ -46,10 +47,11 @@ const Shell=(()=>{
     return home();
   }
   window.addEventListener('popstate',async e=>{
+    if(!document.querySelector('dialog[open]')&&BigMap.stepped())return;
     const to=e.state?.deckfin;if(!to)return;
     // Back closes what is open on top first.
     const top=[...document.querySelectorAll('dialog[open]')].at(-1);
-    if(top||Cinema.visible()||BigMap.isOpen()){if(top)top.close();else if(Cinema.visible())Cinema.close();else BigMap.close();history.pushState({deckfin:JSON.parse(last)},'');return}
+    if(top||Cinema.visible()){if(top)top.close();else Cinema.close();history.pushState({deckfin:JSON.parse(last),...(BigMap.isOpen()?{map:true}:{})},'');return}
     restoring=true;
     try{
       if(to.page==='settings')account();

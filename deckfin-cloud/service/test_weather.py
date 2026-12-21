@@ -96,6 +96,36 @@ class WeatherTests(unittest.TestCase):
         self.ask(p)
         self.assertEqual(len(self.urls), n)
 
+    def test_the_last_half_hour_of_a_day_has_weather(self):
+        day = int(time.time()) // 86400 * 86400
+        for base in (day - 30 * 86400, day - 2 * 86400, day + 86400):
+            for minutes in (1400, 1415, 1439):
+                weather.seen.clear()
+                self.assertIsNotNone(self.ask((28, -16, (base + minutes * 60) * 1000))[1]['rows'][0].get('wind'), minutes)
+
+    def test_only_the_hours_asked_for_are_kept(self):
+        now = time.time()
+        self.ask(*[(28 + i / 5, -16, (now - (60 - i / 2) * 86400) * 1000) for i in range(48)])
+        self.assertLess(len(repr(weather.seen)), 40000)
+        for i in range(250):
+            self.ask((28, -16, (now - (50 + i) * 86400) * 1000))
+        self.assertLessEqual(len(weather.seen), 200)
+
+    def test_an_answer_cut_short_is_a_plain_refusal(self):
+        import socket
+        import threading
+        s = socket.create_server(('127.0.0.1', 0))
+
+        def cut():
+            c, _ = s.accept()
+            c.recv(4000)
+            c.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n{"hour')
+            c.close()
+        threading.Thread(target=cut, daemon=True).start()
+        with self.assertRaises(weather.Failed):
+            self.real(f'http://127.0.0.1:{s.getsockname()[1]}/')
+        s.close()
+
     def test_strange_answers_and_questions(self):
         for strange in ([], {}, {'hourly': 5}, {'hourly': {'time': [1]}, 'hourly_units': {}}, None):
             weather.seen.clear()

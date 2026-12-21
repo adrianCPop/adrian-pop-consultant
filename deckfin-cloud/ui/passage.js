@@ -12,8 +12,9 @@ const Passage=(()=>{
     $('waveNote').textContent=motion?'Boat heave estimate from '+motion.count+' complete cycles. Vessel response can differ from actual waves.':'Wave readings require recorded estimates or continuous IMU heave samples in metres at 2 Hz or faster.';
     // A summary must never stand in the way of the replay.
     if($('story'))try{story()}catch{sailed=null;$('story').replaceChildren();$('records').replaceChildren();$('findings').hidden=true;for(const b of $('storyActions').children)b.hidden=true}
-    if(!preserve&&!archive&&user){$('wxLoad').textContent='Look up the weather';try{const kept=JSON.parse(localStorage.getItem(skyKey()));if(Array.isArray(kept)){sky=kept;wx=Weather.hourly(kept)}}catch{}}
-    name();if(sky&&!preserve){$('wxState').textContent=Weather.summary(sky);$('wxLoad').textContent='Look it up again';$('wxTable').replaceChildren(Weather.table(sky,false))}
+    $('wxLoad').hidden=archive||!user;
+    if(!preserve&&!archive&&user){$('wxLoad').textContent='Look up the weather';try{const kept=JSON.parse(localStorage.getItem(skyKey()));if(Array.isArray(kept)&&kept.length&&kept[0].ts<=points[0].ts&&kept.at(-1).ts>=points.at(-1).ts){sky=kept;wx=Weather.hourly(kept)}}catch{}}
+    name();if(sky&&!preserve){$('wxState').textContent=Weather.summary(sky);$('wxLoad').textContent='Look it up again';$('wxTable').replaceChildren(rowsOf(sky))}
     statRow($('sailStats'),[['Daylight',fmt(report.dayNM,'',2),'NM'],['Night',fmt(report.nightNM,'',2),'NM'],
       ['Direct',fmt(report.directNM,'',2),'NM'],['Direct / sailed',fmt(report.efficiency),'%']]);
     $('passageNote').textContent='Day '+duration(Math.round(report.dayMs/1000)*1000)+' · Night '+duration(Math.round(report.nightMs/1000)*1000)+
@@ -56,25 +57,26 @@ const Passage=(()=>{
       }));
     }
     const count=t=>events.filter(e=>e.type===t).length,lost=t=>{const v=events.filter(e=>e.type===t).map(e=>sailed?.turns.find(x=>x.index===e.index)?.lost).filter(Number.isFinite);return v.length>=3?', typically losing '+fmt(Metrics.median(v))+' kn':''};
-    const some=n=>n===1?'':'s',known=events.some(e=>e.by==='wind'),left=count('port')+count('starboard');
-    $('windSaid').textContent=known||typed!==null?'Wind '+(model?'as in the weather estimate':'from '+pick.value)+': '+count('tack')+' tack'+some(count('tack'))+' and '+count('gybe')+' gybe'+some(count('gybe'))+'.'+(left?' '+left+(left===1?' turn':' turns')+' could not be named: too short, too slow or too close to another.':''):'';
+    const some=n=>n===1?'':'s',known=events.some(e=>e.by==='wind'),bare=model?events.filter(e=>['port','starboard'].includes(e.type)&&!Number.isFinite(DeckLog.weatherAt(wx,points[e.index].ts)?.direction)).length:0,left=count('port')+count('starboard')-bare;
+    $('windSaid').textContent=known||typed!==null?'Wind '+(model?'as in the weather estimate':'from '+pick.value)+': '+count('tack')+' tack'+some(count('tack'))+' and '+count('gybe')+' gybe'+some(count('gybe'))+'.'+(bare?' '+bare+(bare===1?' turn has':' turns have')+' no weather for that hour.':'')+(left?' '+left+(left===1?' turn':' turns')+' could not be named: too short, too slow or too close to another.':''):'';
     $('windNote').textContent=known||typed!==null||model?count('tack')+' tack'+some(count('tack'))+lost('tack')+' and '+count('gybe')+' gybe'+some(count('gybe'))+lost('gybe')+', by the wind '+(model?'of the weather estimate':'you chose')+(model?'. A model can be wrong near land.':'. One direction for a whole leg is a simplification.'):'';
   }
   // Looked up once for a leg and kept on this device, because the past does not change.
   const skyKey=()=>windKey().replace('deckfin.wind.','deckfin.sky.');
+  const rowsOf=rows=>Weather.table(rows,false,r=>{seek(nearest(points.map(p=>p.ts),r.ts));$('map').scrollIntoView({block:'nearest'})});
   function useSky(rows){
     sky=rows;wx=Weather.hourly(rows);
     $('wxState').textContent=Weather.summary(rows)||'No estimate for this leg.';$('wxLoad').textContent='Look it up again';
-    $('wxTable').replaceChildren(Weather.table(rows,false,r=>{seek(nearest(points.map(p=>p.ts),r.ts));$('map').scrollIntoView({block:'nearest'})}));
+    $('wxTable').replaceChildren(rowsOf(rows));
     name();listEvents();render();
   }
   async function lookUp(){
-    const leg=current,key=skyKey();$('wxLoad').disabled=$('windLook').disabled=true;$('wxState').textContent='Looking up the weather…';
+    const key=skyKey();$('wxLoad').disabled=$('windLook').disabled=true;$('wxState').textContent='Looking up the weather…';
     try{
       const rows=(await Weather.ask(Weather.track(points))).map(({ts,lat,lon,late,wind,gust,from,temp,code,wave,wavePeriod})=>({ts,lat:+lat.toFixed(3),lon:+lon.toFixed(3),late,wind,gust,from,temp,code,wave,wavePeriod}));
       try{localStorage.setItem(key,JSON.stringify(rows))}catch{} // Without room it is looked up again next time.
-      if(same(current,leg))useSky(rows);
-    }catch(err){if(same(current,leg)){$('wxState').textContent=err.message;if(!$('windAsk').hidden)msg(err)}}
+      if(key===skyKey())useSky(rows);
+    }catch(err){if(key===skyKey()){$('wxState').textContent=err.message;if(!$('windAsk').hidden)msg(err)}}
     finally{$('wxLoad').disabled=$('windLook').disabled=false}
   }
   function wind(v){
@@ -215,11 +217,11 @@ const Passage=(()=>{
       try{
         if(file.size>5000000)throw Error('Weather file too large.');
         const data=JSON.parse(await file.text());if(current!==trip)return;
-        wx=DeckLog.weather(data,points);sky=null;$('clearWeather').hidden=false;
+        wx=DeckLog.weather(data,points);sky=null;$('wxTable').replaceChildren();$('wxState').textContent='';$('clearWeather').hidden=false;
         $('wxMsg').textContent=wx.size+' hourly estimates loaded. Move the replay cursor to inspect them.';name();listEvents();render();
       }catch(err){$('wxMsg').textContent=err.message}finally{e.target.value=''}
     };
-    $('clearWeather').onclick=()=>{wx=null;sky=null;$('clearWeather').hidden=true;$('wxMsg').textContent='';name();listEvents();render()};
+    $('clearWeather').onclick=()=>{wx=null;sky=null;$('wxTable').replaceChildren();$('wxState').textContent='';$('clearWeather').hidden=true;$('wxMsg').textContent='';name();listEvents();render()};
     bindLog();
   }
   const logKey=()=>JSON.stringify([current.source,current.trip]);

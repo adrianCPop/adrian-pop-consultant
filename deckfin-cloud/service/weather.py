@@ -4,6 +4,7 @@ The browser may only talk to Deckfin, so the service asks. It sends positions ro
 (about 6 NM) and dates, nothing about the person or the boat. These are model estimates for a grid cell, not
 measurements: near islands two models can disagree by half the compass.
 """
+import http.client
 import json
 import math
 import threading
@@ -39,12 +40,17 @@ def request(url, wait=9):
             return json.loads(r.read(8_000_000))
     except urllib.error.HTTPError as e:
         raise Failed('busy' if e.code in (429, 503) else 'refused')
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError, http.client.HTTPException):
         raise Failed('silent')
 
 
-def hours(base, fields, places, first, last, keep):
-    """Hourly values for each place: a list of {hour: {name: value}}."""
+def hour_of(ts):
+    return int(round(ts / 3600000)) * 3600
+
+
+def hours(base, fields, places, wanted, keep):
+    """The values of each wanted (place, hour). Only these are kept, not the whole days they come in."""
+    first, last = min(h for _, h in wanted), max(h for _, h in wanted)
     day = lambda ts: time.strftime('%Y-%m-%d', time.gmtime(ts))
     query = {'latitude': ','.join(f'{a:.1f}' for a, _ in places), 'longitude': ','.join(f'{b:.1f}' for _, b in places), 'hourly': ','.join(fields),
              'timeformat': 'unixtime', 'timezone': 'GMT', 'start_date': day(first), 'end_date': day(last)}
@@ -52,28 +58,31 @@ def hours(base, fields, places, first, last, keep):
         query['wind_speed_unit'] = 'kn'
         query['cell_selection'] = 'sea'  # Otherwise a point near an island gets the weather of its mountain.
     url = base + '?' + urllib.parse.urlencode(query, safe=',')
-    now = time.monotonic()
+    now, name_of = time.monotonic(), (url, tuple(wanted))
     with lock:
-        held = seen.get(url)
+        held = seen.get(name_of)
         if held and held[0] > now:
             return held[1]
     answer = request(url)
     answers = answer if isinstance(answer, list) else [answer]
     if len(answers) != len(places):
         raise Failed('refused')
-    result = []
-    for x in answers:
-        table, units = x['hourly'], x['hourly_units']
-        if any(units.get(k) != unit for k, unit in UNITS.items() if k in fields):
+    good = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    tables, at = [x['hourly'] for x in answers], []
+    for x, table in zip(answers, tables):
+        if any(x['hourly_units'].get(k) != unit for k, unit in UNITS.items() if k in fields):
             raise Failed('refused')
-        good = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-        result.append({ts: {name: table[k][i] if good(table[k][i]) else None for k, name in fields.items()} for i, ts in enumerate(table['time'])})
+        at.append({ts: i for i, ts in enumerate(table['time'])})
+    result = []
+    for place, hour in wanted:
+        i = at[place].get(hour)
+        result.append({} if i is None else {name: tables[place][k][i] if good(tables[place][k][i]) else None for k, name in fields.items()})
     with lock:
         for k in [k for k, v in seen.items() if v[0] <= now]:
             del seen[k]
-        while len(seen) >= 60:
+        while len(seen) >= 200:
             del seen[next(iter(seen))]
-        seen[url] = (now + keep, result)
+        seen[name_of] = (now + keep, result)
     return result
 
 
@@ -88,22 +97,21 @@ def along(points, now):
     jobs = []
     for base, members in groups.items():
         places = sorted({(round(points[i]['lat'], 1) + 0.0, round(points[i]['lon'], 1) + 0.0) for i in members})
-        first, last = (f(points[i]['ts'] for i in members) / 1000 for f in (min, max))
+        wanted = [(places.index((round(points[i]['lat'], 1) + 0.0, round(points[i]['lon'], 1) + 0.0)), hour_of(points[i]['ts'])) for i in members]
         keep = 1800 if base == FORECAST else DAY
-        jobs.append((members, places, True, (base, AIR, places, first, last, keep)))
-        jobs.append((members, places, False, (MARINE, SEA, places, first, last, keep)))
+        jobs.append((members, True, (base, AIR, places, wanted, keep)))
+        jobs.append((members, False, (MARINE, SEA, places, wanted, keep)))
     with ThreadPoolExecutor(4) as pool:
-        answers = [(members, places, needed, pool.submit(hours, *call)) for members, places, needed, call in jobs]
-        for members, places, needed, answer in answers:
+        answers = [(members, needed, pool.submit(hours, *call)) for members, needed, call in jobs]
+        for members, needed, answer in answers:
             try:
                 table = answer.result()
             except (Failed, KeyError, TypeError, IndexError, AttributeError) as e:
                 if needed:
                     raise Failed('busy' if str(e) == 'busy' else 'silent')
                 continue  # Inland and in harbours there may be no waves to report.
-            for i in members:
-                place = (round(points[i]['lat'], 1) + 0.0, round(points[i]['lon'], 1) + 0.0)
-                rows[i].update(table[places.index(place)].get(int(round(points[i]['ts'] / 3600000) * 3600)) or {})
+            for i, found in zip(members, table):
+                rows[i].update(found)
     return rows
 
 

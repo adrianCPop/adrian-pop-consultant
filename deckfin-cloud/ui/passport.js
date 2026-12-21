@@ -469,9 +469,7 @@ const Passport=(()=>{
     $('passportTiles').onchange=()=>{$('passportCredit').hidden=!$('passportTiles').checked;map()};
     const step=d=>{zoomTo=Math.max(0,Math.min(16,zoomTo+d));map()};
     $('worldIn').onclick=()=>step(1);$('worldOut').onclick=()=>step(-1);$('worldFit').onclick=()=>{fitMap();map()};
-    c.onpointerdown=e=>{drag=[e.clientX,e.clientY,...middle];c.setPointerCapture(e.pointerId)};
-    c.onpointermove=e=>{if(!drag)return;const s=256*2**zoomTo;middle=[drag[2]-(e.clientX-drag[0])/s,Math.max(0,Math.min(1,drag[3]-(e.clientY-drag[1])/s))];map()};
-    c.onpointerup=c.onpointercancel=()=>{drag=null};
+    BigMap.hands(c,{zoom:step,pan(dx,dy){const s=256*2**zoomTo;middle=[middle[0]-dx/s,Math.max(0,Math.min(1,middle[1]-dy/s))];map()}});
     new ResizeObserver(map).observe(c);
   }
   return {...pure,mount,data:()=>data,confirmLengths,lengths:()=>unknownLengths(),load,row:historyRow,openPast,savePast,confirmLeg:l=>l.own&&!l.manual?inLogbook(l):openClaim(l),offer,log,logged,rescue,restore,busy,show,hide,map,repaint:redraw,visible:()=>!$('passport').hidden,onMap:onPage};

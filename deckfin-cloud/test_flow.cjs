@@ -205,6 +205,10 @@ run('import, mark, share and keep',async({base,page})=>{
   await until('forecast',()=>/^Wind .* kn/.test(skipper.text('routeSky'))&&skipper.$('routeTable').querySelectorAll('.windArrow').length>2);assert.match(skipper.text('routeTable'),/Ahead|Close/);
   skipper.$('routeLeave').value='2029-01-01T08:00';skipper.$('routeLeave').onchange();assert.equal(skipper.$('routeTable').children.length,0);skipper.$('routeAsk').click();await until('too far',()=>/two weeks ahead/.test(skipper.text('routeSky')));
   await until('route saved',()=>/Route saved/.test(skipper.text('routeMsg'))&&skipper.$('routeSave').hidden);
+  skipper.$('routeLeave').value=new Date(Date.now()+2*86400000).toISOString().slice(0,10)+'T08:00';
+  // The forecast goes with the route it was asked for.
+  point('45, -20');assert.equal(skipper.$('routeTable').children.length,0);skipper.$('routeAsk').click();await until('forecast again',()=>/^Wind .* kn/.test(skipper.text('routeSky')));
+  skipper.$('routeList').lastElementChild.querySelector('[aria-label^=Remove]').click();assert.match(skipper.text('routeSky'),/changed. Ask/);
   part('prepare').click();part('journey').click();assert.equal(skipper.$('routeList').children.length,2);
   // Recorded before its route was saved: the choice stays on the trip.
   point('39.53, -28.0');const next=JSON.parse((await get(skipper.jar,'logbook'))[1]).plans.find(p=>p.row.name==='Azores next');
@@ -244,8 +248,9 @@ run('import, mark, share and keep',async({base,page})=>{
   skipper.$('overviewTab').click();await until('list for the map',()=>at()==='trips');[...skipper.$('tripGrid').querySelectorAll('.tripTile')].find(b=>/Winter/.test(b.textContent)).click();
   await until('trip for the map',()=>at()==='trip'&&!skipper.$('roomHead').hidden);const frame=skipper.$('atlasMap'),big=frame.querySelector('.bigMap');
   big.click();assert.ok(frame.classList.contains('big'));assert.equal(big.getAttribute('aria-label'),'Close the full-size map');skipper.$('atlasPlus').click();
-  skipper.$('room').ownerDocument.dispatchEvent(new (win(skipper).KeyboardEvent)('keydown',{key:'Escape'}));assert.ok(!frame.classList.contains('big'));
+  skipper.$('room').ownerDocument.dispatchEvent(new (win(skipper).KeyboardEvent)('keydown',{key:'Escape'}));assert.ok(!frame.classList.contains('big'));await until('its step is gone',()=>!win(skipper).history.state?.map);
   big.click();back();await until('map closed by Back',()=>!frame.classList.contains('big'));assert.equal(at(),'trip');
+  big.click();assert.ok(skipper.$('viewTabs').hasAttribute('inert')&&!frame.closest('[inert]'));skipper.$('accountTab').onclick();assert.ok(!frame.classList.contains('big')&&!skipper.$('viewTabs').hasAttribute('inert'),'Another page closes it');
 
   // Past experience: by hand, from CSV, and a private page.
   ana.$('importPast').click();ana.$('csvPrompt').click();await until('prompt',()=>/Prompt copied/.test(ana.text('csvSummary')));assert.match(win(ana).copied,/Never invent/);

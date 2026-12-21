@@ -387,7 +387,8 @@ const Gallery=(()=>{
       if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])>6)return; // That was a drag of the map.
       const id=hit(e,$('canvas'),replaySpots);if(id)view(id);
     });
-    $('atlas').addEventListener('click',e=>{const id=hit(e);if(id)view(id)});
+    $('atlas').addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY]});
+    $('atlas').addEventListener('click',e=>{if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])>6)return;const id=hit(e);if(id)view(id)});
     $('atlas').addEventListener('pointermove',e=>{$('atlas').style.cursor=hit(e)?'pointer':''});
   }
   const busy=()=>sending||$('photoDialog').open||$('photoView').open;

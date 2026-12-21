@@ -36,10 +36,11 @@ const Route=(()=>{
   const say=t=>{$('routeMsg').textContent=t instanceof Error?t.message:t};
   // The list of trips knows where the person last sailed: a better first view than the whole world.
   function near(rows){const l=rows.filter(r=>r.points.length).sort((a,b)=>b.points.at(-1).ts-a.points.at(-1).ts)[0];if(l)home=l.points.at(-1)}
-  function take(r){const kept=drafts.get(r.id);points=(kept?.points||r.route?.points||[]).map(p=>({...p}));speed=kept?.speed||r.route?.speed||5;version=kept?kept.version:r.routeVersion||0;dirty=!!kept}
+  const shape=()=>JSON.stringify([points.map(p=>[p.lat,p.lon]),speed]);
+  function take(r){const kept=drafts.get(r.id),was=shape();points=(kept?.points||r.route?.points||[]).map(p=>({...p}));speed=kept?.speed||r.route?.speed||5;version=kept?kept.version:r.routeVersion||0;dirty=!!kept;if(was!==shape())stale()}
   function load(r){
     const fresh=room?.id!==r?.id;room=r;
-    if(!r){points=[];dirty=false;fingers.clear();grabbed=-1;$('routeDraft').hidden=true;$('routeList').replaceChildren();return}
+    if(!r){sky=null;$('routeTable').replaceChildren();points=[];dirty=false;fingers.clear();grabbed=-1;$('routeDraft').hidden=true;$('routeList').replaceChildren();return}
     if(fresh){say('');take(r)}else if(!dirty)take(r);
     // The voyage was added before the route was saved: the choice stays, on the trip's own map.
     $('routeDraft').hidden=ahead(r)||!dirty;
@@ -99,10 +100,10 @@ const Route=(()=>{
     const leave=Date.parse($('routeLeave').value+'Z'),r=room;
     if(points.length<1)return $('routeSky').textContent='Put at least one point on the map first.';
     if(!Number.isFinite(leave))return $('routeSky').textContent='Choose when you leave.';
-    $('routeAsk').disabled=true;$('routeSky').textContent='Looking up the forecast…';const mark=JSON.stringify([points,speed,leave]);
+    $('routeAsk').disabled=true;$('routeSky').textContent='Looking up the forecast…';const plan=()=>JSON.stringify([points.map(p=>[p.lat,p.lon]),speed,Date.parse($('routeLeave').value+'Z')]),mark=plan();
     try{
       const rows=await Weather.ask(Weather.route(points,speed,leave));
-      if(room?.id!==r.id||mark!==JSON.stringify([points,speed,Date.parse($('routeLeave').value+'Z')]))return;
+      if(room?.id!==r.id||mark!==plan()){if(room?.id===r.id&&!sky)$('routeSky').textContent='The route or the time changed. Ask for the forecast again.';return}
       const late=rows.filter(x=>x.late).length;sky=rows;
       $('routeSky').textContent=late===rows.length?'A forecast reaches about two weeks ahead. Come back closer to '+$('routeLeave').value.slice(0,10)+', or choose an earlier day.':Weather.summary(rows)+(late?' The last '+late+' of '+rows.length+' times are too far ahead.':'');
       $('routeTable').replaceChildren(...(late===rows.length?[]:[Weather.table(rows,true)]));draw();
