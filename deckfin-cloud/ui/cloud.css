@@ -367,7 +367,7 @@ input{accent-color:var(--teal)}
 #ticks{stroke:var(--dial-tick)}#ticks .major{stroke:var(--dial-major);stroke-width:2}#compass>g[text-anchor]{fill:var(--dial-text)}#compass>g[text-anchor] text:first-child{fill:var(--dial-n)}#headingNeedle{stroke:var(--teal)}
 #theme{min-height:32px;padding:5px 8px;font-size:12px}header nav{margin-left:auto}
 /* Text over a cover photo is light in both themes. */
-.roomHero:has(#roomCover:not([hidden])){--text:#e7f2ef;--muted:#c6d8da;--teal:#92e5d8;--border:#ffffff66;color:var(--text)}
+.roomHero:has(#roomCover:not([hidden])){--text:#e7f2ef;--muted:#c6d8da;--teal:#92e5d8;--border:#ffffff66;--panel:#0d2630;--raise5:#1b3d49;color:var(--text)}
 .roomHero:has(#roomCover:not([hidden])) #roomAccess{background:#081a2399}
 #roomHead{margin:14px 0 18px}#roomHead .roomHero:not(:has(#roomCover:not([hidden]))){padding:22px;background:linear-gradient(125deg,var(--raise3),var(--panel));border:1px solid var(--border)}
 #roomTitle{overflow-wrap:anywhere}.roomTools{display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap}
@@ -534,7 +534,7 @@ input{accent-color:var(--teal)}
 .firstTrip{padding:clamp(24px,6vw,56px);text-align:center;border:1.5px dashed var(--border);border-radius:16px;margin-top:20px}.firstTrip p{color:var(--muted)}
 .planOpen{border:0;background:none;padding:0;font:inherit;letter-spacing:inherit;color:inherit;text-align:left;min-height:0}
 /* One trip */
-#roomWhen{display:inline-block;margin-bottom:10px}#roomWhen[hidden]{display:none}#roomHead .actions{position:relative;z-index:3}.roomHero{overflow:visible}.roomHero #roomCover{border-radius:12px}
+#roomWhen{display:inline-block;margin-bottom:10px}#roomWhen[hidden]{display:none}#roomHead .actions{position:relative;z-index:3}.roomHero{overflow:visible}.roomHero #roomCover,.roomHero::after{border-radius:12px}
 #overview .atlasGrid{grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr)}#itinerary{margin:0}#overview:has(#itinerary[hidden]) .atlasGrid{grid-template-columns:minmax(0,1fr)}#atlasMap{min-height:420px}
 #dashboard:not([data-plain]) #routes{max-height:none;overflow:visible}#dashboard:not([data-plain]) .adventure>:not(.moments){display:none}#dashboard:not([data-plain]) :is(.looseLegs){display:none}#dashboard:not([data-plain]) .adventure{padding:18px 20px}
 #crewSection,#prepareSection{margin:4px 0 22px}#tripPeople{list-style:none;margin:14px 0;padding:0;display:grid;gap:8px}#tripPeople li{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--panel)}#tripPeople strong,#tripPeople small{display:block}#tripPeople small{color:var(--muted)}

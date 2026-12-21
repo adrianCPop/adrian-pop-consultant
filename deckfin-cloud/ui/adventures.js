@@ -22,7 +22,7 @@ const Adventures=(()=>{
     const link=button('',()=>replay(trip)),dot=el('i','');
     link.className='legLink';
     dot.style.background=routeColor(index);
-    link.append(dot,el('strong',label(trip).title),el('b',stats.distance.toFixed(2)+' NM ↗'),
+    link.append(dot,el('strong',label(trip).title),el('b',stats.distance.toFixed(2)+' NM ↗︎'),
       el('small',formatDate.format(points[0].ts)+' · '+duration(stats.elapsed)));
     hover(link,index);return link;
   }

@@ -252,7 +252,7 @@ function summary(){
     }):el('div',''),b=el('b','');
     if(showPeak){cell.title='Jump to peak speed';cell.className='peak'}
     value(b,v,u);
-    cell.append(el('small',name+(showPeak?' ↗':'')),b);$('totals').append(cell);
+    cell.append(el('small',name+(showPeak?' ↗︎':'')),b);$('totals').append(cell);
   }
   $('coverage').textContent=points.length.toLocaleString('en-US')+' samples · '+Object.keys(a.stats).length+' channels';
 }
@@ -343,7 +343,7 @@ function render(){
   }
 }
 $('details').ontoggle=render;
-function stop(){clearInterval(timer);timer=null;$('play').textContent='▶ Play'}
+function stop(){clearInterval(timer);timer=null;$('play').textContent='▶︎ Play'}
 function seek(index){stop();$('scrub').value=index;render()}
 $('play').onclick=()=>{
   if(timer){stop();return}

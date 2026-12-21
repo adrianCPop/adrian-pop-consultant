@@ -99,7 +99,7 @@ const Cinema=(()=>{
     $('cinemaSpeed').textContent=s.typed||s.sog===null?'—':s.sog.toFixed(1)+' kn';
     $('cinemaCourse').textContent=s.typed||s.cog===null?'—':String(Math.round(s.cog)%360).padStart(3,'0')+'°';
     $('cinemaScrub').value=Math.round(now/film.total*1000);
-    $('cinemaPlay').textContent=playing?'❚❚':'▶';$('cinemaPlay').setAttribute('aria-label',playing?'Pause':'Play');
+    $('cinemaPlay').textContent=playing?'❚❚':'▶︎';$('cinemaPlay').setAttribute('aria-label',playing?'Pause':'Play');
   }
   // Cards
   function card(e){

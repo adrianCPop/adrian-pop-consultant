@@ -24,9 +24,9 @@
     <section id="roomHead" aria-labelledby="roomTitle" hidden>
       <div class="sidehead roomHero">
         <img id="roomCover" alt="" hidden draggable="false">
-        <button id="positionCover" type="button" hidden>↕ Reposition cover</button>
+        <button id="positionCover" type="button" hidden>↕︎ Reposition cover</button>
         <div><span id="roomWhen" class="planWhen" hidden></span><div class="eyebrow" id="roomDates"></div><h2 id="roomTitle"></h2><p id="roomFacts"></p><p class="hint" id="roomMeta"></p></div>
-        <div class="actions"><button id="relive" class="primary">▶ Relive the trip</button>
+        <div class="actions"><button id="relive" class="primary">▶︎ Relive the trip</button>
           <details class="menu" id="tripMore" hidden><summary>More</summary><div><button id="moreEdit">Edit boat, crew and legs</button><button id="moreGpx">Add a GPS track</button><button id="moreCopy">Plan a trip like this</button></div></details></div>
       </div>
       <fieldset id="coverTools" hidden>
@@ -142,7 +142,7 @@
           <span id="attribution" hidden><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a><span id="tilesSource" hidden> · <a href="https://openseamap.org/en/imprint" target="_blank" rel="noopener">OpenSeaMap</a> <a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC BY-SA 2.0</a></span></span>
         </div>
         <div class="replay" id="playBar" hidden>
-          <button id="play" class="primary">▶ Play</button>
+          <button id="play" class="primary">▶︎ Play</button>
           <select id="rate" aria-label="Playback speed"><option value="1">1×</option><option value="10">10×</option><option value="60">60×</option><option value="300" selected>300×</option><option value="900">900×</option></select>
           <input id="scrub" type="range" min="0" max="0" value="0" aria-label="Track playback position">
           <span id="clock"></span><button id="latest">Latest</button>
@@ -271,7 +271,7 @@
             <h3>Historical weather · hourly</h3>
             <p class="hint" id="wxLocation"></p>
             <p>Open the hourly archive, save the JSON and load it here. The link sends the rounded location and dates to Open-Meteo. The file stays in this tab.</p>
-            <div class="actions"><a id="weatherLink" class="file" target="_blank" rel="noopener noreferrer">Open archive ↗</a><label class="file">Load JSON<input type="file" id="wxFile" accept=".json,application/json"></label><button id="clearWeather" hidden>Clear</button></div>
+            <div class="actions"><a id="weatherLink" class="file" target="_blank" rel="noopener noreferrer">Open archive ↗︎</a><label class="file">Load JSON<input type="file" id="wxFile" accept=".json,application/json"></label><button id="clearWeather" hidden>Clear</button></div>
             <p id="wxMsg" class="hint" role="status"></p>
             <p class="hint">Model estimates for a single area. Conditions may vary along the route. <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Weather data by Open-Meteo</a>.</p>
           </section>
@@ -380,7 +380,7 @@
   <div id="cinemaCard" aria-live="polite" hidden></div>
   <div class="cinemaBar">
     <div class="cinemaNumbers"><div><small>Distance</small><b id="cinemaMiles"></b></div><div><small>GPS speed</small><b id="cinemaSpeed"></b></div><div><small>Course</small><b id="cinemaCourse"></b></div></div>
-    <div class="cinemaControls"><button id="cinemaPlay" class="primary" type="button" aria-label="Play">▶</button>
+    <div class="cinemaControls"><button id="cinemaPlay" class="primary" type="button" aria-label="Play">▶︎</button>
       <input id="cinemaScrub" type="range" min="0" max="1000" value="0" aria-label="Position in the trip">
       <select id="cinemaRate" aria-label="Playback speed"><option value=".5">0.5×</option><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></div>
   </div>
