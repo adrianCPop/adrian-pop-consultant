@@ -75,7 +75,7 @@ const {until,open,tiny,assert}=require('./ui_harness.cjs');
     ana.$('commentForm').elements.body.value='So close!';ana.$('commentForm').requestSubmit();
     await until('comment',()=>/So close!/.test(ana.text('commentList')));
     ana.$('viewSocial').querySelector('.face').click();
-    await until('reaction',()=>/❤️ 1/.test(ana.text('viewSocial')));
+    await until('reaction',()=>ana.$('viewSocial').querySelector('[aria-label="React with Love, 1 so far"][aria-pressed=true] .icon'));
     ana.$('showOnTrack').click();
     await until('replay at the photo',()=>!ana.$('replayView').hidden&&!ana.$('legPhotos').hidden&&/2026-12-05 · 09:30/.test(ana.text('timestamp')));
     assert.equal(ana.$('photoView').open,false);assert.equal(ana.$('legPhotos').children.length,1,'The undated photo has no place on the track');

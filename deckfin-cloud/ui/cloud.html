@@ -24,9 +24,9 @@
     <section id="roomHead" aria-labelledby="roomTitle" hidden>
       <div class="sidehead roomHero">
         <img id="roomCover" alt="" hidden draggable="false">
-        <button id="positionCover" type="button" hidden>↕︎ Reposition cover</button>
+        <button id="positionCover" type="button" data-icon="move" hidden>Reposition cover</button>
         <div><span id="roomWhen" class="planWhen" hidden></span><div class="eyebrow" id="roomDates"></div><h2 id="roomTitle"></h2><p id="roomFacts"></p><p class="hint" id="roomMeta"></p></div>
-        <div class="actions"><button id="relive" class="primary">▶︎ Relive the trip</button>
+        <div class="actions"><button id="relive" class="primary" data-icon="play">Relive the trip</button>
           <details class="menu" id="tripMore" hidden><summary>More</summary><div><button id="moreEdit">Edit boat, crew and legs</button><button id="moreGpx">Add a GPS track</button><button id="moreCopy">Plan a trip like this</button></div></details></div>
       </div>
       <fieldset id="coverTools" hidden>
@@ -53,7 +53,7 @@
       <div id="atlasMap">
         <canvas id="atlas" aria-label="Recorded routes, north up. Open the legs of a trip to replay a voyage."></canvas>
         <div class="basemap"><label><input type="checkbox" id="atlasTiles"> Map tiles</label>
-          <label title="Show seamarks. Shares the viewed area with OpenSeaMap. For review only."><input type="checkbox" id="atlasTilesMarine"> Marine</label><span id="plannedKey" hidden>┄ Planned</span></div>
+          <label title="Show seamarks. Shares the viewed area with OpenSeaMap. For review only."><input type="checkbox" id="atlasTilesMarine"> Marine</label><span id="plannedKey" hidden><i></i> Planned</span></div>
         <span id="atlasCredit" hidden><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a><span id="atlasTilesSource" hidden> · <a href="https://openseamap.org/en/imprint" target="_blank" rel="noopener">OpenSeaMap</a> <a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC BY-SA 2.0</a></span></span>
       </div>
     <section id="itinerary" aria-labelledby="itineraryTitle" hidden>
@@ -132,7 +132,7 @@
     <aside>
       <div class="sidehead"><h2>Voyages <span id="count"></span></h2></div>
       <div id="trips"></div>
-      <div class="legPick"><label class="mobileList">Showing<select id="choose"></select></label><button id="refresh" aria-label="Check for new voyages" title="Check for new voyages">↻</button></div>
+      <div class="legPick"><label class="mobileList">Showing<select id="choose"></select></label><button id="refresh" aria-label="Check for new voyages" title="Check for new voyages" data-icon="refresh"></button></div>
       <p class="hint" id="importHint">Import syncs the GPS track to your account. Review locally opens the full Black Box file on this device.</p>
     </aside>
     <article>
@@ -157,7 +157,7 @@
           <span id="attribution" hidden><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a><span id="tilesSource" hidden> · <a href="https://openseamap.org/en/imprint" target="_blank" rel="noopener">OpenSeaMap</a> <a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC BY-SA 2.0</a></span></span>
         </div>
         <div class="replay" id="playBar" hidden>
-          <button id="play" class="primary">▶︎ Play</button>
+          <button id="play" class="primary" data-icon="play">Play</button>
           <select id="rate" aria-label="Playback speed"><option value="1">1×</option><option value="10">10×</option><option value="60">60×</option><option value="300" selected>300×</option><option value="900">900×</option></select>
           <input id="scrub" type="range" min="0" max="0" value="0" aria-label="Track playback position">
           <span id="clock"></span><button id="latest">Latest</button>
@@ -213,7 +213,9 @@
         <section id="passage">
           <div class="sidehead"><h3>How you sailed</h3><span id="eventCount" class="hint"></span></div>
           <div id="story"></div>
+          <p id="windSaid"></p>
           <div class="summary" id="records"></div>
+          <section id="windAsk" hidden><h4>Where did the wind come from?</h4><p class="hint">GPS does not record it. Choose one, and the turns become tacks and gybes.</p><div id="windOptions"></div><button id="windSkip" type="button" class="plain">I do not know</button></section>
           <section id="findings" hidden><h4>What stands out</h4><ul></ul><p class="hint">Calculated from the track by fixed rules, without AI.</p></section>
           <div class="actions" id="storyActions"><button id="showBest" type="button" hidden>Show the best mile</button><button id="showStraight" type="button" hidden>Show the straight run</button><button id="askLeg" type="button" hidden>Ask AI about this leg</button></div>
           <div class="summary" id="sailStats"></div>
@@ -291,7 +293,7 @@
             <h3>Historical weather · hourly</h3>
             <p class="hint" id="wxLocation"></p>
             <p>Open the hourly archive, save the JSON and load it here. The link sends the rounded location and dates to Open-Meteo. The file stays in this tab.</p>
-            <div class="actions"><a id="weatherLink" class="file" target="_blank" rel="noopener noreferrer">Open archive ↗︎</a><label class="file">Load JSON<input type="file" id="wxFile" accept=".json,application/json"></label><button id="clearWeather" hidden>Clear</button></div>
+            <div class="actions"><a id="weatherLink" class="file" target="_blank" rel="noopener noreferrer" data-icon="out">Open archive</a><label class="file">Load JSON<input type="file" id="wxFile" accept=".json,application/json"></label><button id="clearWeather" hidden>Clear</button></div>
             <p id="wxMsg" class="hint" role="status"></p>
             <p class="hint">Model estimates for a single area. Conditions may vary along the route. <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Weather data by Open-Meteo</a>.</p>
           </section>
@@ -322,7 +324,7 @@
 </section>
 </section></main>
 <dialog id="addDialog" class="sheet" aria-labelledby="addTitle">
-  <div class="sidehead"><h2 id="addTitle">What do you want to add?</h2><button id="closeAdd" type="button" aria-label="Close">✕</button></div>
+  <div class="sidehead"><h2 id="addTitle">What do you want to add?</h2><button id="closeAdd" type="button" aria-label="Close" data-icon="close"></button></div>
   <div class="choices">
     <button class="choice tripsOnly" id="newAdventure" type="button" hidden><strong>A trip I am planning</strong><small>Dates, crew and lists to get ready together</small></button>
     <label class="choice tripsOnly"><strong><span id="gpxAction">A GPS track</span></strong><small>GPX file from a plotter, phone or watch</small><input id="gpxFile" type="file" accept=".gpx,application/gpx+xml"></label>
@@ -340,7 +342,7 @@
 <input id="gpxLeg" type="file" accept=".gpx,application/gpx+xml" hidden>
 <dialog id="planDialog" aria-labelledby="planTitle">
   <form id="planForm">
-    <div class="sidehead full"><div><div class="eyebrow">DECKFIN · TRIP PLANNER</div><h2 id="planTitle">New trip</h2></div><button id="cancelPlan" type="button" aria-label="Close planner">✕</button></div>
+    <div class="sidehead full"><div><div class="eyebrow">DECKFIN · TRIP PLANNER</div><h2 id="planTitle">New trip</h2></div><button id="cancelPlan" type="button" aria-label="Close planner" data-icon="close"></button></div>
     <label class="full">Trip name<input name="name" required maxlength="100" placeholder="Winter in the Canaries"></label>
     <label>Start date<input type="date" name="start"></label><label>End date<input type="date" name="end"></label>
     <label>Departure<input name="from" maxlength="100" placeholder="Tenerife"></label>
@@ -405,17 +407,17 @@
 <section id="cinema" role="dialog" aria-modal="true" aria-labelledby="cinemaTitle" hidden>
   <canvas id="cinemaMap" aria-label="Animated replay of the trip"></canvas>
   <div class="cinemaTop"><div><div class="eyebrow" id="cinemaTitle"></div><h2 id="cinemaLeg"></h2><p id="cinemaTime"></p></div>
-    <div class="actions"><label class="cinemaToggle"><input type="checkbox" id="cinemaTiles"> Map</label><button id="cinemaFull" type="button" aria-label="Full screen">⛶</button><button id="cinemaClose" type="button" aria-label="Close replay">✕</button></div></div>
+    <div class="actions"><label class="cinemaToggle"><input type="checkbox" id="cinemaTiles"> Map</label><button id="cinemaFull" type="button" aria-label="Full screen" data-icon="full"></button><button id="cinemaClose" type="button" aria-label="Close replay" data-icon="close"></button></div></div>
   <div id="cinemaCard" aria-live="polite" hidden></div>
   <div class="cinemaBar">
     <div class="cinemaNumbers"><div><small>Distance</small><b id="cinemaMiles"></b></div><div><small>GPS speed</small><b id="cinemaSpeed"></b></div><div><small>Course</small><b id="cinemaCourse"></b></div></div>
-    <div class="cinemaControls"><button id="cinemaPlay" class="primary" type="button" aria-label="Play">▶︎</button>
+    <div class="cinemaControls"><button id="cinemaPlay" class="primary" type="button" aria-label="Play" data-icon="play"></button>
       <input id="cinemaScrub" type="range" min="0" max="1000" value="0" aria-label="Position in the trip">
       <select id="cinemaRate" aria-label="Playback speed"><option value=".5">0.5×</option><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></div>
   </div>
 </section>
 <dialog id="aiDialog" class="sheet" aria-labelledby="aiTitle">
-  <div class="sidehead"><div><div class="eyebrow" id="aiFor"></div><h2 id="aiTitle">Ask AI</h2></div><button id="closeAi" type="button" aria-label="Close">✕</button></div>
+  <div class="sidehead"><div><div class="eyebrow" id="aiFor"></div><h2 id="aiTitle">Ask AI</h2></div><button id="closeAi" type="button" aria-label="Close" data-icon="close"></button></div>
   <div id="aiSetup"><p>Add your own Anthropic or OpenAI key first. It stays in this browser.</p><button id="aiToAccount" type="button" class="primary">Set up in Account</button></div>
   <form id="askForm">
     <label class="full">Your question, if you have one<textarea id="aiQuestion" rows="2" maxlength="1000" placeholder="Where did I lose the most speed?"></textarea></label>
@@ -427,7 +429,7 @@
   <p id="aiState" class="hint" role="status"></p><div id="aiAnswer"></div>
 </dialog>
 <dialog id="expenseDialog" class="sheet" aria-labelledby="expenseTitle">
-  <div class="sidehead"><div><div class="eyebrow" id="expenseWhen"></div><h2 id="expenseTitle">Shared expenses</h2></div><button id="closeExpenses" type="button" aria-label="Close">✕</button></div>
+  <div class="sidehead"><div><div class="eyebrow" id="expenseWhen"></div><h2 id="expenseTitle">Shared expenses</h2></div><button id="closeExpenses" type="button" aria-label="Close" data-icon="close"></button></div>
   <p id="expenseMsg" class="hint" role="status"></p>
   <label id="expenseSelf" hidden>Which name on the crew list is you?<select id="expenseMe"></select></label>
   <div id="expenseSettle"></div>
@@ -443,7 +445,7 @@
   <p class="hint">Deckfin only keeps count. It moves no money. Guests do not see expenses.</p>
 </dialog>
 <dialog id="prepareDialog" class="sheet" aria-labelledby="prepareTitle">
-  <div class="sidehead"><div><div class="eyebrow" id="prepareWhen"></div><h2 id="prepareTitle"></h2></div><button id="closePrepare" type="button" aria-label="Close">✕</button></div>
+  <div class="sidehead"><div><div class="eyebrow" id="prepareWhen"></div><h2 id="prepareTitle"></h2></div><button id="closePrepare" type="button" aria-label="Close" data-icon="close"></button></div>
   <div id="prepareItems"></div>
   <button id="prepareStandard" type="button" hidden>Start from the standard list</button>
   <form id="prepareForm" class="prepareAdd"><input id="prepareText" maxlength="200" placeholder="Add a line…" aria-label="New line" required><select id="prepareWho" aria-label="Who takes care of it"></select><button class="primary">Add</button></form>
@@ -502,7 +504,7 @@
 <dialog id="photoView" aria-labelledby="viewTitle">
   <div id="viewStage"><img id="viewImage" alt=""><button id="viewPrev" type="button" aria-label="Previous photo">‹</button><button id="viewNext" type="button" aria-label="Next photo">›</button></div>
   <div id="viewSide">
-    <div class="sidehead"><h2 id="viewTitle"></h2><button id="closeView" type="button" aria-label="Close">✕</button></div>
+    <div class="sidehead"><h2 id="viewTitle"></h2><button id="closeView" type="button" aria-label="Close" data-icon="close"></button></div>
     <p id="viewMeta" class="hint"></p><p id="viewText"></p>
     <div id="viewSocial"></div>
     <div id="commentList"></div>
@@ -522,7 +524,7 @@
   </div>
 </dialog>
 <dialog id="accessDialog" aria-labelledby="accessTitle">
-  <div class="sidehead"><div><div class="eyebrow">Crew access</div><h2 id="accessTitle"></h2></div><button id="closeAccess" type="button" aria-label="Close">✕</button></div>
+  <div class="sidehead"><div><div class="eyebrow">Crew access</div><h2 id="accessTitle"></h2></div><button id="closeAccess" type="button" aria-label="Close" data-icon="close"></button></div>
   <p class="hint">They see this trip only: its routes, crew names, crew moments and memories. Your log notes, other voyages, plans and devices stay private.</p>
   <div id="accessList"></div>
   <form id="accessForm">
@@ -538,9 +540,9 @@
   <div id="accessLink" aria-live="polite"></div>
 </dialog>
 <dialog id="crewDialog" aria-labelledby="crewTitle">
-  <div class="sidehead"><h3 id="crewTitle">Invite crew</h3><button id="closeCrew" type="button" aria-label="Close">✕</button></div>
+  <div class="sidehead"><h3 id="crewTitle">Invite crew</h3><button id="closeCrew" type="button" aria-label="Close" data-icon="close"></button></div>
   <p class="hint">Check for an existing account or create a one-use link. The email is used here only and stays out of the log.</p>
   <form id="crewLookup"><label>Email address<input id="crewEmail" type="email" placeholder="Optional for a new link" autocomplete="off" maxlength="240"></label><button class="primary">Continue</button></form>
   <div id="crewResult" aria-live="polite"></div>
   <p class="hint">Invitations expire in 24 hours. Anyone with the link can register once. Verify the account with your friend before sharing your private log.</p>
-</dialog><article id="cv" aria-hidden="true"></article><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="theme.js"></script><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="metrics.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="adventures.js"></script><script src="planner.js"></script><script src="exif.js"></script><script src="gallery.js"></script><script src="crew.js"></script><script src="debrief.js"></script><script src="cinema.js"></script><script src="prepare.js"></script><script src="expenses.js"></script><script src="route.js"></script><script src="ai.js"></script><script src="shell.js"></script><script src="itinerary.js"></script><script src="pastlog.js"></script><script src="passport.js"></script><script src="logbook.js"></script><script src="cloud.js"></script></body></html>
+</dialog><article id="cv" aria-hidden="true"></article><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="icons.js"></script><script src="theme.js"></script><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="metrics.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="adventures.js"></script><script src="planner.js"></script><script src="exif.js"></script><script src="gallery.js"></script><script src="crew.js"></script><script src="debrief.js"></script><script src="cinema.js"></script><script src="prepare.js"></script><script src="expenses.js"></script><script src="route.js"></script><script src="ai.js"></script><script src="shell.js"></script><script src="itinerary.js"></script><script src="pastlog.js"></script><script src="passport.js"></script><script src="logbook.js"></script><script src="cloud.js"></script></body></html>

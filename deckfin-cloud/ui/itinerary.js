@@ -50,7 +50,7 @@ const Itinerary=(()=>{
       }
       if(typed&&l.note)text.append(el('p',l.note));
       if(typed){
-        if(r.access!=='guest')actions.append(button(Passport.logged(l.id)?'In my logbook ✓':'Add to my logbook',()=>Passport.log(l.id)));
+        if(r.access!=='guest'){const b=button('Add to my logbook',()=>Passport.log(l.id));if(Passport.logged(l.id))Icon.on(b,'check','In my logbook');actions.append(b)}
         if(owner)actions.append(button('Edit',()=>open(l)));
       }else actions.append(button('Replay',async()=>{const t=trips.find(t=>t.trip===l.trip&&t.source===l.source);if(t){showOverview(false);if(!same(current,t))await select(t)}}));
       row.append(text,actions);return row;

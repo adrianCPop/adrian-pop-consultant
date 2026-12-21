@@ -92,7 +92,7 @@ const Route=(()=>{
     g.save();g.beginPath();xy.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.lineWidth=5;g.strokeStyle='#ffffffb0';g.stroke();g.setLineDash([8,7]);g.lineWidth=2.5;g.strokeStyle='#0d3b66';g.stroke();g.restore();
   }
   function touched(){dirty=true;drafts.set(room.id,{points:points.map(p=>({...p})),speed,version});say('');render()}
-  function tool(label,text,fn,off){const b=button(text,fn);b.type='button';b.setAttribute('aria-label',label);b.disabled=!!off;return b}
+  function tool(label,text,fn,off){const b=Icon.on(button('',fn),text);b.type='button';b.setAttribute('aria-label',label);b.disabled=!!off;return b}
   function facts(){
     const l=legs(points,speed),miles=l.reduce((s,x)=>s+x.miles,0);
     $('routeTotal').textContent=l.length?miles.toFixed(1)+' NM · about '+time(miles/speed):points.length?'One point. Add the next one.':'No points yet';
@@ -110,8 +110,8 @@ const Route=(()=>{
       text.append(name,el('small','','routeLeg'),el('small','','routeAt'));li.append(el('span',String(i+1),'routeNo'),text);
       if(canEdit()){
         const n=i+1,acts=el('div','','actions'),swap=j=>{[points[i],points[j]]=[points[j],points[i]];touched();$('routeList').children[j]?.querySelector('input').focus()};
-        acts.append(tool('Move point '+n+' earlier','↑',()=>swap(i-1),!i),tool('Move point '+n+' later','↓',()=>swap(i+1),i===points.length-1),
-          tool('Remove point '+n,'✕',()=>{points.splice(i,1);touched();($('routeList').children[Math.min(i,points.length-1)]?.querySelector('input')||$('routeWhere')).focus()}));
+        acts.append(tool('Move point '+n+' earlier','up',()=>swap(i-1),!i),tool('Move point '+n+' later','down',()=>swap(i+1),i===points.length-1),
+          tool('Remove point '+n,'close',()=>{points.splice(i,1);touched();($('routeList').children[Math.min(i,points.length-1)]?.querySelector('input')||$('routeWhere')).focus()}));
         li.append(acts);
       }
       return li;

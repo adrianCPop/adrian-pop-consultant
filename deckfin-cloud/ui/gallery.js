@@ -1,7 +1,8 @@
 'use strict';
 // Photos, reactions and comments of the open adventure, in one chronological timeline.
 const Gallery=(()=>{
-  const faces=['❤️','😂','🐋','⛵','👏'];
+  // What the service stores, and how it is drawn and said.
+  const FACES={'❤️':['heart','Love'],'😂':['laugh','Laugh'],'🐋':['whale','Whale'],'⛵':['boat','Sailing'],'👏':['bravo','Bravo']},faces=Object.keys(FACES);
   const day=new Intl.DateTimeFormat('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
   let room=null,open=null,pending=[],sending=false,spots=[];
   const src=(p,size='full')=>'api/photo?'+new URLSearchParams({id:p.id,size});
@@ -16,13 +17,13 @@ const Gallery=(()=>{
     const bar=el('div','','social');
     for(const face of faces){
       const n=item.reactions[face]||0;
-      if(!canWrite()){if(n)bar.append(el('span',face+' '+n,'face'));continue}
+      if(!canWrite()){if(n){const s=Icon.on(el('span','','face'),FACES[face][0],String(n));s.setAttribute('aria-label',FACES[face][1]+', '+n);s.setAttribute('role','img');bar.append(s)}continue}
       if(!full&&!n)continue;
-      const b=button(face+(n?' '+n:''),()=>Together.act('reaction',{target:item.id,emoji:item.reacted===face?null:face}));
-      b.className='face';b.setAttribute('aria-pressed',item.reacted===face);
-      b.setAttribute('aria-label','React with '+face+(n?', '+n+' so far':''));bar.append(b);
+      const b=button('',()=>Together.act('reaction',{target:item.id,emoji:item.reacted===face?null:face}));
+      b.className='face';Icon.on(b,FACES[face][0],n?String(n):'');b.title=FACES[face][1];b.setAttribute('aria-pressed',item.reacted===face);
+      b.setAttribute('aria-label','React with '+FACES[face][1]+(n?', '+n+' so far':''));bar.append(b);
     }
-    const talk=button(item.comments.length?'💬 '+item.comments.length:'React or comment',()=>view(item.id));
+    const talk=button('React or comment',()=>view(item.id));if(item.comments.length)Icon.on(talk,'chat',String(item.comments.length));
     talk.className='face talk';talk.setAttribute('aria-label',item.comments.length?item.comments.length+' comments':canWrite()?'React or write a comment':'No comments');
     if(item.comments.length||canWrite())bar.append(talk);
     return bar;

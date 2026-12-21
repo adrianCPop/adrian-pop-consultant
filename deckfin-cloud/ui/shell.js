@@ -155,7 +155,7 @@ const Shell=(()=>{
     $('sharedTrips').hidden=!shared.length;
     $('sharedGrid').replaceChildren(...shared.map(a=>{
       const t=tile(a.name,'Shared by '+a.ownerName,a.access==='guest'?'You can look':'You are in the crew',()=>{location.assign(location.pathname+'?view='+encodeURIComponent(Together.viewKey(a)))});
-      t.querySelector('.tileArt').append(el('span','⛵'));return t;
+      t.querySelector('.tileArt').append(Icon.of('boat'));return t;
     }));
     // Samples and simulations never count, but they can still be opened.
     const samples=[...trips.filter(t=>!['GPX','Device'].includes(label(t).kind)),...(localRecord?[localRecord]:[])];

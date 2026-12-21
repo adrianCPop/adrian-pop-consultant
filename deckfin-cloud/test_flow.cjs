@@ -75,7 +75,7 @@ run('import, mark, share and keep',async({base,page})=>{
   const tick=skipper.$('prepareItems').querySelector('input[type=checkbox]');tick.checked=true;tick.dispatchEvent(new (win(skipper).Event)('change'));
   await until('ticked',()=>skipper.$('prepareItems').querySelector('.prepareLine.done'));
   const whoLine=skipper.$('prepareItems').querySelector('select');whoLine.value=whoLine.options[1].value;whoLine.dispatchEvent(new (win(skipper).Event)('change'));
-  await until('assigned',()=>/👤/.test(skipper.text('prepareItems')));
+  await until('assigned',()=>skipper.$('prepareItems').querySelector('.by .icon'));
   // Closing a list brings back the overview, with the new progress.
   skipper.$('closePrepare').click();await until('progress',()=>/1 of 1 done/.test(step('Tasks').textContent));
   const tab=async n=>{if(skipper.$('prepareDialog').open)skipper.$('closePrepare').click();step(n).click();await until(n,()=>skipper.$('prepareDialog').open&&skipper.text('prepareTitle')===n)};
@@ -108,7 +108,7 @@ run('import, mark, share and keep',async({base,page})=>{
     const c=ana.$('claimForm').elements;
     if(!i){assert.match(ana.text('nightHint'),/suggest/);c.role.value='Watch leader';c.night.value='0.75';c.notes.value='PRIVATE: I froze at the tack'}
     else assert.deepEqual([c.role.value,c.night.value,c.notes.value],['Watch leader','0.75','PRIVATE: I froze at the tack']);
-    ana.$('claimForm').requestSubmit();await until('saved',()=>!ana.$('claimDialog').open&&ana.text('myLog')==='In my logbook ✓');
+    ana.$('claimForm').requestSubmit();await until('saved',()=>!ana.$('claimDialog').open&&ana.text('myLog')==='In my logbook');
   }
   assert.equal((await (await fetch(new URL('api/trips',base),{headers:{Cookie:ana.jar.cookie}})).json()).length,before,'The track is not copied');
   ana.$('logbookTab').click();await until('logbook',()=>/PRIVATE: I froze/.test(ana.text('history')));
@@ -134,7 +134,7 @@ run('import, mark, share and keep',async({base,page})=>{
   skipper.$('manualForm').requestSubmit();
   await until('own entry offered',()=>!skipper.$('manualDialog').open&&skipper.$('claimDialog').open);
   assert.equal(skipper.$('claimForm').elements.miles.value,'25');assert.match(skipper.text('nightHint'),/Not recorded/);
-  skipper.$('claimForm').requestSubmit();await until('logged',()=>!skipper.$('claimDialog').open&&button(skipper,'itineraryList','In my logbook ✓'));
+  skipper.$('claimForm').requestSubmit();await until('logged',()=>!skipper.$('claimDialog').open&&button(skipper,'itineraryList','In my logbook'));
   assert.equal(skipper.text('itineraryTotal'),(gps+25).toFixed(2)+' NM · '+gps.toFixed(2)+' GPS + 25 logbook');
   assert.match(skipper.text('itineraryList'),/Masca – Las Galletas.*25 NM.*From logbook · no GPS/);assert.match(skipper.text('roomFacts'),/4 legs/);
   await until('No track is invented',()=>skipper.$('routes').querySelectorAll('.adventure .legLink').length===3);
@@ -143,7 +143,7 @@ run('import, mark, share and keep',async({base,page})=>{
   assert.ok(ana.$('addManual').hidden&&!button(ana,'itineraryList','Edit'));
   button(ana,'itineraryList','Add to my logbook').click();await until('claim',()=>ana.$('claimDialog').open);
   ana.$('claimForm').elements.notes.value='PRIVATE: seasick';ana.$('claimForm').requestSubmit();
-  await until('crew logged',()=>!ana.$('claimDialog').open&&button(ana,'itineraryList','In my logbook ✓'));
+  await until('crew logged',()=>!ana.$('claimDialog').open&&button(ana,'itineraryList','In my logbook'));
   for(const path of ['adventure?id='+id,'passport'])assert.doesNotMatch((await get(skipper.jar,path))[1],/seasick/);
   assert.doesNotMatch((await get(bob.jar,'passport'))[1],/Masca/);
   // A photo of that day belongs to the leg, without a place on the map.

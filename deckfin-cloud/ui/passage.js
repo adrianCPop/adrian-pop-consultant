@@ -39,9 +39,24 @@ const Passage=(()=>{
     pick.value=DIRS.includes(kept)?kept:'';
     const typed=pick.value?DIRS.indexOf(pick.value)*22.5:null;
     events=SailEvents.winded(points,found,ts=>wx?DeckLog.weatherAt(wx,ts)?.direction??typed:typed);
+    // Asked once for each leg, where there is a turn to name. The answer can be changed under Manoeuvres.
+    const asks=!archive&&!wx&&!kept&&found.some(e=>['port','starboard'].includes(e.type));$('windAsk').hidden=!asks;
+    if(asks){
+      const some=(n,t)=>n+' '+t+(n===1?'':'s'),all=SailEvents.options(points,found).filter(o=>o.tacks+o.gybes);
+      if(!all.length)$('windAsk').hidden=true;
+      $('windOptions').replaceChildren(...all.sort((a,b)=>a.unlikely-b.unlikely).map(o=>{
+        const b=button('',()=>wind(o.name));b.className='windOption';b.append(el('strong',o.name),el('span',[o.tacks?some(o.tacks,'tack'):'',o.gybes?some(o.gybes,'gybe'):''].filter(Boolean).join(', ')));
+        if(o.unlikely)b.append(el('small','Unlikely unless motoring: often straight into it'));return b;
+      }));
+    }
     const count=t=>events.filter(e=>e.type===t).length,lost=t=>{const v=events.filter(e=>e.type===t).map(e=>sailed?.turns.find(x=>x.index===e.index)?.lost).filter(Number.isFinite);return v.length>=3?', typically losing '+fmt(Metrics.median(v))+' kn':''};
     const some=n=>n===1?'':'s',known=events.some(e=>e.by==='wind');
+    $('windSaid').textContent=known||typed!==null&&!wx?'Wind '+(wx?'from the weather file':'from '+pick.value)+': '+count('tack')+' tack'+some(count('tack'))+' and '+count('gybe')+' gybe'+some(count('gybe'))+'.':'';
     $('windNote').textContent=known||typed!==null||wx?count('tack')+' tack'+some(count('tack'))+lost('tack')+' and '+count('gybe')+' gybe'+some(count('gybe'))+lost('gybe')+', by the wind '+(wx?'of the weather file':'you chose')+'. One direction for a whole leg is a simplification.':'';
+  }
+  function wind(v){
+    try{if(v)localStorage.setItem(windKey(),v);else localStorage.removeItem(windKey())}catch{msg('This browser does not allow saving the wind.')}
+    name();listEvents();
   }
   // The passage in plain words and its records, each with its place on the track.
   function story(){
@@ -130,7 +145,7 @@ const Passage=(()=>{
   function tick(i){
     const p=points[i];if(!p||!report)return;
     const light=Sailing.daylight(p.ts,p.lat,p.lon);
-    $('lightState').textContent=light?'☀ Daylight':'☾ Night';
+    Icon.on($('lightState'),light?'sun':'moon',light?'Daylight':'Night');
     const currentEvent=$('eventList').querySelector('[data-index="'+i+'"]');
     if(currentEvent!==activeEvent){
       activeEvent?.removeAttribute('aria-current');currentEvent?.setAttribute('aria-current','true');activeEvent=currentEvent;
@@ -157,7 +172,7 @@ const Passage=(()=>{
     };
     $('passageCard').onclick=()=>VoyageCard.download(profile,report).catch(msg);
     $('filterEvents').onchange=listEvents;
-    $('windFrom').onchange=()=>{try{const v=$('windFrom').value;if(v)localStorage.setItem(windKey(),v);else localStorage.removeItem(windKey())}catch{msg('This browser does not allow saving the wind.')}name();listEvents()};
+    $('windFrom').onchange=()=>wind($('windFrom').value||'-');$('windSkip').onclick=()=>wind('-');
     $('windBin').onchange=drawPolar;
     new ResizeObserver(drawPolar).observe($('polarGraph'));
     new ResizeObserver(()=>{if(!$('helm').hidden)tick(+$('scrub').value)}).observe($('helm'));

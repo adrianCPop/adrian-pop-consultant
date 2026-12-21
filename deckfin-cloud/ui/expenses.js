@@ -109,7 +109,7 @@ const Expenses=(()=>{
       if(x.mine||room.access==='owner'){
         const acts=el('div','','actions'),what=pay?'this payment':x.title;
         if(!pay&&!room.expenses.self?.ask){const e=button('Edit',()=>{edit(x);$('expenseForm').scrollIntoView({block:'nearest'});$('expenseForm').elements.title.focus()});e.setAttribute('aria-label','Edit '+what);acts.append(e)}
-        const del=button('✕',async()=>{if(confirm('Remove '+(pay?'this payment':'“'+x.title+'”')+'?'))await write('expense-delete',{expense:x.id},'Removed.')});
+        const del=Icon.on(button('',async()=>{if(confirm('Remove '+(pay?'this payment':'“'+x.title+'”')+'?'))await write('expense-delete',{expense:x.id},'Removed.')}),'close');
         del.setAttribute('aria-label','Remove '+what);acts.append(del);line.append(acts);
       }
       list.append(line);

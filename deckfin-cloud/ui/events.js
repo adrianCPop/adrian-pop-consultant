@@ -77,6 +77,15 @@ const SailEvents=(()=>{
       last={type,sweep,t};return {...e,type,by:'wind'};
     }).filter(e=>e.type!=='same');
   }
-  return {detect,winded};
+  // What each main direction would make of the turns, to help someone remember where the wind was.
+  // A leg sailed for long straight into a direction makes that direction unlikely, unless the engine was on.
+  function options(p,events){
+    const way=p.filter(q=>finite(q?.cog)&&finite(q.sog)&&q.sog>=2);
+    return ['N','NE','E','SE','S','SW','W','NW'].map((name,i)=>{
+      const wind=i*45,said=winded(p,events,()=>wind),count=t=>said.filter(e=>e.type===t).length;
+      return {name,wind,tacks:count('tack'),gybes:count('gybe'),unlikely:way.length>=20&&way.filter(q=>Math.abs(wrap(q.cog-wind))<30).length>.2*way.length};
+    });
+  }
+  return {detect,winded,options};
 })();
 if(typeof module!=='undefined')module.exports=SailEvents;

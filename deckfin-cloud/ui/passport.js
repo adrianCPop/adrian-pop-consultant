@@ -129,7 +129,7 @@ const Passport=(()=>{
     }));
     if(!mates.length)$('mates').append(el('p','Add the crew to a voyage to see the miles you share.','hint'));
     const countries=[...new Set(named.map(p=>p.place.country).filter(Boolean))],islands=[...new Set(named.map(p=>p.place.island).filter(Boolean))];
-    $('visited').replaceChildren(...countries.map(c=>el('span',flag(c)+' '+region(c),'visit')),...islands.map(i=>el('span','🏝 '+i,'visit')));
+    $('visited').replaceChildren(...countries.map(c=>el('span',flag(c)+' '+region(c),'visit')),...islands.map(i=>Icon.on(el('span','','visit'),'pin',i)));
     $('placeList').replaceChildren(...ports.map(p=>{
       const row=el('div','','placeRow'),text=el('div','');
       text.append(el('strong',p.place?.name||p.hint||'Unnamed stop'),el('small',[p.place?[p.place.island,p.place.country&&region(p.place.country)].filter(Boolean).join(', '):p.at.map(v=>v.toFixed(3)+'°').join(', '),p.visits.size+(p.visits.size===1?' voyage':' voyages')].filter(Boolean).join(' · ')));
@@ -289,7 +289,7 @@ const Passport=(()=>{
     b.hidden=!leg||room.access==='guest';
     if(b.hidden)return;
     const mine=data?.legs.find(l=>l.leg===leg.leg);
-    b.textContent=room.access==='owner'?'My private notes':mine?.log?'In my logbook ✓':'Add to my logbook';
+    if(room.access!=='owner'&&mine?.log)Icon.on(b,'check','In my logbook');else b.textContent=room.access==='owner'?'My private notes':'Add to my logbook';
     b.classList.toggle('primary',b.textContent==='Add to my logbook');
     if(!data&&!loading){loading=true;api('passport').then(d=>{data??=d;offer()}).catch(()=>{}).finally(()=>{loading=false})}
   }

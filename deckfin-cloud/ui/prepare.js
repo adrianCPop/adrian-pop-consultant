@@ -51,7 +51,7 @@ const Prepare=(()=>{
     }));
     if(at)box.querySelector('[data-list="'+at+'"]')?.focus({preventScroll:true});
   }
-  const SIGN={yes:'✓',maybe:'?',no:'✕'},NEXT={'':'yes',yes:'maybe',maybe:'no',no:''};
+  const SIGN={yes:'check',maybe:'',no:'close'},sign=(n,s)=>SIGN[s]?Icon.on(n,SIGN[s]):Object.assign(n,{textContent:s==='maybe'?'?':n.tagName==='BUTTON'?'·':''}),NEXT={'':'yes',yes:'maybe',maybe:'no',no:''};
   let room=null,list='tasks';
   const send=(name,data)=>api(name,{account:user.email,...(room.access==='owner'?{}:{host:room.owner}),id:room.id,...data});
   const can=()=>room&&room.access!=='guest';
@@ -71,15 +71,16 @@ const Prepare=(()=>{
       tick.type='checkbox';tick.checked=x.done;tick.disabled=!can();tick.setAttribute('aria-label',(x.done?'Done: ':'To do: ')+x.text);
       tick.onchange=()=>change(x,{done:tick.checked}).catch(e=>{tick.checked=x.done;msg(e)});
       const text=el('div','');text.append(el('span',x.text));
-      const info=[x.who&&'👤 '+x.who,x.done&&x.doneBy&&'✓ '+x.doneBy].filter(Boolean).join('  ');
-      if(info)text.append(el('small',info));
+      const info=el('small','');
+      for(const [icon,who] of [['person',x.who],['check',x.done&&x.doneBy]])if(who)info.append(Icon.on(el('span','','by'),icon,who));
+      if(info.children.length)text.append(info);
       line.append(tick,text);
       if(can()){
         const who=document.createElement('select');who.className='prepareWhoLine';who.setAttribute('aria-label','Who takes care of '+x.text);
         const names=[...new Set([...room.crew,x.who].filter(Boolean))];
         who.replaceChildren(new Option('Everyone',''),...names.map(n=>new Option(n,n)));who.value=x.who;
         who.onchange=()=>change(x,{who:who.value}).catch(e=>{who.value=x.who;msg(e)});line.append(who);
-        if(mayRemove(x)){const del=button('✕',()=>remove(x));del.className='linkish';del.setAttribute('aria-label','Remove '+x.text);line.append(del)}
+        if(mayRemove(x)){const del=Icon.on(button('',()=>remove(x)),'close');del.classList.add('linkish');del.setAttribute('aria-label','Remove '+x.text);line.append(del)}
       }
       box.append(line);
     }
@@ -100,15 +101,16 @@ const Prepare=(()=>{
       for(const d of all){
         const state=p.days[d]||'',cell=row.insertCell();cell.className='day '+state;
         if(p.mine&&can()){
-          const b=el('button',SIGN[state]||'·');b.type='button';b.setAttribute('aria-label',d+': '+(state||'not marked')+'. Change');
+          const b=sign(el('button',''),state);b.type='button';b.setAttribute('aria-label',d+': '+(state||'not marked')+'. Change');
           b.onclick=()=>mark(d,NEXT[state]).catch(msg);cell.append(b);
-        }else{cell.textContent=SIGN[state]||'';cell.setAttribute('aria-label',state||'not marked')}
+        }else{sign(cell,state);cell.setAttribute('aria-label',state||'not marked')}
       }
     }
     const sum=body.insertRow(),th=el('th','Can sail');th.scope='row';sum.append(th);
     for(const d of all)sum.insertCell().textContent=String(room.availability.filter(p=>p.sailing&&p.days[d]==='yes').length);
     const wrap=el('div','','prepareScroll');wrap.append(table);
-    box.append(wrap,el('p',can()?'Tap your days: ✓ yes, ? maybe, ✕ no.':'','hint'));
+    const key=el('p',can()?'Tap your days: ':'','hint');if(can())key.append(Icon.of('check'),' yes, ? maybe, ',Icon.of('close'),' no.');
+    box.append(wrap,key);
   }
   async function mark(d,state){room=await send('prepare-days',{days:{[d]:state||null}});draw()}
 

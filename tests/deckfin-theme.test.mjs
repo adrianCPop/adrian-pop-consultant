@@ -28,9 +28,12 @@ test('controls over a cover photo are readable, whatever the theme',()=>{
     for(const text of ['text','muted','teal'])assert.ok(Theme.contrast(v[text],v[surface])>=4.5,text+' on '+surface);
   }
 });
-test('symbols that phones draw as emoji ask for their text form',()=>{
-  for(const name of fs.readdirSync(new URL('../deckfin-cloud/ui/',import.meta.url)).filter(n=>/\.(js|html)$/.test(n))){
-    const text=fs.readFileSync(new URL('../deckfin-cloud/ui/'+name,import.meta.url),'utf8');
-    assert.doesNotMatch(text,/[↕↗▶](?!\uFE0E)/,name);
+test('the interface draws icons, never emoji or picture symbols',()=>{
+  const dir=new URL('../deckfin-cloud/ui/',import.meta.url),Icon=require('../deckfin-cloud/ui/icons.js');
+  for(const name of fs.readdirSync(dir).filter(n=>/\.(js|html|css)$/.test(n))){
+    // The five reactions are stored under these characters; Gallery draws an icon for each.
+    const text=fs.readFileSync(new URL(name,dir),'utf8').replace(/const FACES=.*/,'').replace(/const flag=text.*/,'');
+    assert.equal(text.replace(/[©®™]/g,'').match(/[↑↓↕↗↻⛶✓✕▶❚☀☾⛵❤]|\p{Extended_Pictographic}/u)?.[0],undefined,name);
+    for(const [,icon] of text.matchAll(/data-icon="(\w+)"/g))assert.ok(Icon.names.includes(icon),icon);
   }
 });

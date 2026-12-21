@@ -252,7 +252,7 @@ function summary(){
     }):el('div',''),b=el('b','');
     if(showPeak){cell.title='Jump to peak speed';cell.className='peak'}
     value(b,v,u);
-    cell.append(el('small',name+(showPeak?' ↗︎':'')),b);$('totals').append(cell);
+    const said=el('small',name);if(showPeak)said.append(' ',Icon.of('out'));cell.append(said,b);$('totals').append(cell);
   }
   $('coverage').textContent=points.length.toLocaleString('en-US')+' samples · '+Object.keys(a.stats).length+' channels';
 }
@@ -343,13 +343,13 @@ function render(){
   }
 }
 $('details').ontoggle=render;
-function stop(){clearInterval(timer);timer=null;$('play').textContent='▶︎ Play'}
+function stop(){clearInterval(timer);timer=null;Icon.on($('play'),'play','Play')}
 function seek(index){stop();$('scrub').value=index;render()}
 $('play').onclick=()=>{
   if(timer){stop();return}
   if(+$('scrub').value===points.length-1)seek(0);
   let t=profile.time[+$('scrub').value],last=performance.now();
-  $('play').textContent='Ⅱ Pause';
+  Icon.on($('play'),'pause','Pause');
   timer=setInterval(()=>{
     const now=performance.now();t+=(now-last)*Number($('rate').value);last=now;
     const i=nearest(profile.time,t);if(+$('scrub').value!==i){$('scrub').value=i;render()}
@@ -519,18 +519,28 @@ function basemap(g,w,h,ox,oy,level=zoom,enabled=$('tiles').checked,marine=false)
     }
   }
 }
-// The Deckfin sailboat from the logo, upright, its bow (the jib side) turned east or west with the course.
-const BOAT=typeof Path2D==='undefined'?null:{sails:new Path2D('M1 22 17 2v17zm19-19 11 19-11-3z'),hull:new Path2D('M0 24h34l-6 4H5z')};
+// The Deckfin sailboat, always upright: raked bow and small jib in front, big mainsail and flat stern behind, wake after it.
+// It faces east or west; the pointer outside shows the exact course.
+const BOAT=typeof Path2D==='undefined'?null:{
+  hull:new Path2D('M-15 4.500L18.500 2.500C16 9 11 12.500 4 12.500H-9.500C-13 12.500-14.500 9-15 4.500z'),stripe:new Path2D('M-14.600 7.200L16.200 5.300'),
+  main:new Path2D('M-1-18.500C-8.500-10-12.500-4-13 1.800H-1z'),jib:new Path2D('M1.800-14.500C7.500-9 12-4 14.500.900L1.800 1.600z'),
+  mast:new Path2D('M.300-20V3'),wake:new Path2D('M-18 11.500q-3.500-2-7 0M-20 14.800q-4-1.800-8 .200')};
 function drawBoat(g,x,y,course,size=1){
-  g.save();g.translate(x,y);
-  g.fillStyle='#ffffff55';g.beginPath();g.arc(0,0,21*size,0,Math.PI*2);g.fill();
-  if(!BOAT){g.restore();return}
-  const west=Number.isFinite(course)&&((course%360)+360)%360>180;
-  g.scale((west?-1:1)*.95*size,.95*size);g.translate(-17,-16);
-  g.lineJoin='round';g.lineWidth=2.4;g.strokeStyle='#0d3b66';
-  g.stroke(BOAT.sails);g.fillStyle='#ffffff';g.fill(BOAT.sails);
-  g.stroke(BOAT.hull);g.fillStyle='#1f6fd1';g.fill(BOAT.hull);
-  g.beginPath();g.moveTo(17,2);g.lineTo(17,24);g.lineWidth=1.6;g.stroke();
+  if(!BOAT)return;
+  const known=Number.isFinite(course),west=known&&((course%360)+360)%360>180;
+  g.save();g.translate(x,y);g.scale(size,size);g.lineJoin=g.lineCap='round';g.setLineDash([]);
+  if(known){
+    g.save();g.rotate(course*Math.PI/180);g.beginPath();g.moveTo(0,-35);g.lineTo(6.5,-25.5);g.lineTo(0,-28);g.lineTo(-6.5,-25.5);g.closePath();
+    g.lineWidth=4;g.strokeStyle='#ffffff';g.stroke();g.fillStyle='#d9480f';g.fill();g.restore();
+  }
+  g.translate(0,1.5);g.scale(west?-1:1,1);
+  // A white edge instead of a disc keeps it clear of any map colour.
+  g.lineWidth=5;g.strokeStyle='#ffffff';for(const k of ['hull','main','jib'])g.stroke(BOAT[k]);
+  g.lineWidth=2.6;g.strokeStyle='#ffffff';g.stroke(BOAT.wake);g.lineWidth=1.3;g.strokeStyle='#1f6fd1';g.stroke(BOAT.wake);
+  g.lineWidth=1.3;g.strokeStyle='#0d3b66';
+  g.fillStyle='#ffffff';g.fill(BOAT.main);g.stroke(BOAT.main);g.fillStyle='#8cc4f5';g.fill(BOAT.jib);g.stroke(BOAT.jib);
+  g.fillStyle='#1f6fd1';g.fill(BOAT.hull);g.stroke(BOAT.hull);g.strokeStyle='#ffffff';g.stroke(BOAT.stripe);
+  g.lineWidth=1.8;g.strokeStyle='#0d3b66';g.stroke(BOAT.mast);
   g.restore();
 }
 function drawMap(){
@@ -864,7 +874,7 @@ function repaint(){
   if(Passport.visible())Passport.repaint();
   if(!views.hidden){$('routes').replaceChildren();Adventures.render($('routes'),lastRows,$('tripFilter')?.value);drawAtlas();Route.draw()}
 }
-Theme.mount(repaint);
+Icon.mount();Theme.mount(repaint);
 Shell.mount();
 if($('passage'))Passage.mount();
 if($('planDialog'))Planner.mount();
