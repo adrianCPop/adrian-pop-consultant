@@ -68,7 +68,7 @@ class H(BaseHTTPRequestHandler):
   self.send_response(status)
   if status!=304:self.send_header('Content-Type',kind);self.send_header('Content-Length',str(len(data)))
   self.send_header('Cache-Control',cache);self.send_header('X-Content-Type-Options','nosniff');self.send_header('X-Frame-Options','DENY');self.send_header('Referrer-Policy','no-referrer')
-  self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org https://t1.openseamap.org; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+  self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org https://t1.openseamap.org https://tiles.emodnet-bathymetry.eu https://ows.emodnet-bathymetry.eu; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
   for k,v in headers:self.send_header(k,v)
   self.end_headers();self.wfile.write(data)
  def err(self,n,msg):self.send(n,{'error':msg})

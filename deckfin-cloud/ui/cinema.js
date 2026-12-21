@@ -70,7 +70,7 @@ const Cinema=(()=>{
     center=!center||calm()?target.slice():[center[0]+(target[0]-center[0])*.12,center[1]+(target[1]-center[1])*.12];
     if(Math.abs(target[0]-center[0])>.01)center=target.slice();
     const scale=256*2**level,ox=center[0]*scale-w/2,oy=center[1]*scale-h/2,xy=(lat,lon)=>{let [x,y]=proj(lat,lon);x+=Math.round(center[0]-x);return [x*scale-ox,y*scale-oy]};
-    basemap(g,w,h,ox,oy,level,$('cinemaTiles').checked,false);
+    basemap(g,w,h,ox,oy,level,$('cinemaTiles').checked);
     // Night falls where and when the sun set on the voyage.
     const night=!s.typed&&!Sailing.daylight(s.ts,s.lat,s.lon);dark+=((night?.5:0)-dark)*(calm()?1:.05);
     if(dark>.01){g.fillStyle='rgba(3,10,32,'+dark.toFixed(3)+')';g.fillRect(0,0,w,h)}

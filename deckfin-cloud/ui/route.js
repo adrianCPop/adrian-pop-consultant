@@ -74,7 +74,7 @@ const Route=(()=>{
     const {pen:g,w,h}=surface($('routeMap'));if(!w||!h)return;
     if(!fitted){fit();fitted=true}
     const {ox,oy}=frame(),at=placed();
-    basemap(g,w,h,ox,oy,level,$('routeTiles').checked,marineOn('routeTiles'));
+    basemap(g,w,h,ox,oy,level,$('routeTiles').checked,layersOn('routeTiles'));
     g.lineJoin=g.lineCap='round';
     if(at.length>1){
       g.beginPath();at.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));

@@ -13,17 +13,46 @@ const {until,open,tiny,assert}=require('./ui_harness.cjs');
     await until('room',()=>!owner.$('room').hidden&&owner.text('roomTitle')==='Winter in the Canaries');
     assert.match(owner.text('roomMeta'),/Only you/);
     const ow=owner.$('atlas').ownerDocument.defaultView;
-    const OldImage=ow.Image;for(const id of ['atlasTiles','tiles','passportTiles']){
-      const layer=owner.$(id+'Marine'),base=owner.$(id);
-      assert.equal(layer.checked,false);
-      layer.click();assert.equal(base.checked,true);
-      const urls=[];ow.Image=class {set src(url){urls.push(url)}};
-      ow.eval("cache.clear();basemap($('atlas').getContext('2d'),100,100,0,0,8,true,$('"+id+"Marine').checked)");
-      assert.equal(urls.length,2);assert.match(urls[1],/openseamap.org\/seamark\/8\/0\/0.png/);
-      base.click();assert.equal(layer.checked,false);assert.equal(layer.disabled,true);
+    // Marine and Depth lie over the map tiles, each with its own credit, and never without them.
+    const OldImage=ow.Image;for(const id of ['atlasTiles','tiles','passportTiles','routeTiles']){
+      const marine=owner.$(id+'Marine'),depth=owner.$(id+'Depth'),base=owner.$(id);
+      const urls=(level=8,x=0,y=0)=>{const seen=[];ow.Image=class {set src(url){seen.push(url)}};ow.eval("cache.clear();basemap($('atlas').getContext('2d'),100,100,"+x+","+y+","+level+",true,layersOn('"+id+"'))");return seen};
+      if(!base.checked)base.click();
+      assert.equal(marine.checked,false);assert.equal(depth.checked,false);
+      assert.deepEqual(urls(),['https://tile.openstreetmap.org/8/0/0.png']);
+      marine.click();assert.equal(base.checked,true);
+      assert.deepEqual(urls().slice(1),['https://t1.openseamap.org/seamark/8/0/0.png']);
+      assert.equal(owner.$(id+'Source').hidden,false);assert.equal(owner.$(id+'DepthSource').hidden,true);
+      depth.click();assert.equal(owner.$(id+'DepthSource').hidden,false);
+      assert.match(owner.text(id+'DepthSource'),/EMODnet.*CC BY 4\.0.*not for navigation/i);
+      const all=urls();assert.equal(all.length,4);
+      assert.equal(all[1],'https://tiles.emodnet-bathymetry.eu/latest/mean_atlas_land/web_mercator/8/0/0.png');
+      assert.match(all[3],/seamark/);
+      // The lines are asked for the same square as the tile they lie on.
+      const q=new URL(urls(10,464*256+10,428*256+10)[2]);assert.equal(q.host,'ows.emodnet-bathymetry.eu');assert.equal(q.searchParams.get('LAYERS'),'emodnet:contours');
+      const box=q.searchParams.get('BBOX').split(',').map(Number),side=2*20037508.342789244/1024;
+      [-20037508.342789244+464*side,20037508.342789244-429*side,-20037508.342789244+465*side,20037508.342789244-428*side].forEach((v,i)=>assert.ok(Math.abs(v-box[i])<.01,i+' '+box[i]));
+      // Far out the lines would run into one band. The relief stays.
+      assert.deepEqual(urls(6).filter(u=>/wms/.test(u)),[]);assert.equal(urls(6).length,3);assert.equal(urls(7).length,4);
+      // Relief ends at 15 levels, seamarks at 17: above that a parent is cropped.
+      const deep=urls(18,120000*256,110000*256);assert.match(deep[1],/web_mercator\/15\/15000\/13750\.png/);assert.match(deep[3],/seamark\/17\/60000\/55000/);
+      base.click();for(const x of [marine,depth]){assert.equal(x.checked,false);assert.equal(x.disabled,true)}
+      assert.equal(owner.$(id+'DepthSource').hidden,true);assert.deepEqual([...ow.eval("layersOn('"+id+"')")],[]);
       base.click();
     }
+    // A square that failed is asked for again later, not at once.
+    {
+      let late,tries=0;const wait=ow.setTimeout;ow.setTimeout=(f,ms)=>ms===10000?(late=f,0):wait(f,ms);
+      ow.Image=class {set src(_){tries++;this.onerror()}};
+      const draw=()=>ow.eval("basemap($('atlas').getContext('2d'),100,100,0,0,8,true,[])");
+      ow.eval('cache.clear()');draw();draw();assert.equal(tries,1);late();draw();assert.equal(tries,2);ow.setTimeout=wait;
+    }
     ow.Image=OldImage;
+    // During a release the new script can meet the page from before it, without the new switch.
+    const previous=await page({},'',h=>h.replace(/<label[^>]*><input type="checkbox" id="\w+Depth"> Depth<\/label>/g,'').replace(/<span id="\w+DepthSource" hidden>.*?navigation<\/span>/g,''));
+    assert.equal(previous.$('tilesDepth'),null);assert.equal(previous.$('tilesDepthSource'),null);
+    await until('old page runs',()=>!previous.$('auth').hidden);await previous.auth('adrian');
+    await until('old page signed in',()=>!previous.$('boatCrew').disabled);
     owner.$('routes').querySelector('.shareAdventure').click();
     await until('dialog',()=>owner.$('accessDialog').open);
     const form=owner.$('accessForm').elements;

@@ -217,7 +217,7 @@ async function select(t,preserve=false){
   if(!preserve)stop();
   if(!preserve){
     $('tiles').checked=!archive&&t.source!=='local'&&cloudTiles;
-    marineOn('tiles');$('attribution').hidden=!$('tiles').checked;
+    layersOn('tiles');$('attribution').hidden=!$('tiles').checked;
   }
   current=t;points=result;profile=analyse(points);
   const {kind,title}=label(t);
@@ -459,7 +459,7 @@ new ResizeObserver(drawChart).observe(chart);
 
 const c=$('canvas'),cache=new Map();
 let cloudTiles=!archive;
-$('atlasTiles').checked=cloudTiles;marineOn('atlasTiles');$('atlasCredit').hidden=!cloudTiles;
+$('atlasTiles').checked=cloudTiles;layersOn('atlasTiles');$('atlasCredit').hidden=!cloudTiles;
 let zoom=10,center=[.45,.42],coords=[],followFit=true;
 const proj=(lat,lon)=>[(lon+180)/360,(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2];
 function setupMap(refit){
@@ -475,22 +475,33 @@ function fit(from=0,to=coords.length-1){
   const sx=(c.clientWidth-64)/Math.max(right-left,.000001),sy=(c.clientHeight-95)/Math.max(bottom-top,.000001);
   zoom=Math.max(1,Math.min(18,Math.floor(Math.log2(Math.max(1,Math.min(sx,sy))/256))));
 }
-function marineOn(id){
-  const check=$(id+'Marine'),base=$(id);
-  if(!check)return false;
-  check.disabled=!base.checked;
-  if(!base.checked)check.checked=false;
-  $(id+'Source').hidden=!check.checked;
-  return check.checked;
+// What can lie over the map tiles, in drawing order. A square above the last level of a layer is cropped from its parent.
+// Below its first level a layer is left out: there the depth lines run into one white band.
+const LAYERS={
+  map:{last:19,url:(z,x,y)=>'https://tile.openstreetmap.org/'+z+'/'+x+'/'+y+'.png'},
+  relief:{last:15,blend:'multiply',url:(z,x,y)=>'https://tiles.emodnet-bathymetry.eu/latest/mean_atlas_land/web_mercator/'+z+'/'+x+'/'+y+'.png'},
+  depths:{first:7,last:18,url:(z,x,y)=>'https://ows.emodnet-bathymetry.eu/wms?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=emodnet:contours&STYLES=&FORMAT=image/png&TRANSPARENT=true&SRS=EPSG:3857&WIDTH=256&HEIGHT=256&BBOX='+square(z,x,y)},
+  sea:{last:17,url:(z,x,y)=>'https://t1.openseamap.org/seamark/'+z+'/'+x+'/'+y+'.png'}};
+// The corners of a tile in web Mercator metres: west, south, east, north.
+function square(z,x,y){const edge=20037508.342789244,side=2*edge/2**z;return [x*side-edge,edge-(y+1)*side,(x+1)*side-edge,edge-y*side].map(v=>v.toFixed(3)).join()}
+// The layers switched on over the tiles of one map. Without tiles there are none. Each shows its own credit.
+function layersOn(id){
+  const base=$(id),on=[];
+  for(const [name,credit,layers] of [['Depth','DepthSource',['relief','depths']],['Marine','Source',['sea']]]){
+    const check=$(id+name);if(!check)continue;
+    check.disabled=!base.checked;
+    if(!base.checked)check.checked=false;
+    $(id+credit).hidden=!check.checked;
+    if(check.checked)on.push(...layers);
+  }
+  return on;
 }
 for(const id of ['tiles','atlasTiles','passportTiles','routeTiles']){
-  const toggle=$(id+'Marine');
-  if(!toggle)continue;
-  toggle.checked=false;
-  toggle.onchange=()=>{marineOn(id);$(id).onchange?.()};
-  $(id).addEventListener('change',()=>marineOn(id));
+  if(!$(id+'Marine'))continue;
+  for(const name of ['Marine','Depth']){const toggle=$(id+name);if(!toggle)continue;toggle.checked=false;toggle.onchange=()=>{layersOn(id);$(id).onchange?.()}}
+  $(id).addEventListener('change',()=>layersOn(id));
 }
-function basemap(g,w,h,ox,oy,level=zoom,enabled=$('tiles').checked,marine=false){
+function basemap(g,w,h,ox,oy,level=zoom,enabled=$('tiles').checked,over=[]){
   g.fillStyle=Theme.pick('#0c2431','#dceaec');g.fillRect(0,0,w,h);
   g.strokeStyle=Theme.pick('#1b3a47','#c6d9dd');g.lineWidth=1;g.beginPath();
   for(let x=-(ox%48);x<w;x+=48){g.moveTo(x,0);g.lineTo(x,h)}
@@ -501,20 +512,21 @@ function basemap(g,w,h,ox,oy,level=zoom,enabled=$('tiles').checked,marine=false)
   for(let x=Math.floor(ox/256);x<=Math.floor((ox+w)/256);x++){
     for(let y=Math.max(0,Math.floor(oy/256));y<=Math.min(n-1,Math.floor((oy+h)/256));y++){
       const dx=Math.round(x*256-ox),dy=Math.round(y*256-oy);
-      for(const sea of marine?[false,true]:[false]){
-        // The seamark set ends at 18 levels. Crop a parent at higher zoom.
-        const z=sea?Math.min(level,17):level,ratio=2**(level-z),size=256/ratio;
-        const col=(x%n+n)%n;
-        const key=(sea?'sea/':'map/')+z+'/'+Math.floor(col/ratio)+'/'+Math.floor(y/ratio);
+      for(const name of ['map',...over]){
+        const layer=LAYERS[name];if(level<layer.first)continue;
+        const z=Math.min(level,layer.last),ratio=2**(level-z),size=256/ratio;
+        const col=(x%n+n)%n,at=[z,Math.floor(col/ratio),Math.floor(y/ratio)],key=name+'/'+at.join('/');
         let img=cache.get(key);
         if(!img){
-          if(cache.size>=Math.max(360,4*(2+w/256)*(2+h/256)))cache.delete(cache.keys().next().value);
-          img=new Image();img.referrerPolicy='origin';
+          if(cache.size>=Math.max(360,(1+Object.keys(LAYERS).length)*(2+w/256)*(2+h/256)))cache.delete(cache.keys().next().value);
+          img=new Image();img.referrerPolicy=name==='map'||name==='sea'?'origin':'no-referrer';
           img.onload=()=>{if($('cinema')&&Cinema.visible()){Cinema.redraw();return}if($('routeMap')&&Route.visible()){Route.draw();return}if($('passport')&&Passport.onMap())Passport.map();else if(views&&!views.hidden)drawAtlas();else drawMap()};
-          img.src=(sea?'https://t1.openseamap.org/seamark/':'https://tile.openstreetmap.org/')+key.slice(4)+'.png';
+          // A picture that did not come is asked for again at a later drawing, not at every one.
+          img.onerror=()=>setTimeout(()=>{if(cache.get(key)===img)cache.delete(key)},10000);
+          img.src=layer.url(...at);
           cache.set(key,img);
         }
-        if(img.complete&&img.naturalWidth)g.drawImage(img,col%ratio*size,y%ratio*size,size,size,dx,dy,256,256);
+        if(img.complete&&img.naturalWidth){g.globalCompositeOperation=layer.blend||'source-over';g.drawImage(img,col%ratio*size,y%ratio*size,size,size,dx,dy,256,256);g.globalCompositeOperation='source-over'}
       }
     }
   }
@@ -546,7 +558,7 @@ function drawBoat(g,x,y,course,size=1){
 function drawMap(){
   const {pen:g,w,h}=surface(c);if(!w||!h)return;
   const scale=256*2**zoom,ox=center[0]*scale-w/2,oy=center[1]*scale-h/2;
-  basemap(g,w,h,ox,oy,zoom,!!points.length&&$('tiles').checked,marineOn('tiles'));
+  basemap(g,w,h,ox,oy,zoom,!!points.length&&$('tiles').checked,layersOn('tiles'));
   if(!points.length)return;
   const idx=+$('scrub').value,X=i=>coords[i][0]*scale-ox,Y=i=>coords[i][1]*scale-oy;
   g.lineJoin='round';g.lineCap='round';
@@ -678,7 +690,7 @@ function drawAtlas(){
   const units=$('atlasTiles').checked?256*2**level:scale*2**(level-base);
   const [mx,my]=atlasView.center||[(a.left+a.right)/2,(a.top+a.bottom)/2],ox=mx*units-w/2,oy=my*units-h/2;
   atlasView.units=units;atlasView.level=level;atlasView.base=base;atlasView.at=[mx,my];
-  basemap(g,w,h,ox,oy,level,$('atlasTiles').checked,marineOn('atlasTiles'));
+  basemap(g,w,h,ox,oy,level,$('atlasTiles').checked,layersOn('atlasTiles'));
   g.lineJoin=g.lineCap='round';
   a.lines.forEach((paths,i)=>{
     const color=routeColor(i);

@@ -238,7 +238,7 @@ const Passport=(()=>{
     if(!onPage()||!data)return;
     const {pen:g,w,h}=surface(canvas());if(!w||!h)return;
     const scale=256*2**zoomTo,ox=middle[0]*scale-w/2,oy=middle[1]*scale-h/2,on=$('passportTiles').checked;
-    basemap(g,w,h,ox,oy,zoomTo,on,marineOn('passportTiles'));
+    basemap(g,w,h,ox,oy,zoomTo,on,layersOn('passportTiles'));
     const at=([lat,lon])=>{let [x,y]=proj(lat,lon);x+=Math.round(middle[0]-x);return [x*scale-ox,y*scale-oy]};
     g.lineJoin=g.lineCap='round';
     data.legs.forEach((l,i)=>{
@@ -465,7 +465,7 @@ const Passport=(()=>{
     $('printCv').onclick=()=>{document.body.classList.add('cvPrint');window.print()};
     window.addEventListener('afterprint',()=>document.body.classList.remove('cvPrint'));
     $('logCsv').onclick=()=>download('deckfin-logbook.csv','text/csv','\ufeff'+csv(data.legs));
-    const c=canvas();$('passportTiles').checked=cloudTiles;marineOn('passportTiles');$('passportCredit').hidden=!cloudTiles;
+    const c=canvas();$('passportTiles').checked=cloudTiles;layersOn('passportTiles');$('passportCredit').hidden=!cloudTiles;
     $('passportTiles').onchange=()=>{$('passportCredit').hidden=!$('passportTiles').checked;map()};
     const step=d=>{zoomTo=Math.max(0,Math.min(16,zoomTo+d));map()};
     $('worldIn').onclick=()=>step(1);$('worldOut').onclick=()=>step(-1);$('worldFit').onclick=()=>{fitMap();map()};

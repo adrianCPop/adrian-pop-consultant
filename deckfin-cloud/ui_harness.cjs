@@ -11,9 +11,9 @@ async function until(what,test){
   for(let i=0;i<200;i++){let v;try{v=test()}catch{}if(v)return v;await new Promise(r=>setTimeout(r,20))}
   assert.fail('Timed out: '+what);
 }
-async function open(base,jar={},suffix=''){
+async function open(base,jar={},suffix='',markup=x=>x){
   const calls=[];
-  const dom=new JSDOM(html,{url:base+suffix,runScripts:'dangerously',pretendToBeVisual:true,virtualConsole:new (require('jsdom').VirtualConsole)(),beforeParse(w){
+  const dom=new JSDOM(markup(html),{url:base+suffix,runScripts:'dangerously',pretendToBeVisual:true,virtualConsole:new (require('jsdom').VirtualConsole)(),beforeParse(w){
     w.ResizeObserver=class{observe(){}};w.HTMLElement.prototype.scrollIntoView=()=>{};
     w.HTMLCanvasElement.prototype.getContext=()=>ctx;w.confirm=()=>true;
     w.HTMLDialogElement.prototype.showModal=function(){this.open=true};

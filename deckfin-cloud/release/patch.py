@@ -5,6 +5,10 @@ import sys
 
 CLOUD = re.compile(r'(?m)^[ \t]*location\s+\^~\s+/deckfin/cloud/\s*\{')
 PATH = re.compile(r'/etc/nginx/(?:nginx\.conf|conf\.d/[A-Za-z0-9_-][A-Za-z0-9_.-]*\.conf)')
+# The map layers of the interface. The service sends the same list.
+IMAGES = "img-src 'self' data: https://tile.openstreetmap.org https://t1.openseamap.org https://tiles.emodnet-bathymetry.eu https://ows.emodnet-bathymetry.eu;"
+EARLIER = ("img-src 'self' data: https://tile.openstreetmap.org;",
+           "img-src 'self' data: https://tile.openstreetmap.org https://t1.openseamap.org;")
 EXACT = re.compile(r'(?m)^[ \t]*location\s+=\s+/deckfin/cloud/(?:cloud\.(?:css|js))?\s*\{')
 
 def detect(dump):
@@ -36,29 +40,28 @@ def patched(source):
         add_header X-Content-Type-Options "nosniff" always;
         add_header X-Frame-Options "DENY" always;
         add_header Referrer-Policy "no-referrer" always;
-        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org https://t1.openseamap.org; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; {IMAGES} connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
     }}''')
     return source[:match.start()]+'    '+'\n    '.join(parts)+'\n'+source[match.start():]
 
-def marine(source):
+def layers(source):
     """Update only image sources inside the three existing Deckfin UI locations."""
     matches=list(EXACT.finditer(source))
     if len(matches)!=3:
         raise SystemExit('Unexpected Cloud locations. No changes made.')
-    old="img-src 'self' data: https://tile.openstreetmap.org;"
-    new=old[:-1]+" https://t1.openseamap.org;"
     for match in reversed(matches):
         a,b=match.end(),source.index('}',match.end())
         body=source[a:b]
-        if '{' in body or 'root /opt/deckfin-ui;' not in body or body.count(old)+body.count(new)!=1:
+        found=[p for p in (IMAGES,*EARLIER) if p in body]
+        if '{' in body or 'root /opt/deckfin-ui;' not in body or len(found)!=1 or body.count('img-src')!=1:
             raise SystemExit('Unexpected Cloud image policy. No changes made.')
-        source=source[:a]+body.replace(old,new)+source[b:]
+        source=source[:a]+body.replace(found[0],IMAGES)+source[b:]
     return source
 
 if __name__=='__main__':
     if sys.argv[1:] == ['--detect']:
         print(detect(sys.stdin.read()))
-    elif sys.argv[1]=="--marine":
-        Path(sys.argv[3]).write_text(marine(Path(sys.argv[2]).read_text()))
+    elif sys.argv[1]=="--layers":
+        Path(sys.argv[3]).write_text(layers(Path(sys.argv[2]).read_text()))
     else:
         Path(sys.argv[2]).write_text(patched(Path(sys.argv[1]).read_text()))

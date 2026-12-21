@@ -72,7 +72,7 @@ if [[ -f upgrade ]]; then
   grep -Fq 'root /opt/deckfin-ui;' original-nginx.conf
   (cat activity.sha; sha256sum original-nginx.conf prior-landing.html | sed "s|  original-nginx.conf$|  $conf|;s|  prior-landing.html$|  $web/index.html|") |
     docker run --rm -i --network none -w /opt/deckfin-ui --entrypoint sha256sum "$before" -c -
-  python3 patch.py --marine original-nginx.conf nginx.conf
+  python3 patch.py --layers original-nginx.conf nginx.conf
   chmod 644 original/cloud.{html,css,js}
 else
   docker exec "$id" test ! -e /opt/deckfin-ui || { echo 'Existing UI directory found. No changes applied.';exit 1; }

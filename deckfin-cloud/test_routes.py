@@ -3,15 +3,25 @@ import unittest
 from release.patch import patched, detect
 
 class Routes(unittest.TestCase):
-    def test_marine_upgrade_only_touches_cloud_csp(self):
-        from release.patch import marine
-        provider=' https://t1.openseamap.org'
+    def test_layer_upgrade_only_touches_cloud_csp(self):
+        from release.patch import layers
+        marine,depth=' https://t1.openseamap.org',' https://tiles.emodnet-bathymetry.eu https://ows.emodnet-bathymetry.eu'
         new=patched('server {\nlocation ^~ /deckfin/cloud/ { proxy_pass http://cloud; }\n}')
-        self.assertEqual(new.count(provider),3)
+        self.assertEqual(new.count(marine+depth+';'),3)
         extra='\n# img-src https://tile.openstreetmap.org;'
-        self.assertEqual(marine(new.replace(provider,'')+extra),new+extra)
-        self.assertEqual(marine(new),new)
-        with self.assertRaises(SystemExit):marine('server {}')
+        for old in (new,new.replace(depth,''),new.replace(marine+depth,'')):self.assertEqual(layers(old+extra),new+extra)
+        with self.assertRaises(SystemExit):layers(new.replace(depth,' https://example.invalid'))
+        with self.assertRaises(SystemExit):layers('server {}')
+
+    def test_the_service_and_nginx_allow_the_same_pictures(self):
+        import re
+        from pathlib import Path
+        from release.patch import IMAGES
+        here=Path(__file__).parent
+        self.assertIn(IMAGES,(here/'service/server.py').read_text())
+        hosts=set(re.findall(r'https://[a-z0-9.-]+',IMAGES))
+        used=set(re.findall(r"url:[^\n]*?(https://[a-z0-9.-]+)",(here/'ui/cloud.js').read_text()))
+        self.assertEqual(hosts,used)
 
     def test_detect_live_config_and_ignore_stock_or_commented_locations(self):
         for path in ('/etc/nginx/nginx.conf','/etc/nginx/conf.d/site.conf','/etc/nginx/conf.d/default.conf'):

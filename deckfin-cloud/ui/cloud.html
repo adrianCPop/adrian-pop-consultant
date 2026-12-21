@@ -53,9 +53,9 @@
       <div id="atlasMap">
         <canvas id="atlas" aria-label="Recorded routes, north up. Open the legs of a trip to replay a voyage."></canvas>
         <div class="basemap"><label><input type="checkbox" id="atlasTiles"> Map tiles</label>
-          <label title="Show seamarks. Shares the viewed area with OpenSeaMap. For review only."><input type="checkbox" id="atlasTilesMarine"> Marine</label><span id="plannedKey" hidden><i></i> Planned</span></div>
+          <label title="Show seamarks. Shares the viewed area with OpenSeaMap. For review only."><input type="checkbox" id="atlasTilesMarine"> Marine</label><label title="Show depth lines and the sea floor. Shares the viewed area with EMODnet. Water shallower than 50 m is not marked. Not for navigation."><input type="checkbox" id="atlasTilesDepth"> Depth</label><span id="plannedKey" hidden><i></i> Planned</span></div>
         <div class="tools"><button id="atlasFit" type="button">Fit</button><button id="atlasMinus" type="button" aria-label="Zoom out">−</button><button id="atlasPlus" type="button" aria-label="Zoom in">+</button></div>
-        <span id="atlasCredit" hidden><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a><span id="atlasTilesSource" hidden> · <a href="https://openseamap.org/en/imprint" target="_blank" rel="noopener">OpenSeaMap</a> <a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC BY-SA 2.0</a></span></span>
+        <span id="atlasCredit" hidden><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a><span id="atlasTilesSource" hidden> · <a href="https://openseamap.org/en/imprint" target="_blank" rel="noopener">OpenSeaMap</a> <a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC BY-SA 2.0</a></span><span id="atlasTilesDepthSource" hidden> · Depths in metres: <a href="https://emodnet.ec.europa.eu/en/bathymetry" target="_blank" rel="noopener">EMODnet Bathymetry</a> <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, not for navigation</span></span>
       </div>
     <section id="itinerary" aria-labelledby="itineraryTitle" hidden>
       <div class="sidehead"><h2 id="itineraryTitle">Legs</h2><details class="menu" id="legAdd"><summary>+ Add leg</summary><div><button id="addGpxLeg">From a GPS file</button><button id="addManual">Without GPS</button></div></details></div>
@@ -81,9 +81,9 @@
       <p id="routeMsg" class="hint" role="status"></p><p id="routeEmpty" class="hint" hidden></p>
       <div id="routeBody"><p id="routeHelp" class="hint">Tap the map to add the next point. Drag a point to move it, or tap the line to add one in between.</p>
       <div class="routeGrid"><div id="routeFrame"><canvas id="routeMap" aria-label="Planned route. The points are also in the list."></canvas>
-        <div class="basemap"><label><input type="checkbox" id="routeTiles"> Map tiles</label><label title="Show seamarks. Shares the viewed area with OpenSeaMap. For review only."><input type="checkbox" id="routeTilesMarine"> Marine</label></div>
+        <div class="basemap"><label><input type="checkbox" id="routeTiles"> Map tiles</label><label title="Show seamarks. Shares the viewed area with OpenSeaMap. For review only."><input type="checkbox" id="routeTilesMarine"> Marine</label><label title="Show depth lines and the sea floor. Shares the viewed area with EMODnet. Water shallower than 50 m is not marked. Not for navigation."><input type="checkbox" id="routeTilesDepth"> Depth</label></div>
         <div class="tools"><button id="routeFit" type="button">Fit</button><button id="routeMinus" type="button" aria-label="Zoom out">−</button><button id="routePlus" type="button" aria-label="Zoom in">+</button></div>
-        <span id="routeCredit"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a><span id="routeTilesSource" hidden> · <a href="https://openseamap.org/en/imprint" target="_blank" rel="noopener">OpenSeaMap</a> <a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC BY-SA 2.0</a></span></span></div>
+        <span id="routeCredit"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a><span id="routeTilesSource" hidden> · <a href="https://openseamap.org/en/imprint" target="_blank" rel="noopener">OpenSeaMap</a> <a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC BY-SA 2.0</a></span><span id="routeTilesDepthSource" hidden> · Depths in metres: <a href="https://emodnet.ec.europa.eu/en/bathymetry" target="_blank" rel="noopener">EMODnet Bathymetry</a> <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, not for navigation</span></span></div>
       <div class="routeSide"><div class="routeSum"><strong id="routeTotal"></strong><label>at <input id="routeSpeed" type="number" min="0.5" max="40" step="0.5" inputmode="decimal" aria-label="Planned speed in knots"> kn</label></div>
         <ol id="routeList"></ol>
         <form id="routeAdd"><input id="routeWhere" placeholder="38°31.8′N 28°37.2′W" aria-label="Add a point by its position" autocomplete="off"><button>Add position</button></form></div></div>
@@ -93,7 +93,7 @@
         <p class="hint">Model forecast by <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>, up to 16 days ahead and less certain with every day. Before you sail, use an official marine forecast.</p></section>
       <p class="hint">Straight lines between points, for planning only. They do not know about land, depth, tide or weather. Plan and navigate with official charts.</p></div></section>
     <section id="prepareSection" aria-label="Prepare"><div id="prepareHub"></div></section>
-    <p class="hint mapNote">Map tiles share the viewed area with OpenStreetMap. Marine adds OpenSeaMap seamarks where available, for review only.</p>
+    <p class="hint mapNote">Map tiles share the viewed area with OpenStreetMap. Marine adds OpenSeaMap seamarks where available, for review only. Depth adds the sea floor and depth lines from EMODnet, mostly around Europe and only from 50 m down: shallow water is not marked. Never navigate by it.</p>
   </section>
   <section id="passport" aria-label="Logbook and passport" hidden>
     <p id="passportMsg" class="hint" role="status"></p>
@@ -117,9 +117,9 @@
     <p class="hint">Everything in your Logbook, counted once. GPS miles are estimates until you confirm a voyage.</p>
     <div id="passportWorld"><canvas id="passportMap" aria-label="Map of all your voyages, north up"></canvas>
       <div class="basemap"><label><input type="checkbox" id="passportTiles"> Map tiles</label>
-          <label title="Show seamarks. Shares the viewed area with OpenSeaMap. For review only."><input type="checkbox" id="passportTilesMarine"> Marine</label></div>
+          <label title="Show seamarks. Shares the viewed area with OpenSeaMap. For review only."><input type="checkbox" id="passportTilesMarine"> Marine</label><label title="Show depth lines and the sea floor. Shares the viewed area with EMODnet. Water shallower than 50 m is not marked. Not for navigation."><input type="checkbox" id="passportTilesDepth"> Depth</label></div>
       <div class="tools"><button id="worldFit">Fit</button><button id="worldOut" aria-label="Zoom out">−</button><button id="worldIn" aria-label="Zoom in">+</button></div>
-      <span id="passportCredit"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a><span id="passportTilesSource" hidden> · <a href="https://openseamap.org/en/imprint" target="_blank" rel="noopener">OpenSeaMap</a> <a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC BY-SA 2.0</a></span></span></div>
+      <span id="passportCredit"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a><span id="passportTilesSource" hidden> · <a href="https://openseamap.org/en/imprint" target="_blank" rel="noopener">OpenSeaMap</a> <a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC BY-SA 2.0</a></span><span id="passportTilesDepthSource" hidden> · Depths in metres: <a href="https://emodnet.ec.europa.eu/en/bathymetry" target="_blank" rel="noopener">EMODnet Bathymetry</a> <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, not for navigation</span></span></div>
     <div class="passportGrid">
       <section><h3>Records</h3><div id="recordList" class="tiles"></div></section>
       <section><h3>Sailed together</h3><div id="mates"></div></section>
@@ -155,11 +155,11 @@
         <div id="map">
           <canvas id="canvas" aria-label="Voyage map"></canvas>
           <div class="basemap"><label><input type="checkbox" id="tiles"> Map tiles</label>
-          <label title="Show seamarks. Shares the viewed area with OpenSeaMap. For review only."><input type="checkbox" id="tilesMarine"> Marine</label></div>
+          <label title="Show seamarks. Shares the viewed area with OpenSeaMap. For review only."><input type="checkbox" id="tilesMarine"> Marine</label><label title="Show depth lines and the sea floor. Shares the viewed area with EMODnet. Water shallower than 50 m is not marked. Not for navigation."><input type="checkbox" id="tilesDepth"> Depth</label></div>
           <div class="tools"><button id="fit">Fit</button><button id="minus" aria-label="Zoom out">−</button><button id="plus" aria-label="Zoom in">+</button></div>
           <div class="mapkey" id="routeKey"><i></i> Travelled <i></i> Ahead</div>
           <div class="mapkey" id="speedKey" hidden></div>
-          <span id="attribution" hidden><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a><span id="tilesSource" hidden> · <a href="https://openseamap.org/en/imprint" target="_blank" rel="noopener">OpenSeaMap</a> <a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC BY-SA 2.0</a></span></span>
+          <span id="attribution" hidden><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a><span id="tilesSource" hidden> · <a href="https://openseamap.org/en/imprint" target="_blank" rel="noopener">OpenSeaMap</a> <a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC BY-SA 2.0</a></span><span id="tilesDepthSource" hidden> · Depths in metres: <a href="https://emodnet.ec.europa.eu/en/bathymetry" target="_blank" rel="noopener">EMODnet Bathymetry</a> <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, not for navigation</span></span>
         </div>
         <div class="replay" id="playBar" hidden>
           <button id="play" class="primary" data-icon="play">Play</button>
@@ -311,7 +311,7 @@
         <section id="instruments"><div class="sidehead"><h3>Instruments</h3><span class="hint" id="coverage"></span></div><div id="sensors"></div></section>
         <details id="details" hidden><summary>Black Box events &amp; targets at cursor</summary><pre id="frame"></pre></details>
       </section>
-      <p class="hint">For review only. Enabling map tiles shares the viewed map area with OpenStreetMap and, if Marine is on, OpenSeaMap.</p>
+      <p class="hint">For review only. Enabling map tiles shares the viewed map area with OpenStreetMap and, if they are on, with OpenSeaMap (Marine) and EMODnet (Depth). Depth lines start at 50 m, so shallow water is not marked. Never navigate by them.</p>
     </article>
   </div>
 <section id="settingsPage" aria-labelledby="settingsTitle" hidden>

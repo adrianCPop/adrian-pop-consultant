@@ -435,7 +435,7 @@ input{accent-color:var(--teal)}
 .basemap label{display:flex;align-items:center;gap:3px;cursor:pointer}
 .basemap input{margin:0}
 #attribution,#atlasCredit,#passportCredit{max-width:calc(100% - 12px);text-align:right;font-size:10px}
-#map:has(#tilesMarine:checked) .mapkey{bottom:42px}
+#map:has(:is(#tilesMarine,#tilesDepth):checked) .mapkey{bottom:42px}
 @media(max-width:540px){.basemap{align-items:flex-start;flex-direction:column;gap:6px;padding:7px}}
 .passageSummary{padding:14px 0}.passageSummary summary{cursor:pointer;font-weight:700;color:var(--teal)}#passageReview .sidehead{padding:10px 0;border-bottom:1px solid var(--border);font-size:13px}
 #passport .pageTitle{font-size:clamp(28px,4vw,42px);letter-spacing:-1.2px}#logbookTotals{margin:16px 0}
@@ -591,3 +591,6 @@ input{accent-color:var(--teal)}
 .weatherScroll{overflow:auto;max-width:100%;max-height:60vh}.weatherTable{border-collapse:collapse;font-size:14px;width:100%;font-variant-numeric:tabular-nums}.weatherTable :is(th,td){text-align:left;padding:7px 8px;border-bottom:1px solid var(--border);white-space:nowrap}.weatherDay th{padding-top:14px;color:var(--muted);font-size:13px}.weatherTable button{min-height:30px;padding:3px 8px}.windArrow{width:18px;height:18px;vertical-align:-4px;fill:none;stroke:var(--teal);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 #routeWeather{margin:18px 0}#routeWeather label{display:flex;align-items:center;gap:8px;flex-wrap:wrap}#wxState:empty,#routeSky:empty{display:none}
 .aiTurn+.aiTurn{border-top:1px solid var(--border);padding-top:14px;margin-top:14px}#aiTalk .aiAsked{margin:0 0 10px auto;width:fit-content;max-width:88%;padding:9px 13px;border-radius:14px 14px 4px 14px;background:var(--raise);font-weight:600}#aiTalk .hint{font-size:12px}#aiIdeas{display:flex;flex-wrap:wrap;gap:8px}#aiIdeas[hidden]{display:none}#aiIdeas button{border-radius:18px;font-weight:500}#askForm{margin-top:14px;border-top:1px solid var(--border);padding-top:14px}#aiPlain p{font-size:13px;margin:6px 0}#askForm details details{margin:8px 0}
+/* The legend of the replay map stays above its credits, which grow with every layer. */
+#map:has(#tilesMarine:checked):has(#tilesDepth:checked) .mapkey{bottom:42px}@media(max-width:700px){#map:has(#tilesMarine:checked):has(#tilesDepth:checked) .mapkey{bottom:62px}}
+#map.big .mapkey{bottom:calc(178px + env(safe-area-inset-bottom))!important}

@@ -110,7 +110,7 @@ class Release(unittest.TestCase):
             if mode.startswith('upgrade'):
                 from release.patch import patched
                 original=patched(original)
-                if mode!='upgrade-js':original=original.replace(' https://t1.openseamap.org','')
+                if mode!='upgrade-js':original=original.replace(' https://tiles.emodnet-bathymetry.eu https://ows.emodnet-bathymetry.eu','')
                 assets=root/'opt/deckfin-ui'
                 assets.mkdir()
                 for f in ('cloud.html','cloud.css','cloud.js'):(assets/f).write_text('v3-'+f)

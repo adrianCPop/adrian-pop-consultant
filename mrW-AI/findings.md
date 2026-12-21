@@ -236,3 +236,8 @@ More on a leg and + Add leg opened at the bottom of the page on phones, out of s
 **Date** 2026-12-21
 
 After the trip got its own pages, photos could only be added under the form in Memories, and the owner could not find it. Put the few things people do with a trip, such as adding photos, on its header, and let them lead to the place where the result appears. The same person read raw JSON to learn what is sent to a model: say it in words first.
+
+### FINDING-31: Look at a map layer before adding it
+**Date** 2026-12-21
+
+EMODnet's prettiest tiles carry no figures, its colourful ones hide the coast, and its lines turn into a white band below zoom 7. Only drawing the candidates over the real base map in several places and zooms showed that relief multiplied into it, with lines on top, was the useful one. Write down what the data leaves out as well: its first line is at 50 m, exactly where a skipper starts to care. And a new control must be optional for the script, because during a release the new script can meet the previous page.

@@ -182,7 +182,9 @@ Run the printed service/restore.sh command on the VPS to revert both parts of th
 
 On an adventure with a shared cover, its owner can select Reposition cover, drag the image or use the sliders and save. The two percentages are stored per photo. The original JPEG stays untouched.
 
-The optional Marine switch overlays OpenSeaMap seamarks on OpenStreetMap in the overview, replay and Passport. Turning off tiles also disables Marine. Enabling either layer requests the viewed area from its provider. OpenSeaMap coverage varies. This is a review tool. OpenSeaMap tiles are CC BY-SA 2.0. See https://openseamap.org/en/imprint.
+The optional Marine switch overlays OpenSeaMap seamarks on OpenStreetMap in the overview, replay, planned route and Passport. Turning off tiles also disables Marine. Enabling either layer requests the viewed area from its provider. OpenSeaMap coverage varies. This is a review tool. OpenSeaMap tiles are CC BY-SA 2.0. See https://openseamap.org/en/imprint.
+
+The optional Depth switch works the same way with EMODnet Bathymetry (CC BY 4.0, not for navigation): a shaded sea floor multiplied into the map tiles (`latest/mean_atlas_land`, levels to 15, z/x/y) and depth lines with figures from its WMS (`emodnet:contours`). The lines appear from zoom level 7 and start at 50 m, so shallow water is not marked, and coverage is mostly European. All layers are listed in `LAYERS` in ui/cloud.js. A new provider also has to be added to the image policy in service/server.py and to `IMAGES` in release/patch.py, with the earlier policy kept in `EARLIER`; a test compares the three. OpenCPN is a program, not a chart source; the charts sold for it are encrypted for its plugin and cannot be shown on a web page. A GPX export can be opened there.
 
 In Passport, confirmed tidal miles are split by length. An entered LOA takes priority. For a missing LOA only confirm Under 24 m when verified. The batch action updates up to 100 unknown historical entries at a time without changing their tidal status. The passage log shows its own recorded entries. Passport includes historical and shared records and applies overlap checks.
 
