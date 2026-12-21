@@ -100,7 +100,7 @@ const Passage=(()=>{
     }));
     // Practice tracks are not sailing, and an open file stays on the device.
     $('askLeg').hidden=archive||!user||!current||!['GPX','Device'].includes(label(current).kind)||!said.length;
-    $('askLeg').onclick=()=>{const log=logOf(current);Ai.open({id:'leg '+tripKey(current),name:label(current).title,legs:[{metrics:sailed,wind:windFacts(),said:Metrics.findings(points,sailed).map(f=>f.text),from:log?.from,to:log?.to}],boat:{model:log?.boatModel,length:log?.boatLength}})};
+    $('askLeg').onclick=()=>{const log=logOf(current);Ai.open({id:'leg '+tripKey(current),name:label(current).title,legs:[{metrics:sailed,wind:windFor(current,points),said:Metrics.findings(points,sailed).map(f=>f.text),from:log?.from,to:log?.to}],boat:{model:log?.boatModel,length:log?.boatLength}})};
   }
   function show(part,text,at=part.start){
     stop();anchor=part.start;pinned=part.end;document.querySelector('#legTabs [data-leg=charts]').click();
@@ -124,10 +124,14 @@ const Passage=(()=>{
       list.append(b);
     }
   }
-  // Only when someone said where the wind came from, or chose the estimate.
-  function windFacts(){
-    const from=$('windFrom').value;if(!from)return null;const n=t=>events.filter(e=>e.type===t).length;
-    return {from:from==='wx'?'a weather model, hour by hour':from,source:from==='wx'?'model estimate, can be wrong near land':'said by the sailor, one direction for the whole leg',possible_tacks:n('tack'),possible_gybes:n('gybe')};
+  // Only when someone said where the wind came from, or chose the estimate. Also for a leg that is not open.
+  function windFor(t,pts){
+    const own='.'+(user?.email||'')+'.'+tripKey(t)+(t.source==='local'?'.'+pts[0]?.ts:'');let v=winds.get('deckfin.wind'+own)||'',table=null;
+    try{v||=localStorage.getItem('deckfin.wind'+own)||'';if(v==='wx')table=Weather.hourly(JSON.parse(localStorage.getItem('deckfin.sky'+own))||[])}catch{}
+    if(v==='wx'&&!table&&same(t,current))table=wx;
+    const from=DIRS.indexOf(v);if(from<0&&!table)return null;
+    const named=SailEvents.winded(pts,SailEvents.detect(pts),ts=>table?DeckLog.weatherAt(table,ts)?.direction??null:from*22.5),n=k=>named.filter(e=>e.type===k).length;
+    return {from:table?'a weather model, hour by hour':v,source:table?'model estimate, can be wrong near land':'said by the sailor, one direction for the whole leg',possible_tacks:n('tack'),possible_gybes:n('gybe')};
   }
   function lossOf(e){const t=sailed?.turns.find(t=>t.index===e.index);return t&&t.lost!==null?' · −'+t.lost.toFixed(1)+' kn'+(t.recovery?', back in '+Math.round(t.recovery)+' s':''):''}
   function drawPolar(){
@@ -550,5 +554,5 @@ const Passage=(()=>{
       }catch(err){$('logMsg').textContent=err.message}finally{e.target.value=''}
     };
   }
-  return {sky:()=>sky,mount,repaint:drawPolar,open,tick,sync,groupOf,logOf,updateInvites,store,tripKey,boatFields,applyBoat,loadLog,showProgress};
+  return {sky:()=>sky,windFor,mount,repaint:drawPolar,open,tick,sync,groupOf,logOf,updateInvites,store,tripKey,boatFields,applyBoat,loadLog,showProgress};
 })();

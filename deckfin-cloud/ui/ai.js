@@ -21,7 +21,7 @@ const Ai=(()=>{
         wind:l.wind||undefined,what_stands_out:l.said?.length?l.said:undefined};
       return Object.fromEntries(Object.entries(out).filter(([,v])=>v!==undefined));
     };
-    return {source:'GPS track only. course_wander_deg is the typical deviation from the average course over 5 min.',
+    return {source:'GPS track. Only the field wind, where present, comes from elsewhere and says from where. course_wander_deg is the typical deviation from the average course over 5 min.',
       ...(places&&(boat.model||boat.length)?{boat:[boat.model,boat.length?boat.length+' m':''].filter(Boolean).join(', ')}:{}),legs:legs.map(one)};
   }
   // The same figures in words, for whoever does not read JSON.
@@ -41,10 +41,22 @@ const Ai=(()=>{
   }
 
   // This browser's settings and answers, for this account only. ----------------------------------
-  const EMPTY=()=>({keys:{},models:{},answers:{},pending:{}});
+  const EMPTY=()=>({keys:{},models:{},answers:{},pending:{},tried:{}});
   const slot=()=>'deckfin.ai.'+user.email;
-  const read=()=>{try{const v=JSON.parse(localStorage.getItem(slot()));return v&&typeof v==='object'?{...EMPTY(),...v}:EMPTY()}catch{return EMPTY()}};
-  function write(v){try{localStorage.setItem(slot(),JSON.stringify(v));return true}catch{return false}}
+  const read=()=>{try{const v=JSON.parse(localStorage.getItem(slot()));if(!v||typeof v!=='object')return EMPTY();
+    const s={...EMPTY(),...v};
+    // Whatever has an answer was analysed, also after that answer had to make room.
+    for(const [k,a] of Object.entries(s.answers))s.tried[k]??={at:a.at||0,why:''};
+    return s;
+  }catch{return EMPTY()}};
+  // When the browser is full, the oldest conversations make room for the one being kept.
+  function write(v,keep){
+    for(;;){
+      try{localStorage.setItem(slot(),JSON.stringify(v));return true}catch{}
+      const old=Object.entries(v.answers).filter(([k])=>k!==keep).sort((a,b)=>a[1].at-b[1].at)[0];if(!old)return false;
+      delete v.answers[old[0]];
+    }
+  }
   const provider=()=>{const s=read();return PROVIDERS[s.provider]?s.provider:'anthropic'};
   const ready=()=>{const s=read(),p=provider();return !!(s.keys[p]&&s.models[p])};
   const chosen=()=>{const s=read(),p=provider();return s.models[p]?.name||''};
@@ -100,11 +112,26 @@ const Ai=(()=>{
     subject=s;const id=s.id;
     $('aiFor').textContent=s.name;$('aiQuestion').value='';$('aiPlaces').checked=false;
     $('aiLanguage').value=read().language||(/^ro/.test(navigator.language||'')?'ro':'en');
-    $('aiIdeas').replaceChildren(...IDEAS[id.startsWith('trip ')?'trip':'leg'].map(q=>{const b=button(q,()=>{$('aiQuestion').value=q;return begin(q)});b.type='button';return b}));
+    $('aiIdeas').replaceChildren(...IDEAS[id.startsWith('trip ')?'trip':'leg'].map(q=>{const b=button(q,()=>begin(q));b.type='button';return b}));
     preview();draw();$('aiDialog').showModal();
+    collect();
     // Asked before the page was closed or reloaded: the answer may be waiting.
     const w=waiting(id);if(w&&!running.has(id))finish(id,w);
-    else if(!w&&ready()&&!running.has(id)&&!talk(id).length&&read().auto!==false)begin('').catch(msg);
+    else automatic();
+  }
+  // By itself only the first time. What failed or was lost may have been billed, so trying again is the person's choice.
+  // An answer asked for before a reload is fetched for its own trip, whatever is open now.
+  function collect(){const s=read();for(const k of Object.keys(s.pending))if(k!==subject.id&&!running.has(k)&&waiting(k))finish(k,waiting(k)).catch(msg)}
+  function automatic(){
+    const s=read(),id=subject.id;
+    if(!ready()||running.has(id)||talk(id).length||s.auto===false||s.tried[id]||other())return;
+    begin('',false,true).catch(msg);
+  }
+  const other=()=>{const s=read(),x=[...running].find(k=>k!==subject.id)||Object.keys(s.pending).find(k=>k!==subject.id&&waiting(k));return x?s.pending[x]?.name||'Another trip':''};
+  function idle(){
+    const s=read(),was=s.tried[subject.id],wait=other();
+    if(wait)return 'The analysis of '+wait+' is still running. This one can start after it.';
+    return was&&!talk(subject.id).length?(was.why||'This was analysed before, but the answer is no longer kept in this browser.')+' Tap Analyse to ask again. The provider bills it again.':'';
   }
   function draw(){
     if(!subject)return;
@@ -112,7 +139,7 @@ const Ai=(()=>{
     $('aiSetup').hidden=has;$('askForm').hidden=!has;$('aiUsing').textContent=has?PROVIDERS[provider()][0]+' · '+chosen():'';
     $('askAi').disabled=busy;$('askAi').textContent=busy?'Thinking…':turns.length?'Ask':'Analyse';$('aiAskLabel').textContent=turns.length?'Ask about it':'Your question, if you have one';
     $('aiIdeas').hidden=busy||!turns.length;$('aiAgain').hidden=!turns.length||busy;
-    $('aiState').textContent=busy?(turns.length?'Thinking about your question…':'Analysing. This can take a minute or two.')+' You can close this window; the answer waits here.':'';
+    $('aiState').textContent=busy?(turns.length?'Thinking about your question…':'Analysing. This can take a minute or two.')+' You can close this window; the answer waits here.':idle();
     const box=$('aiTalk');box.replaceChildren(...turns.map((t,i)=>{
       const part=el('section','','aiTurn');if(t.question)part.append(el('p',t.question,'aiAsked'));
       let list=null;
@@ -126,14 +153,17 @@ const Ai=(()=>{
     }));
   }
   const start=e=>{e.preventDefault();return begin($('aiQuestion').value.trim())};
-  async function begin(question,fresh=false){
+  async function begin(question,fresh=false,alone=false){
     const s=read(),p=provider(),id=subject.id,language=$('aiLanguage').value;
     if(running.has(id)||!ready())return;
     // Asked already in another tab or before a reload: wait for that answer first.
     const asked=waiting(id);if(asked)return finish(id,asked);
     const before=fresh?[]:talk(id);if(before.length&&!question){$('aiQuestion').focus();return}
     // The number is chosen here and kept first. If the reply gets lost, the same answer is found again, not paid twice.
-    const job=crypto.randomUUID(),w={job,question,fresh,at:Date.now()};s.language=language;s.pending[id]=w;write(s);
+    const job=crypto.randomUUID(),w={job,question,fresh,name:subject.name,at:Date.now(),before:s.tried[id]||null};s.language=language;s.pending[id]=w;s.tried[id]={at:Date.now(),why:''};
+    s.tried=Object.fromEntries(Object.entries(s.tried).sort((a,b)=>b[1].at-a[1].at).slice(0,300));
+    // Without room for its number a lost answer would be paid again. Then only a tap starts one.
+    if(!write(s,id)&&alone){$('aiState').textContent='This browser has no room to keep an answer. Tap Analyse to get one for as long as the page is open.';return}
     // The first analysis and the latest questions; what lies between makes no difference to the next one.
     const history=before.length>6?[before[0],...before.slice(-5)]:before;
     await finish(id,w,()=>api('ai-start',{account:user.email,job,provider:p,key:s.keys[p],model:s.models[p].id,facts:send(),question,language,history:history.map(t=>({question:t.question,answer:t.text}))}));
@@ -147,10 +177,18 @@ const Ai=(()=>{
       if(begin)try{await begin()}catch(err){lost=err}
       await wait(id,w,lost);
       if(subject?.id===id&&$('aiQuestion').value.trim()===(w.question||''))$('aiQuestion').value='';
+      if(held.has(id))error='The answer is kept only until you close the page: this browser has no room for it.';
     }catch(err){error=err.message;over=!err.later}
     running.delete(id);if(gone)return;
-    const s=read();if(over&&s.pending[id]?.job===job){delete s.pending[id];write(s)}
-    if(subject?.id===id&&$('aiDialog').open){draw();if(error)$('aiState').textContent=error;else $('aiTalk').lastElementChild?.scrollIntoView({block:'start'})}else if(error)msg(error);
+    const s=read();
+    if(over&&s.pending[id]?.job===job){
+      delete s.pending[id];
+      // Refused because another one is running: nothing was asked, so nothing was tried.
+      if(/still running|Several analyses/.test(error)){if(w.before)s.tried[id]=w.before;else delete s.tried[id]}else if(s.tried[id]&&!talk(id).length)s.tried[id].why=error;
+      write(s,id);
+    }
+    if(subject?.id===id&&$('aiDialog').open){draw();if(error)$('aiState').textContent=error;else $('aiTalk').lastElementChild?.scrollIntoView({block:'start'})}
+    else{if(error)msg(error);if(subject&&$('aiDialog').open){draw();automatic()}}
   }
   async function wait(id,w,lost){
     const job=w.job;    let missed=0;
@@ -170,9 +208,10 @@ const Ai=(()=>{
       if(r.state==='running')continue;
       if(r.state==='failed')throw Error(r.error);
       if(gone)return;
-      const turn={question:w.question||'',text:r.text,cut:r.cut,model:r.model,read:r.read,wrote:r.wrote,at:Date.now()},answer={turns:[...(w.fresh?[]:talk(id)),turn].slice(-20),at:Date.now()},s=read();
+      if(talk(id).some(t=>t.job===job))return; // Another tab kept it already.
+      const turn={job,question:w.question||'',text:r.text,cut:r.cut,model:r.model,read:r.read,wrote:r.wrote,at:Date.now()},all=[...(w.fresh?[]:talk(id)),turn],answer={turns:all.length>20?[all[0],...all.slice(-19)]:all,at:Date.now()},s=read();
       s.answers[id]=answer;s.answers=Object.fromEntries(Object.entries(s.answers).sort((a,b)=>b[1].at-a[1].at).slice(0,40));
-      if(write(s))held.delete(id);else held.set(id,answer);
+      if(write(s,id))held.delete(id);else held.set(id,answer);
       return;
     }
   }
@@ -183,7 +222,7 @@ const Ai=(()=>{
     $('aiRefresh').onclick=()=>{const s=read(),p=provider();note('Asking for the models…');models(p,s.keys[p]).then(()=>settings('Up to date.'),note)};
     $('askForm').onsubmit=e=>start(e).catch(msg);$('aiPlaces').onchange=preview;
     $('aiAgain').onclick=()=>{if(confirm('Start a new analysis? The answers so far are replaced once it is ready.'))return begin('',true).catch(msg)};
-    $('aiAuto').onchange=()=>{const s=read();s.auto=$('aiAuto').checked;write(s)};
+    $('aiAuto').onchange=()=>{const s=read();s.auto=$('aiAuto').checked;if(!write(s)){$('aiAuto').checked=!s.auto;note('This browser has no room to remember that.')}};
     $('closeAi').onclick=()=>$('aiDialog').close();
     $('aiToAccount').onclick=$('aiChange').onclick=()=>{$('aiDialog').close();Shell.account();$('aiBox').open=true;$('aiBox').scrollIntoView({block:'start'})};
   }

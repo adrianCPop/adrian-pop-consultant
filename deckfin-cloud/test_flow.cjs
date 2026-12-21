@@ -257,6 +257,32 @@ run('import, mark, share and keep',async({base,page})=>{
   big.click();back();await until('map closed by Back',()=>!frame.classList.contains('big'));assert.equal(at(),'trip');
   big.click();assert.ok(skipper.$('viewTabs').hasAttribute('inert')&&!frame.closest('[inert]'));skipper.$('accountTab').onclick();assert.ok(!frame.classList.contains('big')&&!skipper.$('viewTabs').hasAttribute('inert'),'Another page closes it');
 
+  // What failed is not asked again by itself, and a second tab does not store an answer twice.
+  const opened=async()=>{ana.$('askTrip').click();await new Promise(r=>setTimeout(r,60))},kept=()=>JSON.parse(store.getItem(slot)),trip0=()=>Object.keys(kept().answers)[0];
+  {const v=kept(),k=trip0();v.answers={};v.pending={};v.tried={[k]:{at:Date.now(),why:'The model ran out of room.'}};store.setItem(slot,JSON.stringify(v));let asks=0;const go=win(ana).fetch;win(ana).fetch=(...a)=>{if(/ai-start/.test(a[0]))asks++;return go(...a)};
+    for(let i=0;i<3;i++){await opened();assert.match(ana.text('aiState'),/ran out of room.*Tap Analyse.*bills it again/);ana.$('closeAi').click()}
+    assert.equal(asks,0);await opened();ana.$('askForm').requestSubmit();await until('asked by hand',()=>ana.$('aiTalk').querySelectorAll('.aiTurn').length===1&&!ana.$('askAi').disabled);assert.equal(asks,1);ana.$('closeAi').click();
+    const w=kept(),turn=w.answers[k].turns[0];w.pending={[k]:{job:turn.job,question:'',at:Date.now()}};store.setItem(slot,JSON.stringify(w));await opened();await until('same answer',()=>!ana.$('askAi').disabled&&!kept().pending[k]);assert.equal(kept().answers[k].turns.length,1);ana.$('closeAi').click();
+    // A browser without room: the answer is shown and nothing is started again unasked.
+    const x=kept();x.answers={};x.tried={};store.setItem(slot,JSON.stringify(x));asks=0;const proto=win(ana).Storage.prototype,set=proto.setItem;proto.setItem=()=>{throw Error('full')};await opened();assert.match(ana.text('aiState'),/no room/);assert.equal(asks,0);proto.setItem=set;ana.$('closeAi').click();win(ana).fetch=go}
+
+  // Dropped to make room, or refused after a failure: neither starts by itself again.
+  {const ai=id=>win(ana).eval(`Ai.open({id:'${id}',name:'${id}',legs:[{metrics:Metrics.analyse(points)}],boat:{}})`),v=kept();let asks=0,busy=false;const go=win(ana).fetch;
+    win(ana).fetch=async(...a)=>{if(/ai-start/.test(a[0])){asks++;if(busy)return {ok:false,status:409,json:async()=>({error:'Another analysis is still running. Wait for it to finish.'})}}return go(...a)};
+    v.answers={old:{text:'Old answer',cut:false,model:'m',read:1,wrote:1,at:1}};v.tried={failed:{at:2,why:'The model ran out of room.'}};v.pending={};for(let i=0;i<39;i++)v.answers['x'+i]={turns:[{question:'',text:'t',cut:false,model:'m',read:1,wrote:1,at:5+i}],at:5+i};store.setItem(slot,JSON.stringify(v));
+    ai('new one');await until('forty-first',()=>kept().answers['new one']&&!ana.$('askAi').disabled);assert.ok(!kept().answers.old);ana.$('closeAi').click();
+    ai('old');assert.match(ana.text('aiState'),/no longer kept.*bills it again/);assert.equal(asks,1);ana.$('closeAi').click();
+    ai('failed');busy=true;ana.$('askForm').requestSubmit();await until('refused',()=>!ana.$('askAi').disabled&&/still running/.test(ana.text('aiState')));busy=false;ana.$('closeAi').click();ai('failed');assert.match(ana.text('aiState'),/ran out of room/);assert.equal(asks,2);ana.$('closeAi').click();
+    // Asked before a reload for another trip: fetched while this one is open.
+    const job='0a1b2c3d-0000-4000-8000-000000000009',w=kept();w.pending={elsewhere:{job,question:'',name:'Elsewhere',at:Date.now()}};w.tried.failed={at:1,why:'x'};store.setItem(slot,JSON.stringify(w));
+    await go('api/ai-start',{method:'POST',headers:{'Content-Type':'application/json','X-Deckfin':'1'},body:JSON.stringify({account:'ana@example.invalid',job,provider:'anthropic',key:'sk-synthetic-0123456789',model:'claude-opus-5-5',facts:{},question:'',language:'en'})});
+    ai('failed');await until('collected',()=>kept().answers.elsewhere);ana.$('closeAi').click();win(ana).fetch=go}
+
+  // A second analysis opened while the first one runs says so, costs nothing and starts when the first is done.
+  {const ai=code=>win(ana).eval(code),of=id=>`Ai.open({id:'${id}',name:'${id}',legs:[{metrics:Metrics.analyse(points)}],boat:{}})`;
+    ai(of('leg one'));assert.equal(ana.$('askAi').disabled,true);ana.$('closeAi').click();ai(of('leg two'));assert.match(ana.text('aiState'),/The analysis of leg one is still running/);
+    await until('second starts by itself',()=>kept().answers['leg one']&&kept().answers['leg two']&&!ana.$('askAi').disabled);assert.equal(kept().answers['leg one'].turns.length,1);assert.equal(kept().answers['leg two'].turns.length,1);ana.$('closeAi').click()}
+
   // Photos can be added from the top of the trip, by the crew too.
   assert.equal(ana.$('heroPhotos').hidden,false);let picked=0;ana.$('photoFiles').click=()=>{picked++};ana.$('heroPhotos').click();assert.equal(picked,1);assert.equal(ana.$('overview').dataset.section,'memories');delete ana.$('photoFiles').click;
 

@@ -27,7 +27,7 @@ const Itinerary=(()=>{
     legs.sort((a,b)=>a.metrics.left-b.metrics.left);
     const said=Metrics.compare(legs.map(x=>({name:label(x.l).title,metrics:x.metrics})));$('tripCompare').hidden=!said.length||archive;
     $('tripCompare').querySelector('ul').replaceChildren(...said.map(t=>el('li',t)));
-    $('askTrip').onclick=()=>Ai.open({id:'trip '+r.owner+' '+r.id,name:r.name,legs:legs.map(x=>({metrics:x.metrics,said:Metrics.findings(x.row.points,x.metrics).map(f=>f.text),from:x.l.from,to:x.l.to})),boat:{model:r.boatModel,length:r.boatLength}});
+    $('askTrip').onclick=()=>Ai.open({id:'trip '+r.owner+' '+r.id,name:r.name,legs:legs.map(x=>({metrics:x.metrics,wind:Passage.windFor(x.row.trip,x.row.points),said:Metrics.findings(x.row.points,x.metrics).map(f=>f.text),from:x.l.from,to:x.l.to})),boat:{model:r.boatModel,length:r.boatLength}});
   }
   function draw(){
     const r=room();$('itinerary').hidden=!r;
