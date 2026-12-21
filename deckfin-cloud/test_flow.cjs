@@ -41,6 +41,7 @@ run('import, mark, share and keep',async({base,page})=>{
   assert.match(tile().textContent,/Winter in the Canaries.*legs/);tile().click();
   await until('trip',()=>at()==='trip'&&skipper.$('overview').dataset.section==='journey'&&button(skipper,'itineraryList','Replay'));
   button(skipper,'itineraryList','Replay').click();await until('leg',()=>at()==='leg'&&/Winter in the Canaries/.test(skipper.text('goBack')));
+  assert.match(skipper.text('story'),/^Left at \d\d:\d\d UTC and arrived at/);assert.doesNotMatch(skipper.text('story')+skipper.text('findings'),/NaN|undefined|null/);
   await until('moments',()=>![...skipper.$('legTabs').children].find(b=>b.dataset.leg==='moments').hidden);
   skipper.$('boatCrew').click();assert.equal(skipper.$('replayView').dataset.leg,'details');
   [...skipper.$('legTabs').children].find(b=>b.dataset.leg==='charts').click();assert.equal(skipper.$('seaLog').hidden,true);
@@ -197,6 +198,32 @@ run('import, mark, share and keep',async({base,page})=>{
   (await until('sailed',()=>skipper.$('tripGrid').querySelector('[data-trip="'+next.id+'"]'))).click();await until('unsaved notice',()=>!skipper.$('routeDraft').hidden);
   skipper.$('draftSave').click();await until('saved from the trip',()=>skipper.$('routeDraft').hidden);
   assert.equal(JSON.parse((await get(skipper.jar,'adventure?id='+next.id))[1]).route.points.length,3);
+
+  // A model of her choice, with her own key: kept in her browser, checked, used once per question and never stored by the service.
+  const store=win(ana).localStorage,slot='deckfin.ai.ana@example.invalid';
+  ana.$('overviewTab').click();await until('ana trip',()=>!ana.$('tripAsk').hidden);assert.match(ana.text('tripBest'),/^Best mile \d+\.\d kn/);assert.match(ana.text('tripCompare'),/Fastest under way: .* kn/);
+  ana.$('askTrip').click();assert.equal(ana.$('askForm').hidden,true,'Nothing can be sent without a key');ana.$('aiToAccount').click();assert.equal(ana.$('settingsPage').hidden,false);
+  const key=v=>{ana.$('aiKey').value=v;ana.$('aiForm').requestSubmit()};
+  key('hello');assert.match(ana.text('aiNote'),/does not look like/);key('sk-wrong-0123456789abc');await until('refused key',()=>/did not accept/.test(ana.text('aiNote')));assert.doesNotMatch(store.getItem(slot)||'',/sk-wrong/);
+  key('sk-synthetic-0123456789');await until('key works',()=>/The key works/.test(ana.text('aiNote')));
+  assert.equal(ana.$('aiKey').value,'');assert.equal(ana.$('aiKeyTail').textContent,'Key ending in 6789, kept in this browser');assert.equal(ana.$('aiModel').value,'claude-opus-5-5');
+  ana.$('aiModel').value='claude-haiku-5-5';ana.$('aiModel').onchange();
+  ana.$('overviewTab').click();await until('trip again',()=>!ana.$('tripAsk').hidden);ana.$('askTrip').click();
+  assert.match(ana.text('aiUsing'),/Anthropic · Claude Haiku 5.5/);assert.doesNotMatch(ana.text('aiSent'),/Masca|Training|Ana|28\.|-16/,'Figures only');assert.match(ana.text('aiSent'),/distance_nm/);
+  ana.$('aiPlaces').checked=true;ana.$('aiPlaces').onchange();assert.match(ana.text('aiSent'),/Bavaria C42/);
+  ana.$('askForm').requestSubmit();assert.equal(ana.$('askAi').disabled,true);
+  await until('answer',()=>/Demo answer/.test(ana.text('aiAnswer')));assert.equal(ana.$('aiAnswer').querySelectorAll('li').length,2);assert.equal(ana.$('aiAnswer').querySelector('b'),null);
+  assert.match(ana.text('aiAnswer'),/Written by claude-haiku-5-5.*876 tokens.*can be wrong/);ana.$('closeAi').click();
+  ana.$('askTrip').click();assert.match(ana.text('aiAnswer'),/Demo answer/,'A paid answer stays');
+  // The reply to the question gets lost on the way. The same answer is found, and asked for once.
+  const real=win(ana).fetch;let asked=0;win(ana).fetch=async(...a)=>{const r=await real(...a);if(/ai-start/.test(a[0])&&!asked++)throw new TypeError('Load failed');return r};
+  ana.$('aiLanguage').value='ro';ana.$('askForm').requestSubmit();await until('found again',()=>!ana.$('askAi').disabled&&/Demo answer/.test(ana.text('aiAnswer')));
+  assert.equal(ana.text('aiState'),'');assert.equal(asked,1);win(ana).fetch=real;
+  // Asked, then the page was reloaded: opening it again finds the answer that was waiting.
+  const saved=JSON.parse(store.getItem(slot)),subject=Object.keys(saved.answers)[0];saved.answers={};
+  const waiting='0a1b2c3d-0000-4000-8000-000000000001';saved.pending={[subject]:{job:waiting,at:Date.now()}};store.setItem(slot,JSON.stringify(saved));
+  await real('api/ai-start',{method:'POST',headers:{'Content-Type':'application/json','X-Deckfin':'1'},body:JSON.stringify({account:'ana@example.invalid',job:waiting,provider:'anthropic',key:'sk-synthetic-0123456789',model:'claude-opus-5-5',facts:{},question:'',language:'en'})});
+  ana.$('closeAi').click();ana.$('askTrip').click();await until('waiting answer',()=>/Written by claude-opus-5-5/.test(ana.text('aiAnswer')));ana.$('closeAi').click();
 
   // Past experience: by hand, from CSV, and a private page.
   ana.$('importPast').click();ana.$('csvPrompt').click();await until('prompt',()=>/Prompt copied/.test(ana.text('csvSummary')));assert.match(win(ana).copied,/Never invent/);

@@ -203,8 +203,33 @@ def view(c, u, owner, ident):
             account = c.execute('SELECT email FROM users WHERE id=?', (account_of(c, owner, ref) if ref else None,)).fetchone()
             waiting = ref and c.execute('SELECT 1 FROM adventure_members WHERE owner=? AND adventure=? AND crew_ref=? AND revoked=0', (owner, ident, ref)).fetchone()
             result['people'].append({'name': person['name'], 'crewRef': ref, 'email': account['email'] if account else None, 'joined': bool(waiting)})
+        result['others'] = other_crew(c, owner, ident, first.get('crew', []))
         result['named'] = bool(c.execute('SELECT 1 FROM adventures WHERE owner=? AND id=?', (owner, ident)).fetchone())
     return result
+
+
+def other_crew(c, owner, ident, crew):
+    """People from the owner's other trips, so nobody has to be typed in or invited as a stranger again."""
+    fold = lambda name: ' '.join(name.split()).casefold()
+    refs = {p['crewRef'] for p in crew if p.get('crewRef')}
+    names = {fold(p['name']) for p in crew} | {fold(x['owner_name']) for x in c.execute('SELECT owner_name FROM adventures WHERE owner=?', (owner,))}
+    for m in c.execute('SELECT crew_ref,name FROM adventure_members WHERE owner=? AND adventure=? AND revoked=0', (owner, ident)):
+        refs.add(m['crew_ref'])
+        names.add(fold(m['name']))
+    found = {}
+    rows = [json.loads(x['row']) for x in c.execute('SELECT row FROM plans WHERE uid=? UNION ALL SELECT row FROM logbook WHERE uid=?', (owner, owner))]
+    # Someone invited before is offered even when their name was typed into this trip: that line is then theirs.
+    # A bare name is offered only when nobody by that name is here or was invited.
+    for p in sorted((p for row in rows for p in row.get('crew') or []), key=lambda p: not p.get('crewRef')):
+        ref, name = p.get('crewRef'), fold(p['name'])
+        if ref in refs if ref else name in names:
+            continue
+        found.setdefault(ref or name, {'name': p['name'], 'crewRef': ref})
+        names.add(name)
+    for person in found.values():
+        account = c.execute('SELECT email FROM users WHERE id=? AND active=1', (account_of(c, owner, person['crewRef']) if person['crewRef'] else None,)).fetchone()
+        person['email'] = account['email'] if account else None
+    return sorted(found.values(), key=lambda p: p['name'].casefold())[:200]
 
 
 def track(c, u, owner, ident, leg):
@@ -322,9 +347,14 @@ def invite(app, c, u, data):
     elif data.get('crewRef') is not None:
         ref = identifier(data['crewRef'])
         person = next((p for p in people if p.get('crewRef') == ref), None)
-        if not person:
+        if person:
+            name = person['name']
+        elif known_ref(c, ref, host):
+            # Sailed with the owner before. The same person joins this trip's crew list.
+            if level == 'crew':
+                add_to_crew(c, host, rows, name, ref, (ident, plan) if plan is not None else None)
+        else:
             raise ValueError()
-        name = person['name']
     else:
         same = [p for p in people if p['name'].casefold() == name.casefold()]
         if same and all(p.get('crewRef') for p in same):

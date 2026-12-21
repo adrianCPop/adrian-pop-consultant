@@ -206,11 +206,16 @@ const Together=(()=>{
     const who=$('accessForm').elements.who;
     who.replaceChildren(new Option('Someone new…',''));
     managing.people.forEach((p,i)=>{if(!p.joined&&!(managing.named&&p.name===managing.ownerName))who.add(new Option(p.name+(p.email?' · '+p.email:''),i))});
+    if(managing.others?.length){
+      const group=el('optgroup','');group.label='From your other trips';
+      managing.others.forEach((p,i)=>group.append(new Option(p.name+(p.email?' · '+p.email:''),'o'+i)));who.add(group);
+    }
     if(managing.named)$('accessForm').elements.ownerName.value=managing.ownerName;
     pick();
   }
+  const picked=()=>{const v=$('accessForm').elements.who.value;return v===''?null:v[0]==='o'?managing.others[+v.slice(1)]:managing.people[+v]};
   function pick(){
-    const form=$('accessForm'),i=form.elements.who.value,person=i===''?null:managing.people[+i];
+    const form=$('accessForm'),person=picked();
     $('accessNameLabel').hidden=!!person;form.elements.name.required=!person;
     $('relinkLabel').hidden=!person?.email;form.elements.relink.checked=false;
     $('accountLabel').hidden=user.role!=='admin'||!!person?.email||form.elements.account.options.length<2;
@@ -218,7 +223,7 @@ const Together=(()=>{
     actionLabel();
   }
   function actionLabel(){
-    const form=$('accessForm'),i=form.elements.who.value,known=i!==''&&managing.people[+i].email&&!form.elements.relink.checked;
+    const form=$('accessForm'),known=picked()?.email&&!form.elements.relink.checked;
     $('sendAccess').textContent=known||form.elements.account.value?'Give access':'Create invitation link';
   }
   async function invite(details){
@@ -248,7 +253,7 @@ const Together=(()=>{
   }
   async function submit(e){
     e.preventDefault();
-    const f=$('accessForm').elements,person=f.who.value===''?null:managing.people[+f.who.value];
+    const f=$('accessForm').elements,person=picked();
     const details={name:person?.name||f.name.value.trim(),access:f.access.value};
     if(person?.crewRef)details.crewRef=person.crewRef;
     if(person?.email&&f.relink.checked)details.relink=true;

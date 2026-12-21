@@ -46,6 +46,8 @@
     </section>
     <div id="tripTabs" class="switch" aria-label="Parts of this trip"><button data-section="journey" aria-pressed="true">Journey</button><button id="memoriesTab" data-section="memories" aria-pressed="false" hidden>Memories</button><button data-section="crew" aria-pressed="false">Crew</button><button data-section="prepare" aria-pressed="false">Prepare</button></div>
     <div id="overviewStats" class="summary"></div>
+    <div id="tripAsk" class="actions" hidden><button id="tripBest" type="button" hidden></button><button id="askTrip" type="button">Ask AI about this trip</button></div>
+    <section id="tripCompare" hidden><h3>How the legs compare</h3><ul></ul><p class="hint">Calculated from the GPS tracks, without AI.</p></section>
     <div id="routeDraft" class="settle settleLine" hidden><span id="routeDraftText">The planned route has changes you did not save.</span><div class="actions"><button id="draftSave" type="button" class="primary">Save route</button><button id="draftDiscard" type="button">Discard</button></div></div>
     <div class="atlasGrid">
       <div id="atlasMap">
@@ -210,6 +212,10 @@
         <p id="guide" class="hint">Drag across the graph to follow the boat. Select a reading to change the graph.</p>
         <section id="passage">
           <div class="sidehead"><h3>How you sailed</h3><span id="eventCount" class="hint"></span></div>
+          <div id="story"></div>
+          <div class="summary" id="records"></div>
+          <section id="findings" hidden><h4>What stands out</h4><ul></ul><p class="hint">Calculated from the track by fixed rules, without AI.</p></section>
+          <div class="actions" id="storyActions"><button id="showBest" type="button" hidden>Show the best mile</button><button id="showStraight" type="button" hidden>Show the straight run</button><button id="askLeg" type="button" hidden>Ask AI about this leg</button></div>
           <div class="summary" id="sailStats"></div>
           <p class="hint" id="passageNote"></p>
           <div class="switch" id="passageTabs">
@@ -300,6 +306,15 @@
   <div class="settingRow"><div><strong>Signed in</strong><small id="identity"></small></div></div>
   <label class="settingRow" hidden id="workspaceLabel"><span><strong>Whose trips you see</strong><small>Your own, or an account shared with you</small></span><select id="workspace"></select></label>
   <label class="settingRow"><span><strong>Appearance</strong><small>Auto follows this device</small></span><select id="theme" aria-label="Theme"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+<details class="settings" id="aiBox"><summary>AI analysis</summary>
+  <p>Optional. A model you choose comments on a leg or a trip, with your own API key. The provider bills you for each answer; a ChatGPT or Claude subscription does not cover it.</p>
+  <label class="aiPick">Provider<select id="aiProvider"><option value="anthropic">Anthropic (Claude)</option><option value="openai">OpenAI (GPT)</option></select></label>
+  <form id="aiForm"><div id="aiKeyRow"><label>API key<input id="aiKey" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="400"></label><button class="primary">Save key</button><a id="aiGetKey" target="_blank" rel="noopener noreferrer"></a></div></form>
+  <div id="aiSaved" hidden><span id="aiKeyTail"></span><button id="aiForget" type="button">Remove key</button></div>
+  <div id="aiModelRow" hidden><label class="aiPick">Model<select id="aiModel"></select></label><button id="aiRefresh" type="button">Refresh list</button></div>
+  <p id="aiNote" class="hint" role="status"></p>
+  <p class="hint">The key stays in this browser and is removed when you tap Sign out. If you are only signed out by time, it stays: on a shared computer use Remove key. Deckfin passes it on for one answer and never stores it. On another phone or computer you add it again. Set a spending limit with the provider.</p>
+</details>
 <details class="settings"><summary>Devices on board</summary><p id="deviceHint">Create a device token for CAN Node or Pocket. Store it securely; it is displayed only once.</p><form id="deviceForm"><label>Device name<input id="deviceName" required maxlength="80"></label><button>Create device token</button></form><pre id="deviceToken"></pre><div id="devices"></div></details>
 <details id="admin" class="settings" hidden><summary>Administration and invitations</summary><p>One-use invitations expire in 24 hours. New accounts start private. After your friend registers, refresh Members and verify their email with them before sharing. Viewers can read and export all your current and future voyages and private notes, and see device status. They cannot edit your data or manage accounts. Revoking access cannot recall downloads.</p><label>Crew name (optional) <input id="inviteName" maxlength="100" placeholder="Name on the crew list"></label> <button id="invite" class="primary">Create invitation link</button><div id="inviteLink"></div><div class="sidehead"><h3>Members</h3><button id="reloadMembers">Refresh members</button></div><div id="members"></div><h3>Invitations</h3><div id="invites"></div></details>
 <nav id="nav" hidden><a href="/deckfin/simulator.html">AIS lab <small>Practise with simulated traffic</small></a><a href="/deckfin/voyage.html">Black Box <small>Open a recorder file</small></a><button id="logout">Sign out</button></nav>
@@ -398,6 +413,18 @@
       <select id="cinemaRate" aria-label="Playback speed"><option value=".5">0.5×</option><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></div>
   </div>
 </section>
+<dialog id="aiDialog" class="sheet" aria-labelledby="aiTitle">
+  <div class="sidehead"><div><div class="eyebrow" id="aiFor"></div><h2 id="aiTitle">Ask AI</h2></div><button id="closeAi" type="button" aria-label="Close">✕</button></div>
+  <div id="aiSetup"><p>Add your own Anthropic or OpenAI key first. It stays in this browser.</p><button id="aiToAccount" type="button" class="primary">Set up in Account</button></div>
+  <form id="askForm">
+    <label class="full">Your question, if you have one<textarea id="aiQuestion" rows="2" maxlength="1000" placeholder="Where did I lose the most speed?"></textarea></label>
+    <label>Answer in<select id="aiLanguage"><option value="en">English</option><option value="ro">Română</option></select></label>
+    <label class="check"><input id="aiPlaces" type="checkbox"> Add places and boat type</label>
+    <details class="full"><summary>What is sent</summary><p class="hint">Only these figures and your question. No positions, crew, notes or photos.</p><pre id="aiSent"></pre></details>
+    <div class="actions full"><button id="askAi" class="primary">Analyse</button><small id="aiUsing"></small><button id="aiChange" type="button" class="plain">Change</button></div>
+  </form>
+  <p id="aiState" class="hint" role="status"></p><div id="aiAnswer"></div>
+</dialog>
 <dialog id="expenseDialog" class="sheet" aria-labelledby="expenseTitle">
   <div class="sidehead"><div><div class="eyebrow" id="expenseWhen"></div><h2 id="expenseTitle">Shared expenses</h2></div><button id="closeExpenses" type="button" aria-label="Close">✕</button></div>
   <p id="expenseMsg" class="hint" role="status"></p>
@@ -515,4 +542,4 @@
   <form id="crewLookup"><label>Email address<input id="crewEmail" type="email" placeholder="Optional for a new link" autocomplete="off" maxlength="240"></label><button class="primary">Continue</button></form>
   <div id="crewResult" aria-live="polite"></div>
   <p class="hint">Invitations expire in 24 hours. Anyone with the link can register once. Verify the account with your friend before sharing your private log.</p>
-</dialog><article id="cv" aria-hidden="true"></article><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="theme.js"></script><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="adventures.js"></script><script src="planner.js"></script><script src="exif.js"></script><script src="gallery.js"></script><script src="crew.js"></script><script src="debrief.js"></script><script src="cinema.js"></script><script src="prepare.js"></script><script src="expenses.js"></script><script src="route.js"></script><script src="shell.js"></script><script src="itinerary.js"></script><script src="pastlog.js"></script><script src="passport.js"></script><script src="logbook.js"></script><script src="cloud.js"></script></body></html>
+</dialog><article id="cv" aria-hidden="true"></article><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="theme.js"></script><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="metrics.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="adventures.js"></script><script src="planner.js"></script><script src="exif.js"></script><script src="gallery.js"></script><script src="crew.js"></script><script src="debrief.js"></script><script src="cinema.js"></script><script src="prepare.js"></script><script src="expenses.js"></script><script src="route.js"></script><script src="ai.js"></script><script src="shell.js"></script><script src="itinerary.js"></script><script src="pastlog.js"></script><script src="passport.js"></script><script src="logbook.js"></script><script src="cloud.js"></script></body></html>

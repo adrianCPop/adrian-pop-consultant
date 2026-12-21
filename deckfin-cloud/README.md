@@ -92,6 +92,10 @@ Availability shows the plan's days, or the voyage's, for everyone with access; e
 
 A plan stays private to its owner until the owner invites someone to it. An invited person sees the plan's name, dates, route, boat and crew names, never its registration or notes. Memories, photos and replays wait for the voyage itself. When the plan is recorded, its lists and members carry over, because the adventure keeps the same ID. `service/adventures.py` keeps the lists in `prepare_items`, a new table that earlier releases ignore.
 
+## Inviting people again
+
+Who, in the access window, lists the crew of this trip and, under From your other trips, everyone else the owner has sailed or planned with. Someone who accepted an invitation before gets access at once, without a link. Only the owner sees this list.
+
 ## Shared expenses
 
 Crew, on the page of a planned or sailed trip, has Shared expenses. Anyone sailing adds a cost: what it was for, the amount, the currency, who paid and who it is split between, in equal shares. Its author or the owner corrects or removes it. Deckfin shows who owes whom with few transfers, separately for each currency; it never converts. Mark as paid records a payment between two people. The service accepts that only on the balance the person was looking at, so two people cannot tick the same debt twice. Deckfin only keeps count and moves no money. Guests do not see expenses.
@@ -101,6 +105,16 @@ Amounts are whole cents, and the cents that do not divide go to the first people
 ## Planned route
 
 A planned trip has a Route tab. The owner taps the map to add points, drags them, taps the line to add one in between, or types a position in decimal degrees or degrees and minutes. Each leg shows its distance, initial true bearing and time at the planned speed. Changes wait on the open page until Save route, also when the voyage is added meanwhile; everyone with access reads the saved route. After the voyage is recorded, the plan stays as a dashed line on the trip's map. Lines are straight and know nothing of land, depth, tide or weather: it is for planning, not navigation. `ui/route.js` holds it, `tests/deckfin-route.test.mjs` checks the calculations, and `planned_routes` keeps one route per trip.
+
+## What a leg shows
+
+Analysis, on a recorded leg, starts with a summary in plain sentences and four figures, all calculated in the browser from the GPS track. The best mile is the shortest time over one continuous nautical mile; it never joins the track across a pause of over 5 minutes or a position no boat could have reached. Under way leaves out stops, and time tied up before leaving or after arriving is not part of the passage. Its miles leave out swinging at anchor and stray positions too, so they can be fewer than the recorded distance. A stop is over three minutes in one place, judged by how far the boat gets in three minutes, because a GPS position wanders at anchor and a single speed reading can be wrong. "No stops" needs positions at most two minutes apart. A recording cut to its last 20,000 points says so. Course wander is the typical deviation from the average course over 5 minutes, without the turns. A change of course shows the speed before it, the lowest speed and the time until 90% is back, only where positions are at most 20 seconds apart. Without wind data a change of course is not called a tack or a gybe. What the track does not support stays empty. A trip shows its best mile and where it was. What stands out lists conclusions drawn by fixed rules, without any model: where the pace changed, what the turns cost and on which side, steering by day and by night, and how far the track is from the direct line. Each appears only with enough measurements and never guesses a reason. A trip compares its legs the same way. `ui/metrics.js` holds the calculations, `tests/deckfin-metrics.test.mjs` checks them.
+
+## AI analysis
+
+Optional, off until someone adds their own API key under Account, AI analysis. They choose Anthropic or OpenAI and one of the models their key can use; the list comes from the provider. Ask AI, on a leg or a trip, sends the calculated figures and the person's question. Positions, crew, notes and photos are never sent; places and boat type only when ticked. The window shows exactly what goes out. The provider bills the key's owner.
+
+The key stays in the browser, for that account, until it is removed or the person taps Sign out; a session that only expires leaves it. `service/ai.py` holds it in memory for one answer, sends it only to `api.anthropic.com` or `api.openai.com`, refuses redirects, and never stores or logs it. An answer can take longer than the 30 seconds nginx waits, so it runs in the background and the page asks for it; answers wait 15 minutes in memory and a restart loses them. The browser chooses the number of a question and keeps it, so a lost reply or a reloaded page finds the same answer instead of paying twice. One analysis at a time and 20 an hour per account. Answers are kept in the browser too. The service calls both APIs over HTTP because it has no packages beyond the Python standard library. `service/test_ai.py` and the demo server use a stand-in provider.
 
 ## Relive the trip
 

@@ -193,7 +193,7 @@ const Shell=(()=>{
     $('addDialog').showModal();
   }
   function account(){
-    settle();Passport.hide();stop();views.hidden=$('replayView').hidden=true;settings=true;sync();
+    settle();Passport.hide();stop();views.hidden=$('replayView').hidden=true;settings=true;sync();Ai.settings();
   }
   function mount(){
     $('goBack').onclick=()=>Promise.resolve(back()).catch(msg);

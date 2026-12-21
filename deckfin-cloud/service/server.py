@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 from http.cookies import SimpleCookie
 from contextlib import contextmanager
-import adventures, photos, passport, journal
+import adventures, photos, passport, journal, ai
 ROOT=Path(__file__).parent
 DB=os.getenv('DECKFIN_DB','/data/deckfin.sqlite3')
 ORIGIN=os.getenv('DECKFIN_ORIGIN','https://adrianpop.tech')
@@ -180,6 +180,12 @@ class H(BaseHTTPRequestHandler):
   data=json.loads(self.rfile.read(size))
   if not isinstance(data,dict):raise ValueError()
   if 'owner' in data or (action in ('share','logbook') and urlsplit(self.path).query):self.err(403,'Owner cannot be selected for writes');return
+  if action in ('ai-models','ai-start','ai-result'):
+   # A provider can take minutes. No database stays open meanwhile.
+   with db() as c:
+    u=self.user(c);u=dict(u) if u else None
+   if not u:self.err(401,'Sign in required');return
+   self.send(*ai.handle(sys.modules[__name__],u,action,data));return
   with db() as c:
    u=self.user(c)
    if action in ('login','register'):
@@ -204,7 +210,7 @@ class H(BaseHTTPRequestHandler):
     if not dev:self.err(401,'Device token required');return
     if not rate('device:'+str(dev['id']),120,60):self.err(429,'Rate limited');return
     uid=dev['uid'];source='device:'+str(dev['id'])
-   elif not u:self.err(401,'Sign in required');return
+   elif not u and action!='logout':self.err(401,'Sign in required');return
    elif action in adventures.WRITES:
     try:self.send(200,adventures.post(sys.modules[__name__],c,u,action,data))
     except adventures.Refused as e:self.err(e.status,str(e))

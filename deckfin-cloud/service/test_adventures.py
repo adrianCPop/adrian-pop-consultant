@@ -437,6 +437,43 @@ class MemoryTests(Base):
             self.assertEqual(self.note(body=body)[0], 400)
 
 
+class OtherCrewTests(Base):
+    PLAN = '423e4567-e89b-42d3-a456-426614174000'
+
+    def test_people_from_other_trips_can_be_invited_to_a_new_one(self):
+        self.grant(name='Mara')
+        self.post('logbook', 'admin', entries=[], plan={'id': self.PLAN, 'version': 0, 'row': {'name': 'Atlantic', 'crew': [{'name': 'Jesus', 'role': 'Crew'}]}})
+        see = lambda: self.get('adventure', 'admin', id=self.PLAN)[1]
+        others = {p['name']: p for p in see()['others']}
+        self.assertEqual(sorted(others), ['Adi', 'Ana', 'Mara'])
+        self.assertEqual((others['Mara']['email'], others['Ana']['crewRef']), ('member@test.invalid', None))
+        status, data = self.invite(name='Mara', adventure=self.PLAN, crewRef=others['Mara']['crewRef'])
+        self.assertEqual((status, data['link']), (200, None), 'Her account is known, so no link is needed')
+        plan = see()
+        self.assertEqual((plan['crew'], [p['name'] for p in plan['others']]), (['Jesus', 'Mara'], ['Adi', 'Ana']))
+        seen = self.get('adventure', 'member', owner=self.admin, id=self.PLAN)
+        self.assertEqual((seen[0], 'others' in seen[1]), (200, False), 'The crew does not see who else the owner sails with')
+        self.post('adventure-revoke', 'admin', id=self.PLAN, ref=self.get('adventure', 'admin', id=self.PLAN)[1]['members'][0]['ref'])
+        self.assertEqual(self.invite(name='Eve', adventure=self.PLAN, crewRef='923e4567-e89b-42d3-a456-426614174000')[0], 400)
+
+
+    def test_a_name_already_typed_into_the_trip_becomes_the_person_known(self):
+        self.grant(name='Mara')
+        self.post('logbook', 'admin', entries=[], plan={'id': self.PLAN, 'version': 0, 'row': {'name': 'Atlantic', 'crew': [{'name': 'Mara', 'role': 'Crew'}]}})
+        mara = next(p for p in self.get('adventure', 'admin', id=self.PLAN)[1]['others'] if p['name'] == 'Mara')
+        self.assertEqual(self.invite(name='Mara', adventure=self.PLAN, crewRef=mara['crewRef'])[1]['link'], None)
+        plan = self.get('adventure', 'member', owner=self.admin, id=self.PLAN)
+        self.assertEqual((plan[0], plan[1]['crew']), (200, ['Mara']), 'One line, not two')
+
+    def test_two_people_with_one_name_can_both_be_invited(self):
+        self.grant(name='Zoe')
+        first = next(p for p in self.get('adventure', 'admin', id=ADV)[1]['people'] if p['name'] == 'Zoe')
+        self.post('logbook', 'admin', entries=[], plan={'id': self.PLAN, 'version': 0, 'row': {'name': 'Atlantic', 'crew': []}})
+        self.invite(name='Zoe', adventure=self.PLAN)
+        self.assertEqual(self.invite(name='Zoe', adventure=self.PLAN, crewRef=first['crewRef'])[0], 200)
+        self.assertEqual(self.get('adventure', 'admin', id=self.PLAN)[1]['crew'], ['Zoe', 'Zoe'])
+
+
 class MoneyTests(Base):
     """People are given by name in these tests and sent as the keys the service handed out."""
     def money(self, who='admin'):

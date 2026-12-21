@@ -1,6 +1,6 @@
 'use strict';
 const Passage=(()=>{
-  let report,events=[],bins=[],wx=null,book=new Map(),storageKey,activeEvent=null;
+  let sailed,report,events=[],bins=[],wx=null,book=new Map(),storageKey,activeEvent=null;
   const fmt=(n,unit='',d=1)=>Number.isFinite(n)?n.toFixed(d)+unit:'—';
   const names={port:'Port turn',starboard:'Starboard turn',stop:'Stop',tack:'Possible tack',gybe:'Possible gybe'};
   function open(preserve){
@@ -9,6 +9,8 @@ const Passage=(()=>{
     $('passageCard').disabled=$('cockpitMode').disabled=false;
     const waves=Sailing.waves(points),motion=Sailing.heave(points),roll=profile.stats.roll;
     $('waveNote').textContent=motion?'Boat heave estimate from '+motion.count+' complete cycles. Vessel response can differ from actual waves.':'Wave readings require recorded estimates or continuous IMU heave samples in metres at 2 Hz or faster.';
+    // A summary must never stand in the way of the replay.
+    if($('story'))try{story()}catch{sailed=null;$('story').replaceChildren();$('records').replaceChildren();$('findings').hidden=true;for(const b of $('storyActions').children)b.hidden=true}
     statRow($('sailStats'),[['Daylight',fmt(report.dayNM,'',2),'NM'],['Night',fmt(report.nightNM,'',2),'NM'],
       ['Direct',fmt(report.directNM,'',2),'NM'],['Direct / sailed',fmt(report.efficiency),'%']]);
     $('passageNote').textContent='Day '+duration(Math.round(report.dayMs/1000)*1000)+' · Night '+duration(Math.round(report.nightMs/1000)*1000)+
@@ -28,6 +30,29 @@ const Passage=(()=>{
     $('weatherLink').href=url.href;
     listEvents();drawPolar();
   }
+  // The passage in plain words and its records, each with its place on the track.
+  function story(){
+    sailed=Metrics.analyse(points,{truncated:current?.count>points.length});
+    const said=Metrics.story(sailed),turns=sailed.turns.filter(t=>t.lost!==null);
+    $('story').replaceChildren(...(said.length?[el('p',said.join(' '))]:[]));
+    statRow($('records'),[['Best mile',fmt(sailed.best?.speed),'kn'],['Under way',fmt(sailed.movingSpeed??NaN),'kn'],
+      ['Course wander',sailed.wander===null?'—':'±'+fmt(sailed.wander),'°'],['Lost per turn',turns.length?fmt(Metrics.median(turns.map(t=>t.lost))):'—','kn']]);
+    for(const [id,part,text] of [['showBest',sailed.best,'Best mile'],['showStraight',sailed.straight,'A straight run']]){
+      $(id).hidden=!part;$(id).onclick=()=>show(part,text);
+    }
+    const found=Metrics.findings(points,sailed),list=$('findings').querySelector('ul');$('findings').hidden=!found.length;
+    list.replaceChildren(...found.map(f=>{
+      const li=el('li',f.text);if(f.start!==undefined&&f.end>f.start){const b=button(f.label,()=>show(f,'This stretch',f.at));li.append(' ',b)}
+      return li;
+    }));
+    // Practice tracks are not sailing, and an open file stays on the device.
+    $('askLeg').hidden=archive||!user||!current||!['GPX','Device'].includes(label(current).kind)||!said.length;
+    $('askLeg').onclick=()=>{const log=logOf(current);Ai.open({id:'leg '+tripKey(current),name:label(current).title,legs:[{metrics:sailed,from:log?.from,to:log?.to}],boat:{model:log?.boatModel,length:log?.boatLength}})};
+  }
+  function show(part,text,at=part.start){
+    stop();anchor=part.start;pinned=part.end;document.querySelector('#legTabs [data-leg=charts]').click();
+    $('guide').textContent=text+' is selected. Clear the selection to see the whole voyage.';fit(part.start,part.end);seek(at);$('map').scrollIntoView({block:'nearest'});
+  }
   function listEvents(){
     activeEvent=null;
     const filter=$('filterEvents').value;
@@ -42,10 +67,11 @@ const Passage=(()=>{
       });
       b.dataset.index=e.index;
       b.append(el('time',(date(points[0].ts)===date(points.at(-1).ts)?'':date(points[e.index].ts)+' ')+utc(points[e.index].ts)),
-        el('strong',names[e.type]),el('span',e.type==='stop'?duration(points[e.end].ts-points[e.index].ts):fmt(Math.abs(e.delta),'°',0)));
+        el('strong',names[e.type]),el('span',e.type==='stop'?duration(points[e.end].ts-points[e.index].ts):fmt(Math.abs(e.delta),'°',0)+lossOf(e)));
       list.append(b);
     }
   }
+  function lossOf(e){const t=sailed?.turns.find(t=>t.index===e.index);return t&&t.lost!==null?' · −'+t.lost.toFixed(1)+' kn'+(t.recovery?', back in '+Math.round(t.recovery)+' s':''):''}
   function drawPolar(){
     if(!bins.length){
       $('polarNote').textContent='Load a local Black Box recording with true wind speed, signed wind angle and speed through water to plot a polar.';return;

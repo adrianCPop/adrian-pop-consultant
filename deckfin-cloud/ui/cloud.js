@@ -78,14 +78,14 @@ async function checkView(){
       await Passage.sync();
       if(legs()!==before)legsChanged=true;
       // Never interrupt an upload or an open editor. The next check catches up.
-      if(legsChanged&&!Gallery.busy()&&!Together.busy()){Together.keepDraft();location.reload()}
+      if(legsChanged&&!Gallery.busy()&&!Together.busy()&&!Ai.busy()){Together.keepDraft();location.reload()}
       else await Together.refresh();
     }
   }catch(e){msg(e)}
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkView()});
 window.addEventListener('pageshow',e=>{if(e.persisted&&!archive)location.reload()});
-$('logout').onclick=async()=>{try{await api('logout',{});location.reload()}catch(e){msg(e)}};
+$('logout').onclick=async()=>{try{Ai.signOut();await api('logout',{});location.reload()}catch(e){msg('Not signed out yet, but the API key is removed. '+e.message)}};
 $('deviceForm').onsubmit=async e=>{e.preventDefault();try{const d=await api('device',{name:$('deviceName').value});$('deviceToken').textContent=d.token;$('deviceName').value='';await loadDevices()}catch(e){msg(e)}};
 async function loadDevices(){$('devices').replaceChildren();for(const d of await api(scoped('devices'))){let n=el('div','','item');n.append(el('span',d.name+(d.active?' · Active':' · Revoked')));if(!viewing&&d.active)n.append(button('Revoke',async()=>{if(confirm('Revoke device access?')){await api('revoke-device',{id:d.id});await loadDevices()}}));$('devices').append(n)}}
 function shareAction(u,done){
@@ -467,11 +467,11 @@ function setupMap(refit){
   coords=points.map(p=>{origin+=Activity.wrap(p.lon-origin);return proj(p.lat,origin)});
   if(refit||followFit)fit();
 }
-function fit(){
+function fit(from=0,to=coords.length-1){
   if(!coords.length)return;
   let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
-  for(const [x,y] of coords){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y)}
-  center=[(left+right)/2,(top+bottom)/2];followFit=true;
+  for(const [x,y] of coords.slice(from,to+1)){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y)}
+  center=[(left+right)/2,(top+bottom)/2];followFit=from===0&&to===coords.length-1;
   const sx=(c.clientWidth-64)/Math.max(right-left,.000001),sy=(c.clientHeight-95)/Math.max(bottom-top,.000001);
   zoom=Math.max(1,Math.min(18,Math.floor(Math.log2(Math.max(1,Math.min(sx,sy))/256))));
 }
@@ -868,7 +868,7 @@ Theme.mount(repaint);
 Shell.mount();
 if($('passage'))Passage.mount();
 if($('planDialog'))Planner.mount();
-if($('room')){Together.mount();Debrief.mount();Cinema.mount();Prepare.mount();Expenses.mount();Route.mount();Itinerary.mount();Gallery.mount()}
+if($('room')){Together.mount();Debrief.mount();Cinema.mount();Prepare.mount();Expenses.mount();Route.mount();Ai.mount();Itinerary.mount();Gallery.mount()}
 if(archive)$('passportTab').hidden=true;else{Passport.mount();Logbook.mount()}
 $('localGoals').hidden=!archive;
 if(archive){

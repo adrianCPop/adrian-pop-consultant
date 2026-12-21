@@ -16,6 +16,17 @@ work=tempfile.TemporaryDirectory()
 os.environ['DECKFIN_DB']=str(Path(work.name)/'deckfin.sqlite3')
 sys.path.insert(0,str(here/'service'))
 import server
+def provider(url,headers,body=None,wait=30):
+ # Stands in for both AI providers. No request leaves this computer.
+ key=headers.get('x-api-key') or headers.get('Authorization','')
+ if 'wrong' in key:return 401,{}
+ if url.split('?')[0].endswith('/models'):
+  return 200,{'data':[{'id':'claude-opus-5-5','display_name':'Claude Opus 5.5'},{'id':'claude-haiku-5-5','display_name':'Claude Haiku 5.5'}] if 'anthropic' in url else [{'id':'gpt-6.3-astra','created':3},{'id':'gpt-6-luna','created':2},{'id':'gpt-image-2.6-flare','created':1}]}
+ time.sleep(.6)
+ said='What stands out:\nDemo answer, written without any model.\n- The figures arrived\n- <b>No key was used</b>\nNext time:\nAdd a real key in Account.'
+ if 'anthropic' in url:return 200,{'content':[{'type':'text','text':said}],'stop_reason':'end_turn','model':body['model'],'usage':{'input_tokens':812,'output_tokens':64}}
+ return 200,{'status':'completed','model':body['model'],'output':[{'type':'message','content':[{'type':'output_text','text':said}]}],'usage':{'input_tokens':812,'output_tokens':64}}
+server.ai.request=provider
 PASSWORD='synthetic password'
 ADVENTURE='123e4567-e89b-42d3-a456-426614174000'
 LEGS=[('GPX 2026-12-05 09:00 UTC Morning Sail 0123456789abcdef',1796461200000,28.02,-16.70),('GPX 2026-12-06 09:00 UTC La Gomera crossing 1123456789abcdef',1796547600000,28.05,-16.95),('GPX 2026-11-01 09:00 UTC Private outing 2123456789abcdef',1793523600000,44.1,28.7)]

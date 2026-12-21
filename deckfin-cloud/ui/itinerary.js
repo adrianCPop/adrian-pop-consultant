@@ -14,9 +14,25 @@ const Itinerary=(()=>{
   // A photo with no place on any track, taken on the day of a leg nobody recorded.
   const legOf=p=>p.leg===null&&p.taken!==null?room()?.manual.find(l=>date(p.taken)>=l.date&&date(p.taken)<=l.end)||null:null;
   const name=l=>l.from+' – '+l.to;
+  // Each track is measured once; the best mile of the trip leads to its place.
+  const measured=new WeakMap();
+  const measure=row=>{if(!measured.has(row.points))measured.set(row.points,Metrics.analyse(row.points,{truncated:row.trip.count>row.points.length}));return measured.get(row.points)};
+  function records(){
+    const r=room(),legs=(r?.legs||[]).map(l=>({l,row:rowOf(l)})).filter(x=>x.row?.points.length>1&&['GPX','Device'].includes(label(x.l).kind)).map(x=>({...x,metrics:measure(x.row)})).filter(x=>x.metrics.left!==null&&x.metrics.miles>=.05);
+    $('tripAsk').hidden=!legs.length||archive;
+    if(!legs.length){$('tripCompare').hidden=true;return}
+    const top=legs.filter(x=>x.metrics.best).sort((a,b)=>b.metrics.best.speed-a.metrics.best.speed)[0];
+    $('tripBest').hidden=!top;
+    if(top){$('tripBest').textContent='Best mile '+top.metrics.best.speed.toFixed(1)+' kn · '+label(top.l).title;$('tripBest').onclick=()=>Shell.voyage(top.row.trip).then(()=>$('showBest').click()).catch(msg)}
+    legs.sort((a,b)=>a.metrics.left-b.metrics.left);
+    const said=Metrics.compare(legs.map(x=>({name:label(x.l).title,metrics:x.metrics})));$('tripCompare').hidden=!said.length||archive;
+    $('tripCompare').querySelector('ul').replaceChildren(...said.map(t=>el('li',t)));
+    $('askTrip').onclick=()=>Ai.open({id:'trip '+r.owner+' '+r.id,name:r.name,legs:legs.map(x=>({metrics:x.metrics,from:x.l.from,to:x.l.to})),boat:{model:r.boatModel,length:r.boatLength}});
+  }
   function draw(){
     const r=room();$('itinerary').hidden=!r;
-    if(!r)return;
+    if(!r){$('tripAsk').hidden=$('tripCompare').hidden=true;return}
+    records();
     const owner=r.access==='owner';
     $('addManual').hidden=!owner;$('itineraryTotal').textContent=totals().text;
     const rows=[...r.legs.map(l=>({at:l.start,l})),...r.manual.map(l=>({at:Date.parse(l.date),l,typed:true}))].sort((a,b)=>date(a.at)===date(b.at)?(a.typed?1:0)-(b.typed?1:0)||a.at-b.at:a.at-b.at);

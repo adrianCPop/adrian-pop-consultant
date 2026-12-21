@@ -206,3 +206,13 @@ The cover sets light text for both themes, but a menu inside it took its white p
 **Date** 2026-12-21
 
 Shared expenses first stored names and matched them on every read. Inviting a second Adrian then moved the owner's payment to the newcomer, and similar spellings merged two people. Store a stable key, keep the name as a label, and ask when only the person can know, such as which crew line is the owner. Test identity by changing the people after the money was written: invite, namesake, rename, leave, correct the answer. After a failed save, never adopt the newer version while the form still shows the older figures.
+
+### FINDING-25: Calls to a slow provider stay outside the request and the database
+**Date** 2026-12-21
+
+nginx waits 30 seconds for the Cloud service and every write action holds the SQLite write lock. A model can take minutes, so an AI answer runs in its own thread, with no database open, and the page polls for it. A new service module must be added in four places: `build_sharing.py`, the `cp` and the Dockerfile in `service/update.sh`, and `test_package.py`; after its first release, also to the baselines in `update.sh`. Send calculated figures rather than raw tracks to a provider, and show the person exactly what leaves.
+
+### FINDING-26: A sentence about a track needs adversarial tracks
+**Date** 2026-12-21
+
+The leg summary passed its first tests and still called short tacking a stop, hours at anchor "No stops", and a slower new course the price of a turn. Speed worked out from positions is noise at anchor, so stillness is judged by displacement over three minutes. Test every statement against synthetic tracks whose truth is known: anchorage with GPS wander at 1 to 30 s, short tacks, light air, dropouts, stray positions, dock blips, recorder pauses and triangular courses, plus random ones. Each fix here broke an earlier case, so keep all of them as tests.
