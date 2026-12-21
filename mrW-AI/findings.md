@@ -226,3 +226,8 @@ The owner doubted a split that was right: combined debts showed a payment larger
 **Date** 2026-12-21
 
 For one hour off Tenerife, two Open-Meteo models gave wind from 99° and 229°, and a point near Gran Canaria got the 13 °C of its mountain until the request asked for the sea cell. Show model weather as an estimate with its source, ask for `cell_selection=sea`, and never let it overrule what someone aboard says. Try a provider's real answers before building on them.
+
+### FINDING-29: Open every menu on a phone
+**Date** 2026-12-21
+
+More on a leg and + Add leg opened at the bottom of the page on phones, out of sight, because `.menu` was `position:static` below 700 px and only the trip header happened to have a positioned parent. Reachability checks had set `open` and looked for visibility, not for a place on the screen. After opening something, compare its rectangle with the viewport.

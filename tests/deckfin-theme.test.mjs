@@ -28,6 +28,9 @@ test('controls over a cover photo are readable, whatever the theme',()=>{
     for(const text of ['text','muted','teal'])assert.ok(Theme.contrast(v[text],v[surface])>=4.5,text+' on '+surface);
   }
 });
+test('a menu opens under its own button at every width',()=>{
+  assert.match(css,/\.menu\{position:relative\}/);assert.doesNotMatch(css,/\.menu\{[^}]*position:static/,'Then it opens at the end of the page, out of sight');
+});
 test('the interface draws icons, never emoji or picture symbols',()=>{
   const dir=new URL('../deckfin-cloud/ui/',import.meta.url),Icon=require('../deckfin-cloud/ui/icons.js');
   for(const name of fs.readdirSync(dir).filter(n=>/\.(js|html|css)$/.test(n))){

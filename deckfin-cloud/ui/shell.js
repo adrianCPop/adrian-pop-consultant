@@ -199,6 +199,20 @@ const Shell=(()=>{
   }
   function mount(){
     $('goBack').onclick=()=>Promise.resolve(back()).catch(msg);
+    // A menu opens under its own button and stays on the screen. It closes after a choice, a tap elsewhere or Escape.
+    const menus=[...document.querySelectorAll('details.menu')];
+    for(const m of menus){
+      const box=m.querySelector('div');
+      m.addEventListener('toggle',()=>{
+        box.style.translate='';if(!m.open)return;
+        for(const x of menus)if(x!==m)x.open=false;
+        const r=box.getBoundingClientRect(),over=Math.max(0,r.right-(document.documentElement.clientWidth-12)),under=Math.max(0,12-r.left);
+        if(over||under)box.style.translate=(under-over)+'px 0';
+      });
+      box.addEventListener('click',e=>{if(e.target.closest('button'))m.open=false});
+    }
+    document.addEventListener('pointerdown',e=>{for(const m of menus)if(m.open&&!m.contains(e.target))m.open=false});
+    document.addEventListener('keydown',e=>{if(e.key==='Escape')for(const m of menus)if(m.open){m.open=false;m.querySelector('summary').focus()}});
     $('accountTab').onclick=account;
     $('addAny').onclick=()=>add();$('addLog').onclick=()=>add('logbook');$('addFirst').onclick=()=>add();
     $('closeAdd').onclick=()=>$('addDialog').close();

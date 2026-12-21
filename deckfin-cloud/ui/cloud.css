@@ -381,7 +381,7 @@ input{accent-color:var(--teal)}
   #viewTabs button{flex:1;min-height:46px;padding:4px 2px;font-size:12px}body{padding-bottom:74px}.menu>div{right:auto;left:0}
 }
 @media(max-width:420px){#viewTabs button{font-size:11px}}
-@media(max-width:700px){#imports{position:relative}.menu{position:static}.menu>div{left:0;max-width:100%}}
+@media(max-width:700px){#imports{position:relative}.menu>div{max-width:calc(100vw - 24px)}}
 #passport{margin-top:16px}#passport h3{font-size:18px;margin:26px 0 12px}
 .passportHead{display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap}.passportHead h2{font-size:clamp(30px,4vw,48px);letter-spacing:-1.4px;line-height:1.05;margin:8px 0;overflow-wrap:anywhere}
 .plain{border:0;background:transparent;color:var(--teal);padding:4px 0}#nameForm{margin-top:8px;gap:8px}#nameForm input{padding:9px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font:inherit;min-width:0}
