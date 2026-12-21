@@ -316,5 +316,5 @@ const Together=(()=>{
     $('closeAccess').onclick=()=>$('accessDialog').close();
     $('accessDialog').onclose=()=>closed().catch(msg);
   }
-  return {mount,room:()=>room,own:async(name,data)=>{room=await send(name,{id:room.id,...data});draw()},forVoyage,busy:()=>busyRoom||!!draft||Debrief.busy()||Itinerary.busy()||Passport.busy(),act,nameOf,target:()=>target(room),keepDraft,snapshot,trips,track,show,only,refresh,manage,join,offer,viewKey};
+  return {mount,room:()=>room,own:async(name,data)=>{room=await send(name,{id:room.id,...data});draw()},forVoyage,busy:()=>busyRoom||!!draft||$('expenseDialog').open||$('prepareDialog').open||Debrief.busy()||Itinerary.busy()||Passport.busy(),act,nameOf,target:()=>target(room),keepDraft,snapshot,trips,track,show,only,refresh,manage,join,offer,viewKey};
 })();

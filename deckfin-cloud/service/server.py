@@ -92,6 +92,10 @@ class H(BaseHTTPRequestHandler):
  def file(self,name):
   f=ROOT/name; typ={'html':'text/html; charset=utf-8','js':'application/javascript','css':'text/css'}[name.rsplit('.',1)[-1]];self.send(200,f.read_bytes(),typ)
  def do_GET(self):
+  # Reading a trip may first write down a changed crew list.
+  try:self.read()
+  except sqlite3.OperationalError:self.err(503,'Busy. Try again in a moment.')
+ def read(self):
   path=urlsplit(self.path).path
   with db() as c:
    u=self.user(c)
@@ -362,6 +366,8 @@ class H(BaseHTTPRequestHandler):
     for ident in affected-left:
      if c.execute('SELECT 1 FROM manual_legs WHERE owner=? AND adventure=?',(u['id'],ident)).fetchone():
       c.rollback();self.err(409,'This adventure still has legs without GPS. Remove them before taking it apart.');return
+     if c.execute('SELECT 1 FROM trip_expenses WHERE owner=? AND adventure=?',(u['id'],ident)).fetchone():
+      c.rollback();self.err(409,'This trip still has shared expenses. Remove them before taking it apart.');return
     groups={}
     for row in existing.values():
      trip=row.get('sailingTrip')

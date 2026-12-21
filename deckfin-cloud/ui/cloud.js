@@ -483,7 +483,7 @@ function marineOn(id){
   $(id+'Source').hidden=!check.checked;
   return check.checked;
 }
-for(const id of ['tiles','atlasTiles','passportTiles']){
+for(const id of ['tiles','atlasTiles','passportTiles','routeTiles']){
   const toggle=$(id+'Marine');
   if(!toggle)continue;
   toggle.checked=false;
@@ -510,7 +510,7 @@ function basemap(g,w,h,ox,oy,level=zoom,enabled=$('tiles').checked,marine=false)
         if(!img){
           if(cache.size>=Math.max(360,4*(2+w/256)*(2+h/256)))cache.delete(cache.keys().next().value);
           img=new Image();img.referrerPolicy='origin';
-          img.onload=()=>{if($('cinema')&&Cinema.visible()){Cinema.redraw();return}if($('passport')&&Passport.onMap())Passport.map();else if(views&&!views.hidden)drawAtlas();else drawMap()};
+          img.onload=()=>{if($('cinema')&&Cinema.visible()){Cinema.redraw();return}if($('routeMap')&&Route.visible()){Route.draw();return}if($('passport')&&Passport.onMap())Passport.map();else if(views&&!views.hidden)drawAtlas();else drawMap()};
           img.src=(sea?'https://t1.openseamap.org/seamark/':'https://tile.openstreetmap.org/')+key.slice(4)+'.png';
           cache.set(key,img);
         }
@@ -682,10 +682,12 @@ function drawAtlas(){
     }
   });
   g.globalAlpha=1;
-  if($('room'))Gallery.markers(g,(lat,lon)=>{
+  if(!$('room'))return;
+  const at=(lat,lon)=>{
     let [x,y]=proj(lat,lon);const middle=(a.left+a.right)/2;
     x+=Math.round(middle-x);return [x*units-ox,y*units-oy];
-  },w,h);
+  };
+  Route.over(g,at);Gallery.markers(g,at,w,h);
 }
 if(views){
   $('overviewTab').onclick=()=>(viewing?.adventure?showOverview(true):Shell.home()).catch(msg);
@@ -860,13 +862,13 @@ function repaint(){
   if($('markSegment'))drawSpeedKey();
   if(points.length){if($('passage'))Passage.repaint();setupCharts()}
   if(Passport.visible())Passport.repaint();
-  if(!views.hidden){$('routes').replaceChildren();Adventures.render($('routes'),lastRows,$('tripFilter')?.value);drawAtlas()}
+  if(!views.hidden){$('routes').replaceChildren();Adventures.render($('routes'),lastRows,$('tripFilter')?.value);drawAtlas();Route.draw()}
 }
 Theme.mount(repaint);
 Shell.mount();
 if($('passage'))Passage.mount();
 if($('planDialog'))Planner.mount();
-if($('room')){Together.mount();Debrief.mount();Cinema.mount();Prepare.mount();Itinerary.mount();Gallery.mount()}
+if($('room')){Together.mount();Debrief.mount();Cinema.mount();Prepare.mount();Expenses.mount();Route.mount();Itinerary.mount();Gallery.mount()}
 if(archive)$('passportTab').hidden=true;else{Passport.mount();Logbook.mount()}
 $('localGoals').hidden=!archive;
 if(archive){

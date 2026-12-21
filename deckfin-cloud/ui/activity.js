@@ -118,6 +118,6 @@ const Activity = (() => {
     return lo&&value-values[lo-1]<values[lo]-value?lo-1:lo;
   }
   const channels=a=>Object.keys(fields).filter(k=>a.stats[k]);
-  return {fields,bearing,analyse,segments,nearest,wrap,label,fromFrame,channels,segment,speedBand,overview};
+  return {fields,bearing,distanceNM,analyse,segments,nearest,wrap,label,fromFrame,channels,segment,speedBand,overview};
 })();
 if(typeof module!=='undefined')module.exports=Activity;

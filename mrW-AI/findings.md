@@ -196,3 +196,13 @@ The app had two things called Logbook and a headline of GPS miles only, so 2,000
 **Date** 2026-12-21
 
 Each phase added its feature to the page that was open, until one page held the list, one opened trip, lifetime totals and settings, with the same action offered in several places. Give each feature one home by asking what it belongs to: the account, a trip or a leg. When reorganising, take every control of the old page and check in a browser that it is visible somewhere in the new one, for each role: owner, crew, guest, shared account and archive. Clear the previous item before loading the next, or an action can reach the wrong trip.
+
+### FINDING-23: Text over a photo needs its own surfaces too
+**Date** 2026-12-21
+
+The cover sets light text for both themes, but a menu inside it took its white panel from the light theme, so the More menu was white on white in production. When a block overrides text colours, override every surface used inside it. Checking screens by eye missed it, because the demo has no cover photo. Scan the contrast of all visible text on every page in both themes, with menus and dialogs open and a cover set. Symbols such as ↕ and ↗ also need U+FE0E, or iPhones draw them as emoji.
+
+### FINDING-24: Never key money on a name
+**Date** 2026-12-21
+
+Shared expenses first stored names and matched them on every read. Inviting a second Adrian then moved the owner's payment to the newcomer, and similar spellings merged two people. Store a stable key, keep the name as a label, and ask when only the person can know, such as which crew line is the owner. Test identity by changing the people after the money was written: invite, namesake, rename, leave, correct the answer. After a failed save, never adopt the newer version while the form still shows the older figures.

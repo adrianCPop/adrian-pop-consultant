@@ -64,6 +64,13 @@ if '--demo' in sys.argv:
   c.execute("INSERT INTO adventure_members(ref,owner,adventure,uid,crew_ref,name,access,created) VALUES(?,1,?,2,?,?,'crew',?)",('823e4567-e89b-42d3-a456-426614174000',PLAN,REF,'Bob Demo',int(time.time())))
   for n,(lst,text,who,done) in enumerate((('tasks','Book the ferry to Horta','Bob Demo',1),('tasks','Check the tidal gates','Adrian',0),('provisions','Water, 120 l','',0),('provisions','Coffee and oats','Bob Demo',0))):
    c.execute('INSERT INTO prepare_items VALUES(?,1,?,?,?,?,?,?,1,?,1)',(f'{n}a3e4567-e89b-42d3-a456-426614174000',PLAN,lst,text,who,done,2 if done else None,1700000000000+n))
+if '--demo' in sys.argv:
+ with server.db() as c:
+  for key,name in (('n:adrian','Adrian'),('n:bob demo','Bob Demo')):
+   c.execute('INSERT INTO expense_people VALUES(?,1,?,?,?,?,NULL,1)',(key,PLAN,name,name.casefold(),REF if 'bob' in key else None))
+  for n,(title,cents,payer,by) in enumerate((('Marina in Horta',18000,'n:adrian',1),('Food for the first days',12460,'n:bob demo',2))):
+   c.execute('INSERT INTO trip_expenses VALUES(?,1,?,?,?,?,1)',(f'{n}b3e4567-e89b-42d3-a456-426614174000',PLAN,json.dumps({'kind':'expense','title':title,'amount':cents,'currency':'EUR','payer':payer,'shared':['n:adrian','n:bob demo'],'day':'2027-06-20'}),by,1700000000000+n))
+  c.execute('INSERT INTO planned_routes VALUES(1,?,?,1)',(PLAN,json.dumps({'points':[{'name':'Horta','lat':38.5300,'lon':-28.6200},{'name':'Velas','lat':38.6780,'lon':-28.2050},{'name':'Angra','lat':38.6500,'lon':-27.2200},{'name':'Ponta Delgada','lat':37.7360,'lon':-25.6650}],'speed':5.5})))
 httpd=ThreadingHTTPServer(('127.0.0.1',port),Preview)
 server.ORIGIN=f'http://localhost:{httpd.server_port}'
 server.SECURE=False

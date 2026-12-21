@@ -53,6 +53,13 @@ def init(c):
   CREATE TABLE IF NOT EXISTS prepare_days(owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,uid INTEGER NOT NULL REFERENCES users(id),day TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('yes','maybe','no')),PRIMARY KEY(owner,adventure,uid,day));
   CREATE TABLE IF NOT EXISTS watch_plans(owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,row TEXT NOT NULL,version INTEGER NOT NULL,PRIMARY KEY(owner,adventure));
   CREATE TABLE IF NOT EXISTS emergency_contacts(owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,uid INTEGER NOT NULL REFERENCES users(id),row TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(owner,adventure,uid));
+  CREATE TABLE IF NOT EXISTS trip_expenses(id TEXT PRIMARY KEY,owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,row TEXT NOT NULL,author INTEGER NOT NULL,created INTEGER NOT NULL,version INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS trip_expenses_adventure ON trip_expenses(owner,adventure);
+  CREATE TABLE IF NOT EXISTS expense_people(id TEXT PRIMARY KEY,owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,name TEXT NOT NULL,fold TEXT NOT NULL,ref TEXT,same TEXT,created INTEGER NOT NULL);
+  CREATE UNIQUE INDEX IF NOT EXISTS expense_person_ref ON expense_people(owner,adventure,ref) WHERE ref IS NOT NULL;
+  CREATE UNIQUE INDEX IF NOT EXISTS expense_person_name ON expense_people(owner,adventure,fold) WHERE ref IS NULL;
+  CREATE TABLE IF NOT EXISTS expense_unlisted(owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,PRIMARY KEY(owner,adventure));
+  CREATE TABLE IF NOT EXISTS planned_routes(owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,row TEXT NOT NULL,version INTEGER NOT NULL,PRIMARY KEY(owner,adventure));
   CREATE TABLE IF NOT EXISTS manual_legs(id TEXT PRIMARY KEY,owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,row TEXT NOT NULL,version INTEGER NOT NULL);
   CREATE INDEX IF NOT EXISTS manual_adventure ON manual_legs(owner,adventure);
   """)
@@ -180,6 +187,11 @@ def view(c, u, owner, ident):
         result['planned'] = {k: plan.get(k, '') for k in ('start', 'end', 'from', 'to')}
     result['prepare'] = prepare_list(c, u, owner, ident, names)
     ready(c, u, owner, ident, level, result)
+    if level != 'guest':
+        result['expenses'] = expenses(c, u, owner, ident, rows, names)
+    planned_route = c.execute('SELECT row,version FROM planned_routes WHERE owner=? AND adventure=?', (owner, ident)).fetchone()
+    result['route'] = json.loads(planned_route['row']) if planned_route else None
+    result['routeVersion'] = planned_route['version'] if planned_route else 0
     result['markers'] = [dict(x) for x in c.execute('SELECT id,leg,ts,title,note,version FROM markers WHERE owner=? AND adventure=? ORDER BY ts,id', (owner, ident)) if x['leg'] in present]
     result['manual'] = manual(c, owner, ident)
     photos.attach(c, u, owner, ident, rows, names, result)
@@ -247,11 +259,29 @@ def redeem(c, key, uid):
         if active:
             # Already inside, for example as a guest. The new invitation takes over.
             c.execute('UPDATE adventure_members SET revoked=1 WHERE ref=?', (m['ref'],))
+            carry_person(c, link['owner'], m['adventure'], active['ref'], link['crew_ref'])
             c.execute("UPDATE adventure_members SET crew_ref=?,access=CASE WHEN ?='crew' THEN 'crew' ELSE access END WHERE ref=?", (link['crew_ref'], m['access'], active['ref']))
         else:
             c.execute('UPDATE adventure_members SET uid=? WHERE ref=?', (uid, m['ref']))
         opened = opened or {'owner': link['owner'], 'id': m['adventure']}
     return opened
+
+
+def carry_person(c, owner, ident, member, ref):
+    """An account takes over another invitation. What it shared in the costs so far comes along."""
+    old = c.execute('SELECT p.id FROM expense_people p JOIN adventure_members m ON m.crew_ref=p.ref AND m.owner=p.owner AND m.adventure=p.adventure WHERE m.ref=? AND p.ref<>?', (member, ref)).fetchone()
+    if not old:
+        return
+    new = c.execute('SELECT id FROM expense_people WHERE owner=? AND adventure=? AND ref=?', (owner, ident, ref)).fetchone()
+    if not new:
+        purse(c, owner, ident, entries(c, owner, ident))
+        new = c.execute('SELECT id FROM expense_people WHERE owner=? AND adventure=? AND ref=?', (owner, ident, ref)).fetchone()
+    if new:
+        # The two lines stay apart, so opening someone else's link by mistake can be undone.
+        c.execute('UPDATE expense_people SET same=NULL WHERE id=?', (new['id'],))
+        c.execute('UPDATE expense_people SET same=? WHERE id=?', (new['id'], old['id']))
+    else:
+        c.execute('UPDATE expense_people SET ref=? WHERE id=?', (ref, old['id']))
 
 
 def join(c, u, data):
@@ -306,7 +336,8 @@ def invite(app, c, u, data):
     if current and current['uid'] is not None:
         raise Refused(409, current['name'] + ' already has access')
     if data.get('relink') is True:
-        # The earlier link reached the wrong person. Forget that account here.
+        # The earlier link reached the wrong person. Forget that account here, and give them back their own costs.
+        c.execute('UPDATE expense_people SET same=NULL WHERE owner=? AND adventure=? AND same IN (SELECT id FROM expense_people WHERE owner=? AND adventure=? AND ref=?)', (host, ident, host, ident, ref))
         for table in ('adventure_links', 'invite_crew'):
             c.execute(f'UPDATE {table} SET redeemed_uid=NULL WHERE owner=? AND crew_ref=?', (host, ref))
     account = account_of(c, host, ref)
@@ -752,7 +783,287 @@ def save_emergency(app, c, u, data):
     return view(c, u, owner, ident)
 
 
+# Shared expenses. Amounts are whole cents, so shares always add up. No money moves here.
+CURRENCIES = ('EUR', 'RON', 'GBP', 'USD', 'CHF', 'SEK', 'NOK', 'DKK', 'PLN', 'CZK', 'HUF', 'TRY', 'AUD', 'CAD', 'NZD')
+
+
+def tidy(name):
+    # Half an emoji, cut by a length limit, cannot be stored.
+    return ' '.join(name.split()).encode('utf-8', 'replace').decode()
+
+
+OWNER = 'o'
+
+
+class Purse:
+    """Who shares the costs of one trip.
+
+    Everyone on the crew list gets a line in expense_people with an ID that never changes, and costs keep
+    that ID. Inviting, renaming or removing someone changes their line, not their costs. The owner is 'o';
+    a line the owner says is them points to 'o' through `same`, and the answer can be taken back.
+    """
+    def __init__(self, c, owner, ident, crew):
+        self.c, self.owner, self.ident = c, owner, ident
+        if self.sync(crew, dry=True):
+            # A page being read may be the first to see a changed crew list.
+            alone = not c.in_transaction
+            if alone:
+                c.execute('BEGIN IMMEDIATE')
+            try:
+                self.sync(crew)
+                if alone:
+                    c.commit()
+            except BaseException:
+                if alone:
+                    c.rollback()
+                raise
+        self.sync(crew, dry=True)
+        row = c.execute('SELECT owner_name FROM adventures WHERE owner=? AND id=?', (owner, ident)).fetchone()
+        self.unlisted = bool(c.execute('SELECT 1 FROM expense_unlisted WHERE owner=? AND adventure=?', (owner, ident)).fetchone())
+        mine = [k for k in self.aboard if self.lines[k]['same'] == OWNER]
+        self.me = mine[0] if mine else None
+        self.free = {k: self.lines[k]['name'] for k in self.aboard if not self.lines[k]['ref']}
+        # Asked once, and again if the line that was the owner is gone.
+        self.ask = bool(self.free) and not self.me and not self.unlisted
+        self.items = [dict(x) for x in c.execute('SELECT * FROM trip_expenses WHERE owner=? AND adventure=? ORDER BY created,id', (owner, ident))]
+        used = set()
+        for x in self.items:
+            r = x['row'] = json.loads(x['row'])
+            r['payer'] = self.find(r['payer'])
+            r['shared'] = list(dict.fromkeys(self.find(k) for k in r['shared']))
+            used |= {r['payer'], *r['shared']}
+        self.people = {}
+        for k in self.aboard:
+            self.people.setdefault(self.find(k), self.lines[k]['name'])
+        # Until the owner answers, a name on the list may be them. Costs already theirs keep them aboard.
+        if OWNER not in self.people and (not self.ask or OWNER in used):
+            self.people[OWNER] = tidy(row['owner_name']) if row else 'Trip owner'
+        self.left = {k: self.lines[k]['name'] for k in sorted(used - set(self.people)) if k in self.lines}
+
+    def sync(self, crew, dry=False):
+        """Match the crew list to the lines kept for this trip. True when something has to be written."""
+        c, at = self.c, (self.owner, self.ident)
+        lines = {x['id']: dict(x) for x in c.execute('SELECT * FROM expense_people WHERE owner=? AND adventure=? ORDER BY created,id', at)}
+        wanted, seen = [], set()  # (reference or None, name, earlier names)
+        for p in crew:
+            ref, name = p.get('crewRef'), tidy(p['name'])
+            if (ref or name.casefold()) not in seen:
+                seen.add(ref or name.casefold())
+                wanted.append([ref, name, []])
+        members = c.execute('SELECT crew_ref,name,access,uid,revoked FROM adventure_members WHERE owner=? AND adventure=? ORDER BY revoked,created', at).fetchall()
+        for m in members:
+            name = tidy(m['name'])
+            entry = next((w for w in wanted if w[0] == m['crew_ref']), None)
+            if entry:
+                entry[2].append(name)
+            elif m['access'] == 'crew' and m['uid'] is not None and not m['revoked']:
+                # Aboard without being on the list by reference: the one free line with that name is them.
+                line = next((w for w in wanted if w[0] is None and w[1].casefold() == name.casefold()), None)
+                if line:
+                    line[0] = m['crew_ref']
+                else:
+                    wanted.append([m['crew_ref'], name, []])
+        changed, now, self.aboard = False, time.time_ns() // 1000, []
+        for ref, name, before in sorted(wanted, key=lambda w: w[0] is None):
+            found = next((x for x in lines.values() if x['ref'] == ref and (ref or x['fold'] == name.casefold())), None)
+            if not found and ref:
+                # Invited now. Their costs so far were kept under the name they had. The owner's own line is never given away.
+                folds = [n.casefold() for n in (name, *before)]
+                found = next((x for f in folds for x in lines.values() if x['ref'] is None and x['fold'] == f and not x['same']), None)
+            if not found:
+                found = {'id': str(uuid.uuid4()), 'name': name, 'fold': name.casefold(), 'ref': ref, 'same': None}
+                changed = True
+                if not dry:
+                    c.execute('INSERT INTO expense_people VALUES(?,?,?,?,?,?,?,?)', (found['id'], *at, name, found['fold'], ref, None, now + len(self.aboard)))
+            elif (found['ref'], found['name']) != (ref, name):
+                changed = True
+                found.update(ref=ref, name=name, fold=name.casefold())
+                if not dry:
+                    c.execute('UPDATE expense_people SET ref=?,name=?,fold=? WHERE id=?', (ref, name, found['fold'], found['id']))
+            lines[found['id']] = found
+            self.aboard.append(found['id'])
+        # As on the crew list, not invited people first.
+        place = {(w[0] or w[1].casefold()): i for i, w in enumerate(wanted)}
+        self.aboard.sort(key=lambda k: place[lines[k]['ref'] or lines[k]['fold']])
+        self.lines = lines
+        return changed
+
+    def find(self, key):
+        """The person a stored ID stands for today."""
+        for _ in range(8):
+            line = self.lines.get(key)
+            if not line or not line['same']:
+                break
+            key = line['same']
+        return key
+
+    def keep(self, key):
+        """What to store. The owner's line rather than 'o', so taking back a wrong answer takes these back too."""
+        return self.me if key == OWNER and self.me else key
+
+    def state(self):
+        # Whatever moves a balance: a cost, a payment, or who counts as whom.
+        return digest(json.dumps([[x['id'], x['version'], x['row']['payer'], x['row']['shared']] for x in self.items]))[:16]
+
+
+def purse(c, owner, ident, rows):
+    return Purse(c, owner, ident, (rows[0][1] if rows else planned(c, owner, ident)).get('crew', []))
+
+
+def expenses(c, u, owner, ident, rows, names):
+    who = purse(c, owner, ident, rows)
+    me = OWNER
+    if owner != u['id']:
+        m = c.execute('SELECT crew_ref FROM adventure_members WHERE owner=? AND adventure=? AND uid=? AND revoked=0', (owner, ident, u['id'])).fetchone()
+        me = next((who.find(k) for k in who.aboard if who.lines[k]['ref'] == m['crew_ref']), None)
+    people = [{'id': k, 'name': name, 'aboard': True} for k, name in who.people.items()] + [{'id': k, 'name': name, 'aboard': False} for k, name in who.left.items()]
+    counts = {}
+    for p in people:
+        # A form opened before the owner said which line is them can follow the person.
+        p['also'] = [k for k in who.lines if k != p['id'] and who.find(k) == p['id']]
+        n = counts[p['name'].casefold()] = counts.get(p['name'].casefold(), 0) + 1
+        if n > 1:
+            p['name'] += f' ({n})'
+    result = {'people': people, 'me': me if me in who.people else None, 'state': who.state(),
+              'items': [{'id': x['id'], 'version': x['version'], 'author': names.get(x['author'], 'Crew member'), 'mine': x['author'] == u['id'], **x['row']} for x in who.items]}
+    if owner == u['id']:
+        result['self'] = {'choices': [{'id': k, 'name': name} for k, name in who.free.items()], 'chosen': who.me or '', 'ask': who.ask}
+    return result
+
+
+def expense_row(row, allowed):
+    if not isinstance(row, dict) or set(row) != {'kind', 'title', 'amount', 'currency', 'payer', 'shared', 'day'} or row['kind'] not in ('expense', 'payment'):
+        raise ValueError()
+    amount, shared = row['amount'], row['shared']
+    if type(amount) is not int or not 1 <= amount <= 10**9 or row['currency'] not in CURRENCIES:
+        raise ValueError()
+    if not isinstance(shared, list) or not shared or any(not isinstance(x, str) or x not in allowed for x in [row['payer'], *shared]) or len(set(shared)) != len(shared):
+        raise ValueError()
+    if row['kind'] == 'payment' and (len(shared) != 1 or shared[0] == row['payer']):
+        raise ValueError()
+    title = prepare_text(row['title'], 100)
+    if row['kind'] == 'expense' and not title:
+        raise ValueError()
+    return {**row, 'title': title, 'day': day_of(row['day'])}
+
+
+def save_self(app, c, u, data):
+    """The owner says which line of the crew list is them, or '' for none."""
+    if set(data) != {'account', 'id', 'person'}:
+        raise ValueError()
+    ident = identifier(data['id'])
+    _, rows = access(c, u, u['id'], ident, plan=True)
+    who, person = purse(c, u['id'], ident, rows), data['person']
+    if not isinstance(person, str) or person and person not in who.free:
+        raise ValueError()
+    if not app.rate('prepare:' + str(u['id']), 60, 60):
+        raise Refused(429, 'Try again in a minute')
+    # Only lines still aboard are corrected. A line the owner used to have stays theirs after a rename.
+    for k in who.aboard:
+        if who.lines[k]['same'] == OWNER:
+            c.execute('UPDATE expense_people SET same=NULL WHERE id=?', (k,))
+    c.execute('DELETE FROM expense_unlisted WHERE owner=? AND adventure=?', (u['id'], ident))
+    if person:
+        c.execute('UPDATE expense_people SET same=? WHERE id=?', (OWNER, person))
+    else:
+        c.execute('INSERT INTO expense_unlisted VALUES(?,?)', (u['id'], ident))
+    return view(c, u, u['id'], ident)
+
+
+def save_expense(app, c, u, data):
+    """Anyone sailing adds a cost or records a payment. The author or the owner corrects a cost."""
+    if set(data) - {'host'} != {'account', 'id', 'expense', 'state'}:
+        raise ValueError()
+    owner, ident, level, rows = contributor(c, u, data, plan=True)
+    item = data['expense']
+    if not isinstance(item, dict) or set(item) != {'id', 'version', 'row'} or not isinstance(item['row'], dict):
+        raise ValueError()
+    if not app.rate('prepare:' + str(u['id']), 60, 60):
+        raise Refused(429, 'Try again in a minute')
+    who, sent = purse(c, owner, ident, rows), item['row']
+    if not isinstance(sent.get('payer'), str) or not isinstance(sent.get('shared'), list) or any(not isinstance(k, str) for k in sent['shared']) or len(set(sent['shared'])) != len(sent['shared']):
+        raise ValueError()
+    sent = {**sent, 'payer': who.find(sent['payer']), 'shared': list(dict.fromkeys(who.find(k) for k in sent['shared']))}
+
+    def checked(allowed):
+        if not {sent['payer'], *sent['shared']} <= allowed:
+            raise Refused(409, 'The crew list changed. Check who paid and who this is for.')
+        row = expense_row(sent, allowed)
+        return json.dumps({**row, 'payer': who.keep(row['payer']), 'shared': [who.keep(k) for k in row['shared']]})
+    if item['id'] is None:
+        # Someone who left the crew can still settle what they owe.
+        row = checked(set(who.people) | (set(who.left) if sent.get('kind') == 'payment' else set()))
+        # A payment answers a balance. If that changed, or someone ticked it already, look again.
+        if sent['kind'] == 'payment' and data['state'] != who.state():
+            raise Refused(409, 'The expenses changed. They show the latest now.')
+        if len(who.items) >= 1000:
+            raise Refused(409, 'Up to 1,000 expenses fit in a trip')
+        c.execute('INSERT INTO trip_expenses VALUES(?,?,?,?,?,?,1)', (str(uuid.uuid4()), owner, ident, row, u['id'], time.time_ns() // 1000))
+        return view(c, u, owner, ident)
+    wanted = identifier(item['id'])
+    old = next((x for x in who.items if x['id'] == wanted), None)
+    if not old or (level != 'owner' and old['author'] != u['id']):
+        raise Refused(404, 'This expense was removed')
+    if old['version'] != whole(item['version']):
+        raise Refused(409, 'This expense changed. It shows the latest now.')
+    if old['row']['kind'] != 'expense' or sent.get('kind') != 'expense':
+        raise ValueError()
+    # Someone who left the crew still has their part in what was already spent.
+    row = checked(set(who.people) | {old['row']['payer'], *old['row']['shared']})
+    c.execute('UPDATE trip_expenses SET row=?,version=version+1 WHERE id=?', (row, old['id']))
+    return view(c, u, owner, ident)
+
+
+def delete_expense(app, c, u, data):
+    if set(data) - {'host'} != {'account', 'id', 'expense'}:
+        raise ValueError()
+    owner, ident, level, _ = contributor(c, u, data, plan=True)
+    if not app.rate('prepare:' + str(u['id']), 60, 60):
+        raise Refused(429, 'Try again in a minute')
+    old = c.execute('SELECT author FROM trip_expenses WHERE id=? AND owner=? AND adventure=?', (identifier(data['expense']), owner, ident)).fetchone()
+    if not old or (level != 'owner' and old['author'] != u['id']):
+        raise Refused(404, 'This expense was removed')
+    c.execute('DELETE FROM trip_expenses WHERE id=?', (data['expense'],))
+    return view(c, u, owner, ident)
+
+
+# The planned route: waypoints the owner put on the map. A sketch to plan with, not to navigate by.
+def number(value, low, high):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
+        raise ValueError()
+    return value
+
+
+def save_route(app, c, u, data):
+    if set(data) != {'account', 'id', 'route', 'version'}:
+        raise ValueError()
+    ident = identifier(data['id'])
+    access(c, u, u['id'], ident, plan=True)
+    version, route = whole(data['version']), data['route']
+    old = c.execute('SELECT version FROM planned_routes WHERE owner=? AND adventure=?', (u['id'], ident)).fetchone()
+    if (old['version'] if old else 0) != version:
+        raise Refused(409, 'The route changed on another device. Discard your changes to see it.')
+    if not app.rate('prepare:' + str(u['id']), 60, 60):
+        raise Refused(429, 'Try again in a minute')
+    if route is not None:
+        if not isinstance(route, dict) or set(route) != {'points', 'speed'} or not isinstance(route['points'], list) or not 1 <= len(route['points']) <= 100:
+            raise ValueError()
+        points = []
+        for p in route['points']:
+            if not isinstance(p, dict) or set(p) != {'name', 'lat', 'lon'}:
+                raise ValueError()
+            points.append({'name': prepare_text(p['name'], 60), 'lat': round(number(p['lat'], -85, 85), 6), 'lon': round(number(p['lon'], -180, 180), 6)})
+        route = {'points': points, 'speed': number(route['speed'], 0.5, 40)}
+    # An emptied route keeps its row, so an older tab cannot bring it back.
+    c.execute('INSERT INTO planned_routes VALUES(?,?,?,?) ON CONFLICT(owner,adventure) DO UPDATE SET row=excluded.row,version=excluded.version', (u['id'], ident, json.dumps(route, allow_nan=False), version + 1))
+    return view(c, u, u['id'], ident)
+
+
 WRITES = {
+    'expense-save': save_expense,
+    'expense-delete': delete_expense,
+    'expense-self': save_self,
+    'route-save': save_route,
     'prepare-days': save_days,
     'watch-save': save_watch,
     'emergency-save': save_emergency,

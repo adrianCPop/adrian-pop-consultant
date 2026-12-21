@@ -153,6 +153,51 @@ run('import, mark, share and keep',async({base,page})=>{
   ana.$('photoView').close();assert.equal(ana.$('itineraryList').querySelectorAll('.typed .legShots button').length,1);
   ana.$('logbookTab').click();await until('in the logbook',()=>/Masca – Las Galletas.*25.00 NM.*Confirmed/.test(ana.text('history')));
 
+  // What the crew spent: Ana adds a cost, the skipper pays his part, and both see it settled.
+  const reread=async p=>{p.$('room').ownerDocument.dispatchEvent(new (win(p).Event)('visibilitychange'))};
+  assert.equal(ana.$('openExpenses').hidden,false);ana.$('openExpenses').click();await until('expenses',()=>ana.$('expenseDialog').open);
+  const cost=ana.$('expenseForm').elements;assert.equal(cost.payer.selectedOptions[0].text,'Ana Test (you)','You are the one who paid, unless you say otherwise');
+  const names=()=>[...ana.$('expenseFor').querySelectorAll('input')];assert.deepEqual(names().map(i=>[i.parentElement.textContent,i.checked]),[['Adrian',true],['Ana Test',true]]);
+  cost.title.value='Marina <b>San Miguel</b>';cost.amount.value='45,555';ana.$('expenseForm').requestSubmit();assert.match(ana.text('expenseMsg'),/Enter an amount/);
+  cost.amount.value='45,51';ana.$('expenseForm').requestSubmit();
+  await until('cost added',()=>/Marina <b>San Miguel<\/b>.*paid by Ana Test for everyone.*45.51 EUR/.test(ana.text('expenseList')));
+  assert.match(ana.text('expenseSettle'),/Adrian owes you 22.76 EUR/);assert.equal(cost.title.value,'');ana.$('closeExpenses').click();
+  await until('row',()=>ana.text('expenseState')==='1 to settle');
+  skipper.$('openExpenses').click();await until('who are you',()=>skipper.$('expenseDialog').open&&skipper.$('expenseSelf').classList.contains('ask'));
+  assert.equal(skipper.$('expenseForm').hidden,true,'First the owner says who they are');const mine=skipper.$('expenseMe');mine.value=[...mine.options].find(o=>o.text==='Adrian').value;mine.onchange();
+  await until('skipper sees it',()=>!skipper.$('expenseForm').hidden&&/You owe Ana Test 22.76 EUR/.test(skipper.text('expenseSettle')));
+  button(skipper,'expenseSettle','Mark as paid').click();await until('paid',()=>/Everyone is even/.test(skipper.text('expenseSettle')));
+  assert.match(skipper.text('expenseList'),/Adrian paid Ana Test/);
+  // Ana corrects the cost while the skipper has it open: his old figures must not come back unseen.
+  button(skipper,'expenseList','Edit').click();const his=skipper.$('expenseForm').elements;his.amount.value='50';
+  ana.$('openExpenses').click();await until('ana again',()=>ana.$('expenseDialog').open&&button(ana,'expenseList','Edit'));button(ana,'expenseList','Edit').click();
+  ana.$('expenseForm').elements.amount.value='20';ana.$('expenseForm').requestSubmit();await until('corrected',()=>/20.00 EUR/.test(ana.text('expenseList')));ana.$('closeExpenses').click();
+  skipper.$('expenseForm').requestSubmit();await until('told',()=>/Someone changed this expense/.test(skipper.text('expenseMsg')));assert.equal(his.amount.value,'20.00');
+  his.amount.value='45.51';skipper.$('expenseForm').requestSubmit();await until('settled again',()=>/Everyone is even/.test(skipper.text('expenseSettle')));skipper.$('closeExpenses').click();await until('settled',()=>skipper.text('expenseState')==='All settled');
+  assert.equal((await get(bob.jar,'adventure?owner=1&id='+id))[0],404);
+
+  // A plan has a route: points by position, their distances, and a draft that survives leaving the tab.
+  skipper.$('overviewTab').click();await until('list for a plan',()=>at()==='trips');skipper.$('newAdventure').click();
+  const planned=skipper.$('planForm').elements;planned.namedItem('name').value='Azores next';planned.namedItem('from').value='Horta';planned.namedItem('boat').value='Demo Breeze';skipper.$('planForm').requestSubmit();
+  await until('plan page',()=>!skipper.$('roomHead').hidden&&at()==='trip'&&skipper.text('roomTitle')==='Azores next');
+  const part=n=>[...skipper.$('tripTabs').children].find(b=>b.dataset.section===n);assert.equal(part('journey').textContent,'Route');part('journey').click();
+  const point=t=>{skipper.$('routeWhere').value=t;skipper.$('routeAdd').requestSubmit()};
+  point('Horta');assert.match(skipper.text('routeMsg'),/Write a position/);point('38.53, -28.62');point('39°31.8′N 28°37.2′W');
+  assert.match(skipper.text('routeTotal'),/^60\.0 NM · about 12 h 0\d min$/);assert.match(skipper.text('routeList'),/60\.0 NM · 000° true/);
+  assert.equal(skipper.$('routeList').querySelector('input').placeholder,'Horta');
+  part('crew').click();skipper.$('overviewTab').click();await until('list',()=>at()==='trips');
+  [...skipper.$('planList').querySelectorAll('.planOpen')].find(b=>b.textContent==='Azores next').click();await until('plan again',()=>!skipper.$('roomHead').hidden&&skipper.text('roomTitle')==='Azores next');part('journey').click();
+  assert.equal(skipper.$('routeList').children.length,2,'An unsaved route waits');skipper.$('routeSave').click();
+  await until('route saved',()=>/Route saved/.test(skipper.text('routeMsg'))&&skipper.$('routeSave').hidden);
+  part('prepare').click();part('journey').click();assert.equal(skipper.$('routeList').children.length,2);
+  // Recorded before its route was saved: the choice stays on the trip.
+  point('39.53, -28.0');const next=JSON.parse((await get(skipper.jar,'logbook'))[1]).plans.find(p=>p.row.name==='Azores next');
+  (await until('plan GPX',()=>!skipper.$('moreGpx').hidden&&skipper.$('moreGpx'))).click();await pick(skipper,'gpxLeg',file(skipper,'azores.gpx',gpx(40,38.4).replaceAll('2026-11-20','2027-01-20')));
+  await until('leg added',()=>/Azores next/.test(skipper.text('message')));skipper.$('overviewTab').click();await until('list',()=>at()==='trips');
+  (await until('sailed',()=>skipper.$('tripGrid').querySelector('[data-trip="'+next.id+'"]'))).click();await until('unsaved notice',()=>!skipper.$('routeDraft').hidden);
+  skipper.$('draftSave').click();await until('saved from the trip',()=>skipper.$('routeDraft').hidden);
+  assert.equal(JSON.parse((await get(skipper.jar,'adventure?id='+next.id))[1]).route.points.length,3);
+
   // Past experience: by hand, from CSV, and a private page.
   ana.$('importPast').click();ana.$('csvPrompt').click();await until('prompt',()=>/Prompt copied/.test(ana.text('csvSummary')));assert.match(win(ana).copied,/Never invent/);
   const csv='Date,Boat,From,To,Role,Days,Miles,Tidal\n06/07/2019,Wild Rose,Split,Vis,Crew,7,145,yes\n31/02/2020,Bad,,,Crew,1,10\n';

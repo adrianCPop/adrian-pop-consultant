@@ -65,17 +65,18 @@ const Shell=(()=>{
   function show(name){
     section=name;$('overview').dataset.section=name;
     for(const b of $('tripTabs').children)b.setAttribute('aria-pressed',String(b.dataset.section===name));
-    if(name==='journey')drawAtlas();
+    if(name==='journey'){drawAtlas();Route.draw()}
   }
   // A plan opens on what is left to prepare, a sailed trip on its journey.
   function room(r){
     const ahead=!!r?.planned&&!r.legs.length&&!r.manual.length;
     $('overview').toggleAttribute('data-planned',ahead);
     $('tripMore').hidden=!r||r.access!=='owner'||!!viewing;
-    if(!r)return;
+    $('tripTabs').firstElementChild.textContent=ahead?'Route':'Journey';
+    if(!r){Route.load(null);return}
     if(opened!==r.id){opened=r.id;section=ahead?'prepare':'journey'}
-    if(ahead&&['journey','memories'].includes(section))section='prepare';
-    show(section);
+    if(ahead&&section==='memories')section='prepare';
+    show(section);Route.load(r);Expenses.row(r);
     const w=ahead?Planner.when({start:r.planned.start,end:r.planned.end}):null;
     $('roomWhen').hidden=!w;if(w){$('roomWhen').textContent=w.text;$('roomWhen').dataset.state=w.state}
     people(r);Prepare.hub(r,$('prepareHub'));
@@ -134,6 +135,7 @@ const Shell=(()=>{
   }
   function list(rows){
     if(!$('tripGrid')||page()!=='trips')return;
+    Route.near(rows);
     const groups=new Map(),single=[];
     for(const row of rows){
       const log=Passage.logOf(row.trip),id=log?.sailingTrip?.id,l={...row,log,miles:Activity.segment(row.points,0,row.points.length-1).distance};

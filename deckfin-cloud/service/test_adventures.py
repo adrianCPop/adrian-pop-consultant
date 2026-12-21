@@ -437,8 +437,304 @@ class MemoryTests(Base):
             self.assertEqual(self.note(body=body)[0], 400)
 
 
-if __name__ == '__main__':
-    unittest.main()
+class MoneyTests(Base):
+    """People are given by name in these tests and sent as the keys the service handed out."""
+    def money(self, who='admin'):
+        return self.get('adventure', who, id=ADV, **({} if who == 'admin' else {'owner': self.admin}))[1]['expenses']
+
+    def key(self, name):
+        return next((p['id'] for p in self.money()['people'] if p['name'] == name), name)
+
+    def spend(self, who='admin', state=None, **row):
+        row = {'kind': 'expense', 'title': 'Marina', 'amount': 9000, 'currency': 'EUR', 'payer': 'Adi', 'shared': ['Adi', 'Ana'], 'day': '2027-07-03', **row}
+        if isinstance(row['payer'], str):
+            row['payer'] = self.key(row['payer'])
+        if isinstance(row['shared'], list):
+            row['shared'] = [self.key(x) if isinstance(x, str) else x for x in row['shared']]
+        return self.post('expense-save', who, id=ADV, expense={'id': None, 'version': 0, 'row': row}, state=state, **({} if who == 'admin' else {'host': self.admin}))
+
+    def change(self, who, item, **patch):
+        row = {k: item[k] for k in ('kind', 'title', 'amount', 'currency', 'payer', 'shared', 'day')}
+        return self.post('expense-save', who, id=ADV, expense={'id': item['id'], 'version': item['version'], 'row': {**row, **patch}}, state=None, **({} if who == 'admin' else {'host': self.admin}))
+
+    def names(self, money):
+        by = {p['id']: p['name'] for p in money['people']}
+        return [(by[x['payer']], [by[k] for k in x['shared']]) for x in money['items']]
+
+    def crew(self, change):
+        with self.app.db() as c:
+            for x in c.execute("SELECT key,row FROM logbook WHERE uid=? AND json_extract(row,'$.sailingTrip.id')=?", (self.admin, ADV)).fetchall():
+                row = json.loads(x['row'])
+                row['crew'] = change(row['crew'])
+                c.execute('UPDATE logbook SET row=? WHERE uid=? AND key=?', (json.dumps(row), self.admin, x['key']))
+
+    def line(self, name):
+        return next((x['id'] for x in self.money()['self']['choices'] if x['name'] == name), 'unknown')
+
+    def balance(self, who='admin'):
+        """Cents each person is owed, as the page works them out."""
+        money, total = self.money(who), {}
+        by = {p['id']: p['name'] for p in money['people']}
+        for x in money['items']:
+            total[by[x['payer']]] = total.get(by[x['payer']], 0) + x['amount']
+            for i, k in enumerate(x['shared']):
+                total[by[k]] = total.get(by[k], 0) - x['amount'] // len(x['shared']) - (i < x['amount'] % len(x['shared']))
+        return total
+
+    def owner_is(self, name):
+        return self.post('expense-self', 'admin', id=ADV, person=self.line(name) if name else '')
+
+    def test_the_crew_shares_expenses_and_guests_see_none(self):
+        self.grant()
+        self.grant(name='Mum', access='guest', who='viewer')
+        status, data = self.spend('member', payer='Ana', title='  Fuel   dock ')
+        self.assertEqual(status, 200, data)
+        money = data['expenses']
+        self.assertEqual([p['name'] for p in money['people']], ['Adi', 'Ana'])
+        self.assertEqual(money['me'], self.key('Ana'))
+        self.assertNotIn('self', money)
+        self.assertEqual([(x['title'], x['amount'], x['mine'], x['author']) for x in money['items']], [('Fuel dock', 9000, True, 'Ana')])
+        self.assertEqual(self.names(money), [('Ana', ['Adi', 'Ana'])])
+        seen = self.seen('viewer')[1]
+        self.assertNotIn('expenses', seen)
+        self.assertNotIn('Fuel', json.dumps(seen))
+        self.assertEqual(self.spend('viewer')[0], 403)
+        self.assertEqual(self.spend('stranger')[0], 404)
+        self.assertEqual(self.post('expense-self', 'member', id=ADV, person='')[0], 404)
+
+    def test_the_owner_says_who_they_are_and_costs_follow(self):
+        self.grant()
+        self.spend()
+        adi = self.key('Adi')
+        money = self.money()
+        self.assertEqual((money['me'], money['self']['ask'], [x['name'] for x in money['self']['choices']]), (None, True, ['Adi']))
+        status, data = self.owner_is('Adi')
+        self.assertEqual(status, 200, data)
+        money = data['expenses']
+        self.assertEqual((money['me'], money['self']['ask'], [p['name'] for p in money['people']]), ('o', False, ['Adi', 'Ana']))
+        self.assertEqual(money['items'][0]['payer'], 'o', 'What was written for Adi is the owner\'s')
+        self.assertEqual([p['name'] for p in self.owner_is('')[1]['expenses']['people']], ['Adi', 'Ana', 'Adrian'], 'A wrong answer can be taken back')
+        self.assertEqual(self.money()['items'][0]['payer'], adi)
+        self.assertEqual(self.owner_is('Ana')[0], 400, 'Ana has her own account')
+
+    def test_the_owners_money_stays_theirs_when_a_namesake_joins(self):
+        self.crew(lambda crew: [{'name': 'Adrian Ionescu', 'role': 'Crew'}, {'name': 'Ana', 'role': 'Crew'}])
+        self.grant()
+        self.owner_is('')
+        self.spend(payer='Adrian', shared=['Adrian', 'Adrian Ionescu', 'Ana'])
+        self.grant(name='Adrian Ionescu', who='viewer')
+        money = self.money()
+        self.assertEqual((money['me'], money['items'][0]['payer']), ('o', 'o'))
+        self.assertEqual(self.names(money), [('Adrian', ['Adrian', 'Adrian Ionescu', 'Ana'])])
+        self.assertEqual(self.money('viewer')['me'], money['items'][0]['shared'][1], 'His share moved to his account')
+
+    def test_two_people_with_one_name_stay_two(self):
+        self.crew(lambda crew: [{'name': 'Ana', 'role': 'Crew'}])
+        self.grant(name='Ana')
+        self.assertEqual([p['name'] for p in self.money()['people']], ['Ana', 'Adrian'])
+        ref = self.invite(name='Adrian', access='guest')[1]
+        self.assertEqual(self.post('adventure-join', 'viewer', invite=self.token(ref))[0], 200)
+        self.post('adventure-access', 'admin', id=ADV, ref=ref['ref'], access='crew')
+        money = self.money()
+        self.assertEqual([p['name'] for p in money['people']], ['Ana', 'Adrian', 'Adrian (2)'])
+        self.assertEqual(len({money['me'], self.money('member')['me'], self.money('viewer')['me']}), 3)
+
+    def test_an_invitation_and_a_new_name_keep_the_costs(self):
+        self.crew(lambda crew: [*crew, {'name': 'Zoe', 'role': 'Crew'}])
+        self.spend(payer='Zoe', shared=['Zoe', 'Adi'])
+        self.grant(name='Zoe')
+        self.assertEqual(self.money('member')['me'], self.money()['items'][0]['payer'])
+        self.crew(lambda crew: [{**p, 'name': 'Zoe Marin'} if p['name'] == 'Zoe' else p for p in crew])
+        self.assertEqual(self.names(self.money()), [('Zoe Marin', ['Zoe Marin', 'Adi'])])
+
+    def test_renaming_the_owners_line_keeps_one_owner_with_one_share(self):
+        self.grant()
+        self.spend()
+        self.owner_is('Adi')
+        self.crew(lambda crew: [{**p, 'name': 'Adrian Pop'} if p['name'] == 'Adi' else p for p in crew])
+        money = self.money()
+        self.assertTrue(money['self']['ask'])
+        everyone = [p['id'] for p in money['people']]
+        self.spend('member', payer='Ana', shared=everyone)
+        self.owner_is('Adrian Pop')
+        self.assertEqual(self.balance(), {'Adrian Pop': 0, 'Ana': 0}, 'Each paid 90 for two')
+        self.assertEqual([p['aboard'] for p in self.money()['people']], [True, True])
+
+    def test_choosing_a_line_later_heals_a_double_share(self):
+        self.owner_is('')
+        self.spend(payer='Ana', shared=['Adi', 'Ana', self.key('Trip owner')])
+        self.owner_is('Adi')
+        self.assertEqual(self.balance(), {'Adi': -4500, 'Ana': 4500})
+
+    def test_a_wrong_answer_takes_back_what_was_added_meanwhile(self):
+        self.grant()
+        self.owner_is('Adi')
+        self.spend('member', payer='Adi')
+        self.owner_is('')
+        self.assertEqual(self.balance(), {'Adi': 4500, 'Ana': -4500})
+        self.assertEqual(self.names(self.money())[0][0], 'Adi')
+
+    def test_a_second_person_with_the_name_gets_nothing_of_the_first(self):
+        self.crew(lambda crew: [*crew, {'name': 'Zoe', 'role': 'Crew'}])
+        self.spend(payer='Zoe', shared=['Zoe', 'Adi'])
+        self.grant(name='Zoe')
+        self.crew(lambda crew: [{'name': 'Zoe', 'role': 'Crew'}, *crew])
+        money = self.money('member')
+        self.assertEqual(money['items'][0]['payer'], money['me'])
+        self.assertEqual(sum(p['name'].startswith('Zoe') for p in money['people']), 2)
+
+    def test_the_owner_stays_aboard_when_the_list_grows(self):
+        self.crew(lambda crew: [{'name': 'Ana', 'role': 'Crew'}])
+        self.grant()
+        self.spend(payer='Adrian', shared=['Adrian', 'Ana'])
+        self.crew(lambda crew: [*crew, {'name': 'Zed', 'role': 'Crew'}])
+        money = self.money()
+        self.assertEqual((money['me'], [(p['name'], p['aboard']) for p in money['people']]), ('o', [('Ana', True), ('Zed', True), ('Adrian', True)]))
+
+    def test_a_guest_made_crew_keeps_the_costs_of_their_line(self):
+        self.crew(lambda crew: [*crew, {'name': 'Zoe', 'role': 'Crew'}])
+        self.spend(payer='Zoe', shared=['Zoe', 'Adi'])
+        ref = self.invite(name='Zoe', access='guest')[1]
+        self.assertEqual(self.post('adventure-join', 'member', invite=self.token(ref))[0], 200)
+        self.post('adventure-access', 'admin', id=ADV, ref=ref['ref'], access='crew')
+        money = self.money('member')
+        self.assertEqual((money['me'], [p['name'] for p in money['people']]), (money['items'][0]['payer'], ['Adi', 'Ana', 'Zoe']))
+
+    def test_a_second_invitation_brings_the_costs_along(self):
+        self.grant()
+        self.spend('member', payer='Ana')
+        again = self.invite(name='Ana Marin')[1]
+        self.assertEqual(self.post('adventure-join', 'member', invite=self.token(again))[0], 200)
+        money = self.money('member')
+        self.assertEqual(money['items'][0]['payer'], money['me'])
+
+    def test_opening_someone_elses_link_can_be_undone(self):
+        for read_first in (True, False):
+            with self.subTest(read_first=read_first):
+                self.setUp()
+                mine = self.grant()
+                self.spend('member', payer='Ana')
+                bob = self.invite(name='Bob')[1]
+                if read_first:
+                    self.money()
+                self.assertEqual(self.post('adventure-join', 'member', invite=self.token(bob))[0], 200)
+                self.assertEqual(self.money('member')['items'][0]['payer'], self.money('member')['me'])
+                members = self.get('adventure', 'admin', id=ADV)[1]['members']
+                for m in members:
+                    self.post('adventure-revoke', 'admin', id=ADV, ref=m['ref'])
+                refs = {p['name']: p['crewRef'] for p in self.get('adventure', 'admin', id=ADV)[1]['people']}
+                link = self.invite(name='Bob', crewRef=refs['Bob'], relink=True)[1]
+                self.assertEqual(self.post('adventure-join', 'viewer', invite=self.token(link))[0], 200)
+                status, back = self.invite(name='Ana', crewRef=refs['Ana'])
+                self.assertEqual(status, 200, back)
+                if back['link']:
+                    self.assertEqual(self.post('adventure-join', 'member', invite=self.token(back))[0], 200)
+                ana, bob = self.money('member'), self.money('viewer')
+                self.assertNotEqual(ana['me'], bob['me'])
+                self.assertEqual(ana['items'][0]['payer'], ana['me'])
+                self.assertEqual({p['name'] for p in bob['people']} & {'Ana', 'Bob'}, {'Ana', 'Bob'})
+
+    def test_a_form_filled_in_before_the_answer_still_names_the_right_payer(self):
+        self.grant()
+        adi, ana = self.key('Adi'), self.key('Ana')
+        self.owner_is('Adi')
+        self.assertIn(adi, self.money('member')['people'][0]['also'])
+        self.assertEqual(self.spend('member', payer=adi, shared=[adi, ana])[1]['expenses']['items'][0]['payer'], 'o')
+
+    def test_a_broken_character_in_a_name_does_not_close_the_trip(self):
+        self.crew(lambda crew: [*crew, {'name': 'Zoe \ud83d', 'role': 'Crew'}])
+        self.assertEqual(self.get('adventure', 'admin', id=ADV)[0], 200)
+        self.assertEqual(self.spend()[0], 200)
+
+    def test_a_trip_with_expenses_is_not_taken_apart(self):
+        item = self.spend()[1]['expenses']['items'][0]
+        with self.app.db() as c:
+            found = [(x['key'], json.loads(x['row']), x['version']) for x in c.execute("SELECT key,row,version FROM logbook WHERE uid=? AND json_extract(row,'$.sailingTrip.id')=?", (self.admin, ADV))]
+        apart = lambda: self.post('logbook', 'admin', entries=[{'key': k, 'row': {**row, 'sailingTrip': None}, 'version': v} for k, row, v in found])
+        status, data = apart()
+        self.assertEqual((status, 'shared expenses' in data['error']), (409, True))
+        self.post('expense-delete', 'admin', id=ADV, expense=item['id'])
+        self.assertEqual(apart()[0], 200)
+
+    def test_only_the_author_or_owner_changes_an_expense(self):
+        self.grant()
+        self.grant(name='Bogdan', who='viewer')
+        item = self.spend('member')[1]['expenses']['items'][0]
+        self.assertEqual(self.change('viewer', item, amount=1)[0], 404)
+        self.assertEqual(self.change('admin', item, amount=100)[1]['expenses']['items'][0]['amount'], 100)
+        self.assertEqual(self.change('member', item, amount=200)[0], 409, 'A stale form does not overwrite a newer amount')
+        remove = lambda who: self.post('expense-delete', who, id=ADV, expense=item['id'], **({} if who == 'admin' else {'host': self.admin}))
+        self.assertEqual(remove('viewer')[0], 404)
+        self.assertEqual(remove('member')[0], 200)
+        self.assertEqual(self.money()['items'], [])
+
+    def test_a_payment_is_recorded_once_and_only_on_the_balance_it_answers(self):
+        self.grant()
+        before = self.spend()[1]['expenses']['state']
+        paid = {'kind': 'payment', 'title': '', 'amount': 4500, 'payer': 'Ana', 'shared': ['Adi']}
+        status, data = self.spend('member', state=before, **paid)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(self.spend('admin', state=before, **paid)[0], 409, 'Two people tick the same debt')
+        self.assertEqual(self.spend('admin', state=None, **paid)[0], 409)
+        self.assertEqual(len(self.money()['items']), 2)
+        self.assertEqual(self.spend(state=data['expenses']['state'], **{**paid, 'shared': ['Ana']})[0], 400, 'Nobody pays themselves')
+        self.owner_is('Adi')
+        self.assertEqual(self.spend(state=data['expenses']['state'], **paid)[0], 409, 'Another owner line is another balance')
+        payment = self.money()['items'][-1]
+        self.assertEqual(self.change('member', payment, amount=1)[0], 400, 'A payment is removed, not edited')
+
+    def test_invalid_expenses_are_refused(self):
+        self.grant()
+        for bad in ({'amount': 0}, {'amount': 12.5}, {'amount': True}, {'amount': 10**10}, {'currency': 'BTC'}, {'currency': []}, {'payer': None}, {'payer': {}}, {'shared': []}, {'shared': ['Ana', 'Ana']}, {'title': ' '}, {'day': '2027-02-30'}, {'kind': 'loan'}, {'kind': []}, {'shared': 'Ana'}, {'shared': [['Ana']]}):
+            self.assertEqual(self.spend(**bad)[0], 400, bad)
+        for bad in ({'payer': 'Nobody'}, {'shared': ['Ana', 'Zed']}):
+            self.assertEqual(self.spend(**bad)[0], 409, bad)
+        for person in (None, 7, 'n:zed', 'o'):
+            self.assertEqual(self.post('expense-self', 'admin', id=ADV, person=person)[0], 400, person)
+
+    def test_a_person_who_left_keeps_their_share_in_old_expenses(self):
+        ref = self.grant(name='Zoe')
+        item = self.spend(payer='Zoe', shared=['Adi', 'Zoe'])[1]['expenses']['items'][0]
+        zoe = item['payer']
+        self.post('adventure-revoke', 'admin', id=ADV, ref=ref)
+        self.crew(lambda crew: [p for p in crew if p['name'] != 'Zoe'])
+        self.assertEqual([(p['name'], p['aboard']) for p in self.money()['people']], [('Adi', True), ('Ana', True), ('Zoe', False)])
+        status, data = self.change('admin', item, amount=5000)
+        self.assertEqual((status, self.names(data['expenses'])), (200, [('Zoe', ['Adi', 'Zoe'])]))
+        self.assertEqual(self.spend(payer=zoe)[0], 409)
+        state = self.money()['state']
+        self.assertEqual(self.spend(kind='payment', title='', payer='Adi', shared=[zoe], amount=2500, state=state)[0], 200, 'What is owed can still be settled')
+
+
+class RouteTests(Base):
+    POINTS = [{'name': 'Horta', 'lat': 38.53, 'lon': -28.62}, {'name': '', 'lat': 38.6, 'lon': -28.2}]
+
+    def test_only_the_owner_plans_the_route_and_all_read_it(self):
+        self.grant()
+        self.grant(name='Mum', access='guest', who='viewer')
+        route = {'points': self.POINTS, 'speed': 5.5}
+        self.assertEqual(self.post('route-save', 'member', id=ADV, route=route, version=0)[0], 404)
+        status, data = self.post('route-save', 'admin', id=ADV, route=route, version=0)
+        self.assertEqual((status, data['route'], data['routeVersion']), (200, route, 1))
+        self.assertEqual(self.seen('viewer')[1]['route'], route)
+        self.assertEqual(self.post('route-save', 'admin', id=ADV, route=route, version=0)[0], 409)
+        self.assertEqual(self.post('route-save', 'admin', id=ADV, route=None, version=1)[1]['route'], None)
+        self.assertEqual(self.post('route-save', 'admin', id=ADV, route=route, version=1)[0], 409, 'An older tab does not bring it back')
+
+    def test_a_route_moves_with_the_plan_into_the_voyage(self):
+        plan = '423e4567-e89b-42d3-a456-426614174000'
+        self.post('logbook', 'admin', entries=[], plan={'id': plan, 'version': 0, 'row': {'name': 'Summer'}})
+        self.assertEqual(self.post('route-save', 'admin', id=plan, route={'points': self.POINTS, 'speed': 5}, version=0)[0], 200)
+        row = {**self.row(None), 'sailingTrip': {'id': plan, 'name': 'Summer'}}
+        self.post('logbook', 'admin', entries=[{'key': key('simulation', 'Private leg'), 'row': row, 'version': 1}], plan={'id': plan, 'version': 1, 'finish': True})
+        data = self.get('adventure', 'admin', id=plan)[1]
+        self.assertEqual((len(data['legs']), data['route']['points']), (1, self.POINTS))
+
+    def test_invalid_routes_are_refused(self):
+        p = self.POINTS[0]
+        for points, speed in [([], 5), ([{**p, 'lat': 86}], 5), ([{**p, 'lon': 181}], 5), ([{**p, 'lat': True}], 5), ([{**p, 'lat': '38'}], 5), ([{'lat': 1, 'lon': 1}], 5), ([p] * 101, 5), ([p], 0), ([p], 41), ([p], '5'), ([{**p, 'name': 'x' * 61}], 5)]:
+            self.assertEqual(self.post('route-save', 'admin', id=ADV, route={'points': points, 'speed': speed}, version=0)[0], 400, (points[:1], speed))
+
 
 
 class PrepareTests(Base):
@@ -566,3 +862,7 @@ class ReadyTests(Base):
         self.assertEqual(self.post('watch-save', 'admin', id=ADV, watch=watch, version=1)[0], 409)
         self.assertEqual(self.post('watch-save', 'admin', id=ADV, watch={**watch, 'hours': 3.0}, version=2)[0], 400)
         self.assertEqual(self.post('emergency-save', 'admin', id=ADV, contact={'contact': 'M', 'relation': '', 'phone': '.....', 'medical': ''})[0], 400)
+
+
+if __name__ == '__main__':
+    unittest.main()

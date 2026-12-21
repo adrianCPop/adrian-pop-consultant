@@ -46,11 +46,12 @@
     </section>
     <div id="tripTabs" class="switch" aria-label="Parts of this trip"><button data-section="journey" aria-pressed="true">Journey</button><button id="memoriesTab" data-section="memories" aria-pressed="false" hidden>Memories</button><button data-section="crew" aria-pressed="false">Crew</button><button data-section="prepare" aria-pressed="false">Prepare</button></div>
     <div id="overviewStats" class="summary"></div>
+    <div id="routeDraft" class="settle settleLine" hidden><span id="routeDraftText">The planned route has changes you did not save.</span><div class="actions"><button id="draftSave" type="button" class="primary">Save route</button><button id="draftDiscard" type="button">Discard</button></div></div>
     <div class="atlasGrid">
       <div id="atlasMap">
         <canvas id="atlas" aria-label="Recorded routes, north up. Open the legs of a trip to replay a voyage."></canvas>
         <div class="basemap"><label><input type="checkbox" id="atlasTiles"> Map tiles</label>
-          <label title="Show seamarks. Shares the viewed area with OpenSeaMap. For review only."><input type="checkbox" id="atlasTilesMarine"> Marine</label></div>
+          <label title="Show seamarks. Shares the viewed area with OpenSeaMap. For review only."><input type="checkbox" id="atlasTilesMarine"> Marine</label><span id="plannedKey" hidden>┄ Planned</span></div>
         <span id="atlasCredit" hidden><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a><span id="atlasTilesSource" hidden> · <a href="https://openseamap.org/en/imprint" target="_blank" rel="noopener">OpenSeaMap</a> <a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC BY-SA 2.0</a></span></span>
       </div>
     <section id="itinerary" aria-labelledby="itineraryTitle" hidden>
@@ -71,7 +72,19 @@
       <div id="memoryList"></div>
     </section>
     <section id="crewSection" aria-labelledby="crewHeading"><div class="sidehead"><h2 id="crewHeading">Crew<span id="peopleCount"></span></h2><button id="roomAccess" class="primary">Invite or manage access</button></div>
-      <ul id="tripPeople"></ul></section>
+      <ul id="tripPeople"></ul>
+      <button id="openExpenses" type="button" class="hubRow hubSingle" hidden><span><strong>Shared expenses</strong><small>Who paid, and who owes whom</small></span><span id="expenseState" class="hubState"></span><i>›</i></button></section>
+    <section id="routeSection" aria-labelledby="routeTitle"><div class="sidehead"><h2 id="routeTitle">Planned route</h2><div class="actions"><button id="routeDiscard" type="button" hidden>Discard</button><button id="routeSave" class="primary" type="button" hidden>Save route</button></div></div>
+      <p id="routeMsg" class="hint" role="status"></p><p id="routeEmpty" class="hint" hidden></p>
+      <div id="routeBody"><p id="routeHelp" class="hint">Tap the map to add the next point. Drag a point to move it, or tap the line to add one in between.</p>
+      <div class="routeGrid"><div id="routeFrame"><canvas id="routeMap" aria-label="Planned route. The points are also in the list."></canvas>
+        <div class="basemap"><label><input type="checkbox" id="routeTiles"> Map tiles</label><label title="Show seamarks. Shares the viewed area with OpenSeaMap. For review only."><input type="checkbox" id="routeTilesMarine"> Marine</label></div>
+        <div class="tools"><button id="routeFit" type="button">Fit</button><button id="routeMinus" type="button" aria-label="Zoom out">−</button><button id="routePlus" type="button" aria-label="Zoom in">+</button></div>
+        <span id="routeCredit"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a><span id="routeTilesSource" hidden> · <a href="https://openseamap.org/en/imprint" target="_blank" rel="noopener">OpenSeaMap</a> <a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC BY-SA 2.0</a></span></span></div>
+      <div class="routeSide"><div class="routeSum"><strong id="routeTotal"></strong><label>at <input id="routeSpeed" type="number" min="0.5" max="40" step="0.5" inputmode="decimal" aria-label="Planned speed in knots"> kn</label></div>
+        <ol id="routeList"></ol>
+        <form id="routeAdd"><input id="routeWhere" placeholder="38°31.8′N 28°37.2′W" aria-label="Add a point by its position" autocomplete="off"><button>Add position</button></form></div></div>
+      <p class="hint">Straight lines between points, for planning only. They do not know about land, depth, tide or weather. Plan and navigate with official charts.</p></div></section>
     <section id="prepareSection" aria-label="Prepare"><div id="prepareHub"></div></section>
     <p class="hint mapNote">Map tiles share the viewed area with OpenStreetMap. Marine adds OpenSeaMap seamarks where available, for review only.</p>
   </section>
@@ -385,6 +398,22 @@
       <select id="cinemaRate" aria-label="Playback speed"><option value=".5">0.5×</option><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></div>
   </div>
 </section>
+<dialog id="expenseDialog" class="sheet" aria-labelledby="expenseTitle">
+  <div class="sidehead"><div><div class="eyebrow" id="expenseWhen"></div><h2 id="expenseTitle">Shared expenses</h2></div><button id="closeExpenses" type="button" aria-label="Close">✕</button></div>
+  <p id="expenseMsg" class="hint" role="status"></p>
+  <label id="expenseSelf" hidden>Which name on the crew list is you?<select id="expenseMe"></select></label>
+  <div id="expenseSettle"></div>
+  <p id="expenseNobody" class="hint" hidden>Add the people aboard to the trip first. Then you can split what you spend.</p>
+  <form id="expenseForm">
+    <label class="full">What for<input name="title" maxlength="100" placeholder="Marina, fuel, food…" required></label>
+    <label>Amount<input name="amount" inputmode="decimal" autocomplete="off" placeholder="45.50" required></label><label>Currency<select name="currency"></select></label>
+    <label>Paid by<select name="payer"></select></label><label>Date<input name="day" type="date" required></label>
+    <fieldset class="full"><legend>Split equally between</legend><div id="expenseFor"></div></fieldset>
+    <div class="actions full"><button id="saveExpense" class="primary">Add expense</button><button id="cancelExpense" type="button" hidden>Cancel</button></div>
+  </form>
+  <div id="expenseList"></div>
+  <p class="hint">Deckfin only keeps count. It moves no money. Guests do not see expenses.</p>
+</dialog>
 <dialog id="prepareDialog" class="sheet" aria-labelledby="prepareTitle">
   <div class="sidehead"><div><div class="eyebrow" id="prepareWhen"></div><h2 id="prepareTitle"></h2></div><button id="closePrepare" type="button" aria-label="Close">✕</button></div>
   <div id="prepareItems"></div>
@@ -486,4 +515,4 @@
   <form id="crewLookup"><label>Email address<input id="crewEmail" type="email" placeholder="Optional for a new link" autocomplete="off" maxlength="240"></label><button class="primary">Continue</button></form>
   <div id="crewResult" aria-live="polite"></div>
   <p class="hint">Invitations expire in 24 hours. Anyone with the link can register once. Verify the account with your friend before sharing your private log.</p>
-</dialog><article id="cv" aria-hidden="true"></article><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="theme.js"></script><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="adventures.js"></script><script src="planner.js"></script><script src="exif.js"></script><script src="gallery.js"></script><script src="crew.js"></script><script src="debrief.js"></script><script src="cinema.js"></script><script src="prepare.js"></script><script src="shell.js"></script><script src="itinerary.js"></script><script src="pastlog.js"></script><script src="passport.js"></script><script src="logbook.js"></script><script src="cloud.js"></script></body></html>
+</dialog><article id="cv" aria-hidden="true"></article><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="theme.js"></script><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="adventures.js"></script><script src="planner.js"></script><script src="exif.js"></script><script src="gallery.js"></script><script src="crew.js"></script><script src="debrief.js"></script><script src="cinema.js"></script><script src="prepare.js"></script><script src="expenses.js"></script><script src="route.js"></script><script src="shell.js"></script><script src="itinerary.js"></script><script src="pastlog.js"></script><script src="passport.js"></script><script src="logbook.js"></script><script src="cloud.js"></script></body></html>
