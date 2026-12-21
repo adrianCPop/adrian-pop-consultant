@@ -227,22 +227,27 @@ run('import, mark, share and keep',async({base,page})=>{
   key('sk-synthetic-0123456789');await until('key works',()=>/The key works/.test(ana.text('aiNote')));
   assert.equal(ana.$('aiKey').value,'');assert.equal(ana.$('aiKeyTail').textContent,'Key ending in 6789, kept in this browser');assert.equal(ana.$('aiModel').value,'claude-opus-5-5');
   ana.$('aiModel').value='claude-haiku-5-5';ana.$('aiModel').onchange();
-  ana.$('overviewTab').click();await until('trip again',()=>!ana.$('tripAsk').hidden);ana.$('askTrip').click();
+  ana.$('overviewTab').click();await until('trip again',()=>!ana.$('tripAsk').hidden);ana.$('askTrip').click();assert.equal(ana.$('askAi').disabled,true,'The analysis starts by itself');
   assert.match(ana.text('aiUsing'),/Anthropic · Claude Haiku 5.5/);assert.doesNotMatch(ana.text('aiSent'),/Masca|Training|Ana|28\.|-16/,'Figures only');assert.match(ana.text('aiSent'),/distance_nm/);
   ana.$('aiPlaces').checked=true;ana.$('aiPlaces').onchange();assert.match(ana.text('aiSent'),/Bavaria C42/);
-  ana.$('askForm').requestSubmit();assert.equal(ana.$('askAi').disabled,true);
-  await until('answer',()=>/Demo answer/.test(ana.text('aiAnswer')));assert.equal(ana.$('aiAnswer').querySelectorAll('li').length,2);assert.equal(ana.$('aiAnswer').querySelector('b'),null);
-  assert.match(ana.text('aiAnswer'),/Written by claude-haiku-5-5.*876 tokens.*can be wrong/);ana.$('closeAi').click();
-  ana.$('askTrip').click();assert.match(ana.text('aiAnswer'),/Demo answer/,'A paid answer stays');
+  await until('answer',()=>/Demo answer/.test(ana.text('aiTalk')));assert.equal(ana.$('aiTalk').querySelectorAll('li').length,2);assert.equal(ana.$('aiTalk').querySelector('b'),null);
+  assert.match(ana.text('aiTalk'),/Written by claude-haiku-5-5.*876 tokens.*can be wrong/);ana.$('closeAi').click();
+  ana.$('askTrip').click();assert.match(ana.text('aiTalk'),/Demo answer/,'A paid answer stays');
+  // Then her questions, each with what was said before. A question from the list works too.
+  assert.match(ana.text('aiPlain'),/^Leg 1: .*NM/);ana.$('askForm').requestSubmit();assert.equal(ana.$('askAi').disabled,false,'An empty question is not sent');
+  ana.$('aiQuestion').value='Why <b>so</b> slow?';ana.$('askForm').requestSubmit();await until('second answer',()=>ana.$('aiTalk').querySelectorAll('.aiTurn').length===2&&!ana.$('askAi').disabled);
+  assert.equal(ana.$('aiTalk').querySelector('.aiAsked').textContent,'Why <b>so</b> slow?');assert.equal(ana.$('aiQuestion').value,'');
+  ana.$('aiIdeas').querySelector('button').click();await until('third answer',()=>ana.$('aiTalk').querySelectorAll('.aiTurn').length===3&&!ana.$('askAi').disabled);
+  ana.$('aiAgain').click();await until('a new analysis',()=>ana.$('aiTalk').querySelectorAll('.aiTurn').length===1&&!ana.$('askAi').disabled);
   // The reply to the question gets lost on the way. The same answer is found, and asked for once.
   const real=win(ana).fetch;let asked=0;win(ana).fetch=async(...a)=>{const r=await real(...a);if(/ai-start/.test(a[0])&&!asked++)throw new TypeError('Load failed');return r};
-  ana.$('aiLanguage').value='ro';ana.$('askForm').requestSubmit();await until('found again',()=>!ana.$('askAi').disabled&&/Demo answer/.test(ana.text('aiAnswer')));
+  ana.$('aiLanguage').value='ro';ana.$('aiQuestion').value='And now?';ana.$('askForm').requestSubmit();await until('found again',()=>!ana.$('askAi').disabled&&ana.$('aiTalk').querySelectorAll('.aiTurn').length===2);
   assert.equal(ana.text('aiState'),'');assert.equal(asked,1);win(ana).fetch=real;
   // Asked, then the page was reloaded: opening it again finds the answer that was waiting.
   const saved=JSON.parse(store.getItem(slot)),subject=Object.keys(saved.answers)[0];saved.answers={};
   const waiting='0a1b2c3d-0000-4000-8000-000000000001';saved.pending={[subject]:{job:waiting,at:Date.now()}};store.setItem(slot,JSON.stringify(saved));
   await real('api/ai-start',{method:'POST',headers:{'Content-Type':'application/json','X-Deckfin':'1'},body:JSON.stringify({account:'ana@example.invalid',job:waiting,provider:'anthropic',key:'sk-synthetic-0123456789',model:'claude-opus-5-5',facts:{},question:'',language:'en'})});
-  ana.$('closeAi').click();ana.$('askTrip').click();await until('waiting answer',()=>/Written by claude-opus-5-5/.test(ana.text('aiAnswer')));ana.$('closeAi').click();
+  ana.$('closeAi').click();ana.$('askTrip').click();await until('waiting answer',()=>/Written by claude-opus-5-5/.test(ana.text('aiTalk')));ana.$('closeAi').click();
 
   // A map over the whole screen: the button, Escape and Back close it, and the trip stays open.
   skipper.$('overviewTab').click();await until('list for the map',()=>at()==='trips');[...skipper.$('tripGrid').querySelectorAll('.tripTile')].find(b=>/Winter/.test(b.textContent)).click();
@@ -251,6 +256,9 @@ run('import, mark, share and keep',async({base,page})=>{
   skipper.$('room').ownerDocument.dispatchEvent(new (win(skipper).KeyboardEvent)('keydown',{key:'Escape'}));assert.ok(!frame.classList.contains('big'));await until('its step is gone',()=>!win(skipper).history.state?.map);
   big.click();back();await until('map closed by Back',()=>!frame.classList.contains('big'));assert.equal(at(),'trip');
   big.click();assert.ok(skipper.$('viewTabs').hasAttribute('inert')&&!frame.closest('[inert]'));skipper.$('accountTab').onclick();assert.ok(!frame.classList.contains('big')&&!skipper.$('viewTabs').hasAttribute('inert'),'Another page closes it');
+
+  // Photos can be added from the top of the trip, by the crew too.
+  assert.equal(ana.$('heroPhotos').hidden,false);let picked=0;ana.$('photoFiles').click=()=>{picked++};ana.$('heroPhotos').click();assert.equal(picked,1);assert.equal(ana.$('overview').dataset.section,'memories');delete ana.$('photoFiles').click;
 
   // Past experience: by hand, from CSV, and a private page.
   ana.$('importPast').click();ana.$('csvPrompt').click();await until('prompt',()=>/Prompt copied/.test(ana.text('csvSummary')));assert.match(win(ana).copied,/Never invent/);

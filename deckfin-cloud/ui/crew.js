@@ -81,7 +81,7 @@ const Together=(()=>{
     $('roomAccess').hidden=room.access!=='owner';
     // A plan has no voyage yet to remember. Memories and photos open once it is sailed.
     const ahead=!!room.planned&&!room.legs.length&&!room.manual.length;
-    $('memoryForm').hidden=guest||ahead;
+    $('memoryForm').hidden=$('heroPhotos').hidden=guest||ahead;
     select.replaceChildren(new Option('The whole trip',''),...room.legs.map(l=>new Option(label(l).title,l.leg)));
     select.value=[...select.options].some(o=>o.value===picked)?picked:'';
     $('memoryList').replaceChildren(...Gallery.timeline(room,memory));

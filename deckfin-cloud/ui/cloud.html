@@ -26,7 +26,7 @@
         <img id="roomCover" alt="" hidden draggable="false">
         <button id="positionCover" type="button" data-icon="move" hidden>Reposition cover</button>
         <div><span id="roomWhen" class="planWhen" hidden></span><div class="eyebrow" id="roomDates"></div><h2 id="roomTitle"></h2><p id="roomFacts"></p><p class="hint" id="roomMeta"></p></div>
-        <div class="actions"><button id="relive" class="primary" data-icon="play">Relive the trip</button>
+        <div class="actions"><button id="relive" class="primary" data-icon="play">Relive the trip</button><button id="heroPhotos" type="button" data-icon="camera" hidden>Add photos</button>
           <details class="menu" id="tripMore" hidden><summary>More</summary><div><button id="moreEdit">Edit boat, crew and legs</button><button id="moreGpx">Add a GPS track</button><button id="moreCopy">Plan a trip like this</button></div></details></div>
       </div>
       <fieldset id="coverTools" hidden>
@@ -325,6 +325,7 @@
   <form id="aiForm"><div id="aiKeyRow"><label>API key<input id="aiKey" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="400"></label><button class="primary">Save key</button><a id="aiGetKey" target="_blank" rel="noopener noreferrer"></a></div></form>
   <div id="aiSaved" hidden><span id="aiKeyTail"></span><button id="aiForget" type="button">Remove key</button></div>
   <div id="aiModelRow" hidden><label class="aiPick">Model<select id="aiModel"></select></label><button id="aiRefresh" type="button">Refresh list</button></div>
+  <label class="check" id="aiAutoRow" hidden><input id="aiAuto" type="checkbox"> Start the analysis as soon as I open Ask AI. Each one is billed by the provider</label>
   <p id="aiNote" class="hint" role="status"></p>
   <p class="hint">The key stays in this browser and is removed when you tap Sign out. If you are only signed out by time, it stays: on a shared computer use Remove key. Deckfin passes it on for one answer and never stores it. On another phone or computer you add it again. Set a spending limit with the provider.</p>
 </details>
@@ -429,14 +430,20 @@
 <dialog id="aiDialog" class="sheet" aria-labelledby="aiTitle">
   <div class="sidehead"><div><div class="eyebrow" id="aiFor"></div><h2 id="aiTitle">Ask AI</h2></div><button id="closeAi" type="button" aria-label="Close" data-icon="close"></button></div>
   <div id="aiSetup"><p>Add your own Anthropic or OpenAI key first. It stays in this browser.</p><button id="aiToAccount" type="button" class="primary">Set up in Account</button></div>
+  <div id="aiTalk" aria-live="polite"></div>
+  <p id="aiState" class="hint" role="status"></p>
   <form id="askForm">
-    <label class="full">Your question, if you have one<textarea id="aiQuestion" rows="2" maxlength="1000" placeholder="Where did I lose the most speed?"></textarea></label>
-    <label>Answer in<select id="aiLanguage"><option value="en">English</option><option value="ro">Română</option></select></label>
-    <label class="check"><input id="aiPlaces" type="checkbox"> Add places and boat type</label>
-    <details class="full"><summary>What is sent</summary><p class="hint">Only these figures and your question. No positions, crew, notes or photos.</p><pre id="aiSent"></pre></details>
-    <div class="actions full"><button id="askAi" class="primary">Analyse</button><small id="aiUsing"></small><button id="aiChange" type="button" class="plain">Change</button></div>
+    <div id="aiIdeas" class="full"></div>
+    <label class="full"><span id="aiAskLabel">Ask about it</span><textarea id="aiQuestion" rows="2" maxlength="1000" placeholder="Where did I lose the most speed?"></textarea></label>
+    <div class="actions full"><button id="askAi" class="primary">Ask</button><small id="aiUsing"></small><button id="aiChange" type="button" class="plain">Change</button></div>
+    <details class="full"><summary>Options and what is sent</summary>
+      <label class="aiPick">Answer in<select id="aiLanguage"><option value="en">English</option><option value="ro">Română</option></select></label>
+      <label class="check"><input id="aiPlaces" type="checkbox"> Add places and boat type</label>
+      <p class="hint">Only the figures below, your questions and the answers so far. No positions, crew, notes or photos.</p><div id="aiPlain"></div>
+      <details><summary>Exactly as sent</summary><pre id="aiSent"></pre></details>
+      <button id="aiAgain" type="button">Start a new analysis</button>
+    </details>
   </form>
-  <p id="aiState" class="hint" role="status"></p><div id="aiAnswer"></div>
 </dialog>
 <dialog id="expenseDialog" class="sheet" aria-labelledby="expenseTitle">
   <div class="sidehead"><div><div class="eyebrow" id="expenseWhen"></div><h2 id="expenseTitle">Shared expenses</h2></div><button id="closeExpenses" type="button" aria-label="Close" data-icon="close"></button></div>

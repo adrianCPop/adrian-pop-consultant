@@ -100,7 +100,7 @@ const Passage=(()=>{
     }));
     // Practice tracks are not sailing, and an open file stays on the device.
     $('askLeg').hidden=archive||!user||!current||!['GPX','Device'].includes(label(current).kind)||!said.length;
-    $('askLeg').onclick=()=>{const log=logOf(current);Ai.open({id:'leg '+tripKey(current),name:label(current).title,legs:[{metrics:sailed,from:log?.from,to:log?.to}],boat:{model:log?.boatModel,length:log?.boatLength}})};
+    $('askLeg').onclick=()=>{const log=logOf(current);Ai.open({id:'leg '+tripKey(current),name:label(current).title,legs:[{metrics:sailed,wind:windFacts(),said:Metrics.findings(points,sailed).map(f=>f.text),from:log?.from,to:log?.to}],boat:{model:log?.boatModel,length:log?.boatLength}})};
   }
   function show(part,text,at=part.start){
     stop();anchor=part.start;pinned=part.end;document.querySelector('#legTabs [data-leg=charts]').click();
@@ -123,6 +123,11 @@ const Passage=(()=>{
         el('strong',names[e.type]),el('span',e.type==='stop'?duration(points[e.end].ts-points[e.index].ts):fmt(Math.abs(e.delta),'°',0)+lossOf(e)));
       list.append(b);
     }
+  }
+  // Only when someone said where the wind came from, or chose the estimate.
+  function windFacts(){
+    const from=$('windFrom').value;if(!from)return null;const n=t=>events.filter(e=>e.type===t).length;
+    return {from:from==='wx'?'a weather model, hour by hour':from,source:from==='wx'?'model estimate, can be wrong near land':'said by the sailor, one direction for the whole leg',possible_tacks:n('tack'),possible_gybes:n('gybe')};
   }
   function lossOf(e){const t=sailed?.turns.find(t=>t.index===e.index);return t&&t.lost!==null?' · −'+t.lost.toFixed(1)+' kn'+(t.recovery?', back in '+Math.round(t.recovery)+' s':''):''}
   function drawPolar(){

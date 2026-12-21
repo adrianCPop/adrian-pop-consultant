@@ -356,6 +356,8 @@ const Gallery=(()=>{
   }
   function mount(){
     frameControls();
+    // The same choice as in Memories, from the top of the trip. The timeline opens behind the picker.
+    $('heroPhotos').onclick=()=>{Shell.show('memories');$('photoFiles').click()};
     $('photoFiles').onchange=e=>{
       const files=[...e.target.files];e.target.value='';
       if(files.length)choose(files).catch(msg);

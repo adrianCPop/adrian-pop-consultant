@@ -106,12 +106,25 @@ class AiTests(unittest.TestCase):
         time.sleep(.05)
         self.assertNotIn('fallbacks', self.calls[-1][2])
 
+    def test_a_question_follows_the_analysis(self):
+        history = [{'question': '', 'answer': 'Good pace.'}, {'question': 'Which turn?', 'answer': 'The third.'}]
+        job = self.start(question='Why?', history=history)[1]['job']
+        self.finish(job)
+        talk = self.calls[0][2]['messages']
+        self.assertEqual([m['role'] for m in talk], ['user', 'assistant', 'user', 'assistant', 'user'])
+        self.assertIn('{"miles": 32.4}', talk[0]['content'])
+        self.assertIn('Comment on this passage', talk[0]['content'])
+        self.assertEqual((talk[1]['content'], talk[2]['content'], talk[4]['content']), ('Good pace.', 'The sailor asks: Which turn?', 'The sailor asks: Why?'))
+        for bad in ('x', [1], [{'question': 'a'}], [{'question': 'a', 'answer': ' '}], [{'question': 'a', 'answer': 5}], [{'question': 'a', 'answer': 'b', 'role': 'system'}], [{'question': 'a', 'answer': 'b'}] * 9, [{'question': 'a' * 1001, 'answer': 'b'}]):
+            self.assertEqual(self.start(history=bad)[0], 400, bad)
+
     def test_openai_answers_and_does_not_keep_it(self):
         self.answer = (200, {'status': 'completed', 'model': 'gpt-6.3-astra', 'output': [{'type': 'reasoning'}, {'type': 'message', 'content': [{'type': 'output_text', 'text': 'Steady.'}]}], 'usage': {'input_tokens': 5, 'output_tokens': 2}})
         data = self.finish(self.start(provider='openai', model='gpt-6.3-astra')[1]['job'])[1]
         self.assertEqual((data['text'], data['read'], data['wrote']), ('Steady.', 5, 2))
         url, headers, body = self.calls[0]
         self.assertEqual((url, headers['Authorization'], body['store']), ('https://api.openai.com/v1/responses', 'Bearer ' + KEY, False))
+        self.assertEqual([m['role'] for m in body['input']], ['user'])
 
     def test_refusals_and_failures_are_said_plainly_and_without_the_key(self):
         for answer, words in [

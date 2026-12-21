@@ -231,3 +231,8 @@ For one hour off Tenerife, two Open-Meteo models gave wind from 99° and 229°, 
 **Date** 2026-12-21
 
 More on a leg and + Add leg opened at the bottom of the page on phones, out of sight, because `.menu` was `position:static` below 700 px and only the trip header happened to have a positioned parent. Reachability checks had set `open` and looked for visibility, not for a place on the screen. After opening something, compare its rectangle with the viewport.
+
+### FINDING-30: A feature inside a tab needs a door where people look
+**Date** 2026-12-21
+
+After the trip got its own pages, photos could only be added under the form in Memories, and the owner could not find it. Put the few things people do with a trip, such as adding photos, on its header, and let them lead to the place where the result appears. The same person read raw JSON to learn what is sent to a model: say it in words first.
