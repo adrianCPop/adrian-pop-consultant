@@ -54,6 +54,7 @@
         <canvas id="atlas" aria-label="Recorded routes, north up. Open the legs of a trip to replay a voyage."></canvas>
         <div class="basemap"><label><input type="checkbox" id="atlasTiles"> Map tiles</label>
           <label title="Show seamarks. Shares the viewed area with OpenSeaMap. For review only."><input type="checkbox" id="atlasTilesMarine"> Marine</label><span id="plannedKey" hidden><i></i> Planned</span></div>
+        <div class="tools"><button id="atlasFit" type="button">Fit</button><button id="atlasMinus" type="button" aria-label="Zoom out">−</button><button id="atlasPlus" type="button" aria-label="Zoom in">+</button></div>
         <span id="atlasCredit" hidden><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a><span id="atlasTilesSource" hidden> · <a href="https://openseamap.org/en/imprint" target="_blank" rel="noopener">OpenSeaMap</a> <a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC BY-SA 2.0</a></span></span>
       </div>
     <section id="itinerary" aria-labelledby="itineraryTitle" hidden>
@@ -86,6 +87,10 @@
       <div class="routeSide"><div class="routeSum"><strong id="routeTotal"></strong><label>at <input id="routeSpeed" type="number" min="0.5" max="40" step="0.5" inputmode="decimal" aria-label="Planned speed in knots"> kn</label></div>
         <ol id="routeList"></ol>
         <form id="routeAdd"><input id="routeWhere" placeholder="38°31.8′N 28°37.2′W" aria-label="Add a point by its position" autocomplete="off"><button>Add position</button></form></div></div>
+      <section id="routeWeather"><div class="sidehead"><h3>Forecast for this route</h3></div>
+        <div class="windPick"><label>Leaving <input id="routeLeave" type="datetime-local"> UTC</label><button id="routeAsk" type="button" class="primary">Show the forecast</button></div>
+        <p id="routeSky" class="hint" role="status"></p><div id="routeTable" class="weatherScroll"></div>
+        <p class="hint">Model forecast by <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>, up to 16 days ahead and less certain with every day. Before you sail, use an official marine forecast.</p></section>
       <p class="hint">Straight lines between points, for planning only. They do not know about land, depth, tide or weather. Plan and navigate with official charts.</p></div></section>
     <section id="prepareSection" aria-label="Prepare"><div id="prepareHub"></div></section>
     <p class="hint mapNote">Map tiles share the viewed area with OpenStreetMap. Marine adds OpenSeaMap seamarks where available, for review only.</p>
@@ -215,7 +220,7 @@
           <div id="story"></div>
           <p id="windSaid"></p>
           <div class="summary" id="records"></div>
-          <section id="windAsk" hidden><h4>Where did the wind come from?</h4><p class="hint">GPS does not record it. Choose one, and the turns become tacks and gybes.</p><div id="windOptions"></div><button id="windSkip" type="button" class="plain">I do not know</button></section>
+          <section id="windAsk" hidden><h4>Where did the wind come from?</h4><p class="hint">GPS does not record it. Choose one, and the turns become tacks and gybes.</p><div id="windOptions"></div><div class="actions"><button id="windModel" type="button" hidden></button><button id="windLook" type="button">Look up the weather</button><button id="windSkip" type="button" class="plain">I do not know</button></div></section>
           <section id="findings" hidden><h4>What stands out</h4><ul></ul><p class="hint">Calculated from the track by fixed rules, without AI.</p></section>
           <div class="actions" id="storyActions"><button id="showBest" type="button" hidden>Show the best mile</button><button id="showStraight" type="button" hidden>Show the straight run</button><button id="askLeg" type="button" hidden>Ask AI about this leg</button></div>
           <div class="summary" id="sailStats"></div>
@@ -290,11 +295,16 @@
             <div id="logList"></div></div>
           </section>
           <section id="pastWeather" hidden>
-            <h3>Historical weather · hourly</h3>
+            <h3>Weather on the way</h3>
+            <p class="hint">Model estimates for the sea area at each hour, not measurements. Near islands they can be far off.</p>
+            <div class="actions"><button id="wxLoad" type="button" class="primary">Look up the weather</button></div><p id="wxState" class="hint" role="status"></p>
+            <div id="wxTable" class="weatherScroll"></div>
+            <p class="hint">Sends the rounded positions and hours to Open-Meteo, nothing about you or the boat.</p>
+            <details class="moreChoices"><summary>Use my own weather file</summary>
             <p class="hint" id="wxLocation"></p>
             <p>Open the hourly archive, save the JSON and load it here. The link sends the rounded location and dates to Open-Meteo. The file stays in this tab.</p>
             <div class="actions"><a id="weatherLink" class="file" target="_blank" rel="noopener noreferrer" data-icon="out">Open archive</a><label class="file">Load JSON<input type="file" id="wxFile" accept=".json,application/json"></label><button id="clearWeather" hidden>Clear</button></div>
-            <p id="wxMsg" class="hint" role="status"></p>
+            <p id="wxMsg" class="hint" role="status"></p></details>
             <p class="hint">Model estimates for a single area. Conditions may vary along the route. <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Weather data by Open-Meteo</a>.</p>
           </section>
         </section>
@@ -545,4 +555,4 @@
   <form id="crewLookup"><label>Email address<input id="crewEmail" type="email" placeholder="Optional for a new link" autocomplete="off" maxlength="240"></label><button class="primary">Continue</button></form>
   <div id="crewResult" aria-live="polite"></div>
   <p class="hint">Invitations expire in 24 hours. Anyone with the link can register once. Verify the account with your friend before sharing your private log.</p>
-</dialog><article id="cv" aria-hidden="true"></article><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="icons.js"></script><script src="theme.js"></script><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="metrics.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="adventures.js"></script><script src="planner.js"></script><script src="exif.js"></script><script src="gallery.js"></script><script src="crew.js"></script><script src="debrief.js"></script><script src="cinema.js"></script><script src="prepare.js"></script><script src="expenses.js"></script><script src="route.js"></script><script src="ai.js"></script><script src="shell.js"></script><script src="itinerary.js"></script><script src="pastlog.js"></script><script src="passport.js"></script><script src="logbook.js"></script><script src="cloud.js"></script></body></html>
+</dialog><article id="cv" aria-hidden="true"></article><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="icons.js"></script><script src="theme.js"></script><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="metrics.js"></script><script src="weather.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="adventures.js"></script><script src="planner.js"></script><script src="exif.js"></script><script src="gallery.js"></script><script src="crew.js"></script><script src="debrief.js"></script><script src="cinema.js"></script><script src="prepare.js"></script><script src="expenses.js"></script><script src="route.js"></script><script src="ai.js"></script><script src="bigmap.js"></script><script src="shell.js"></script><script src="itinerary.js"></script><script src="pastlog.js"></script><script src="passport.js"></script><script src="logbook.js"></script><script src="cloud.js"></script></body></html>

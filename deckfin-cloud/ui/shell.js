@@ -49,7 +49,7 @@ const Shell=(()=>{
     const to=e.state?.deckfin;if(!to)return;
     // Back closes what is open on top first.
     const top=[...document.querySelectorAll('dialog[open]')].at(-1);
-    if(top||Cinema.visible()){if(top)top.close();else Cinema.close();history.pushState({deckfin:JSON.parse(last)},'');return}
+    if(top||Cinema.visible()||BigMap.isOpen()){if(top)top.close();else if(Cinema.visible())Cinema.close();else BigMap.close();history.pushState({deckfin:JSON.parse(last)},'');return}
     restoring=true;
     try{
       if(to.page==='settings')account();

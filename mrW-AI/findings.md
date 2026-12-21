@@ -221,3 +221,8 @@ The leg summary passed its first tests and still called short tacking a stop, ho
 **Date** 2026-12-21
 
 The owner doubted a split that was right: combined debts showed a payment larger than any single share, with nothing to explain it. Show how a balance is made up next to it. The form also carried over the last split, which quietly left someone out of the next cost; a default that excludes people must be visible or absent. In the same way "no tacks" meant that the wind was unknown. Say what is missing and ask for it.
+
+### FINDING-28: A weather model is an opinion
+**Date** 2026-12-21
+
+For one hour off Tenerife, two Open-Meteo models gave wind from 99° and 229°, and a point near Gran Canaria got the 13 °C of its mountain until the request asked for the sea cell. Show model weather as an estimate with its source, ask for `cell_selection=sea`, and never let it overrule what someone aboard says. Try a provider's real answers before building on them.

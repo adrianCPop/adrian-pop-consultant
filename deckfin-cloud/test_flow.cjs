@@ -42,7 +42,7 @@ run('import, mark, share and keep',async({base,page})=>{
   await until('trip',()=>at()==='trip'&&skipper.$('overview').dataset.section==='journey'&&button(skipper,'itineraryList','Replay'));
   button(skipper,'itineraryList','Replay').click();await until('leg',()=>at()==='leg'&&/Winter in the Canaries/.test(skipper.text('goBack')));
   assert.match(skipper.text('story'),/^Left at \d\d:\d\d UTC and arrived at/);assert.doesNotMatch(skipper.text('story')+skipper.text('findings'),/NaN|undefined|null/);
-  assert.equal(skipper.$('windFrom').options.length,17);skipper.$('windFrom').value='NE';skipper.$('windFrom').onchange();assert.match(skipper.text('windNote'),/0 tacks and 0 gybes, by the wind you chose/);
+  assert.equal(skipper.$('windFrom').options.length,18);skipper.$('windFrom').value='NE';skipper.$('windFrom').onchange();assert.match(skipper.text('windNote'),/0 tacks and 0 gybes, by the wind you chose/);
   await until('moments',()=>![...skipper.$('legTabs').children].find(b=>b.dataset.leg==='moments').hidden);
   skipper.$('boatCrew').click();assert.equal(skipper.$('replayView').dataset.leg,'details');
   [...skipper.$('legTabs').children].find(b=>b.dataset.leg==='charts').click();assert.equal(skipper.$('seaLog').hidden,true);
@@ -60,10 +60,11 @@ run('import, mark, share and keep',async({base,page})=>{
   // The weather file of one leg never speaks for the next one.
   const hours=[...Array(48)].map((_,i)=>Date.UTC(2026,10,20)/1000+i*3600),all=v=>hours.map(()=>v);
   await pick(skipper,'wxFile',file(skipper,'wx.json',JSON.stringify({utc_offset_seconds:0,latitude:28.2,longitude:-16.6,hourly_units:{wind_speed_10m:'kn',temperature_2m:'°C',wind_direction_10m:'°'},hourly:{time:hours,wind_speed_10m:all(12),wind_direction_10m:all(180),temperature_2m:all(20)}})));
-  assert.match(skipper.text('windNote'),/of the weather file/);
+  assert.match(skipper.text('windNote'),/you chose/,'Her own answer comes before a model');skipper.$('windFrom').value='wx';skipper.$('windFrom').onchange();assert.match(skipper.text('windNote'),/of the weather estimate/);
   const legs=skipper.$('choose'),here=legs.value;legs.value=[...legs.options].find(o=>o.value!==here).value;await legs.onchange({target:legs});
-  await until('next leg',()=>skipper.$('clearWeather').hidden);assert.doesNotMatch(skipper.text('windNote'),/weather file/);
-  legs.value=here;await legs.onchange({target:legs});await until('first leg',()=>/by the wind you chose/.test(skipper.text('windNote')));
+  await until('next leg',()=>skipper.$('clearWeather').hidden);assert.doesNotMatch(skipper.text('windNote'),/weather estimate/);
+  legs.value=here;await legs.onchange({target:legs});await until('first leg',()=>/Training sail/.test(skipper.text('tripTitle')));
+  skipper.$('wxLoad').click();await until('weather',()=>/^Wind [\d to]+ kn, mostly from N/.test(skipper.text("wxState")));assert.ok(skipper.$('wxTable').querySelectorAll('.windArrow').length>1);assert.match(skipper.text('windNote'),/of the weather estimate/);
 
   // The whole adventure as a film: it reaches the marker, pauses on it, and Escape returns.
   skipper.$('overviewTab').click();await until('relive',()=>!skipper.$('roomHead').hidden&&skipper.$('relive'));
@@ -200,6 +201,9 @@ run('import, mark, share and keep',async({base,page})=>{
   part('crew').click();skipper.$('overviewTab').click();await until('list',()=>at()==='trips');
   [...skipper.$('planList').querySelectorAll('.planOpen')].find(b=>b.textContent==='Azores next').click();await until('plan again',()=>!skipper.$('roomHead').hidden&&skipper.text('roomTitle')==='Azores next');part('journey').click();
   assert.equal(skipper.$('routeList').children.length,2,'An unsaved route waits');skipper.$('routeSave').click();
+  skipper.$('routeLeave').value=new Date(Date.now()+2*86400000).toISOString().slice(0,10)+'T08:00';skipper.$('routeAsk').click();
+  await until('forecast',()=>/^Wind .* kn/.test(skipper.text('routeSky'))&&skipper.$('routeTable').querySelectorAll('.windArrow').length>2);assert.match(skipper.text('routeTable'),/Ahead|Close/);
+  skipper.$('routeLeave').value='2029-01-01T08:00';skipper.$('routeLeave').onchange();assert.equal(skipper.$('routeTable').children.length,0);skipper.$('routeAsk').click();await until('too far',()=>/two weeks ahead/.test(skipper.text('routeSky')));
   await until('route saved',()=>/Route saved/.test(skipper.text('routeMsg'))&&skipper.$('routeSave').hidden);
   part('prepare').click();part('journey').click();assert.equal(skipper.$('routeList').children.length,2);
   // Recorded before its route was saved: the choice stays on the trip.
@@ -235,6 +239,13 @@ run('import, mark, share and keep',async({base,page})=>{
   const waiting='0a1b2c3d-0000-4000-8000-000000000001';saved.pending={[subject]:{job:waiting,at:Date.now()}};store.setItem(slot,JSON.stringify(saved));
   await real('api/ai-start',{method:'POST',headers:{'Content-Type':'application/json','X-Deckfin':'1'},body:JSON.stringify({account:'ana@example.invalid',job:waiting,provider:'anthropic',key:'sk-synthetic-0123456789',model:'claude-opus-5-5',facts:{},question:'',language:'en'})});
   ana.$('closeAi').click();ana.$('askTrip').click();await until('waiting answer',()=>/Written by claude-opus-5-5/.test(ana.text('aiAnswer')));ana.$('closeAi').click();
+
+  // A map over the whole screen: the button, Escape and Back close it, and the trip stays open.
+  skipper.$('overviewTab').click();await until('list for the map',()=>at()==='trips');[...skipper.$('tripGrid').querySelectorAll('.tripTile')].find(b=>/Winter/.test(b.textContent)).click();
+  await until('trip for the map',()=>at()==='trip'&&!skipper.$('roomHead').hidden);const frame=skipper.$('atlasMap'),big=frame.querySelector('.bigMap');
+  big.click();assert.ok(frame.classList.contains('big'));assert.equal(big.getAttribute('aria-label'),'Close the full-size map');skipper.$('atlasPlus').click();
+  skipper.$('room').ownerDocument.dispatchEvent(new (win(skipper).KeyboardEvent)('keydown',{key:'Escape'}));assert.ok(!frame.classList.contains('big'));
+  big.click();back();await until('map closed by Back',()=>!frame.classList.contains('big'));assert.equal(at(),'trip');
 
   // Past experience: by hand, from CSV, and a private page.
   ana.$('importPast').click();ana.$('csvPrompt').click();await until('prompt',()=>/Prompt copied/.test(ana.text('csvSummary')));assert.match(win(ana).copied,/Never invent/);

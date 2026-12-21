@@ -1,10 +1,10 @@
 'use strict';
 const Passage=(()=>{
-  let sailed,report,found=[],events=[],bins=[],wx=null,book=new Map(),storageKey,activeEvent=null;
+  let sky=null,sailed,report,found=[],events=[],bins=[],wx=null,book=new Map(),storageKey,activeEvent=null;
   const fmt=(n,unit='',d=1)=>Number.isFinite(n)?n.toFixed(d)+unit:'—';
   const names={port:'Port turn',starboard:'Starboard turn',stop:'Stop',tack:'Possible tack',gybe:'Possible gybe',up:'Headed up',away:'Bore away'};
   function open(preserve){
-    report=Sailing.summary(points);if(!preserve){wx=null;$('clearWeather').hidden=true;$('wxMsg').textContent=''} // Another leg, another wind.
+    report=Sailing.summary(points);if(!preserve){wx=sky=null;$('wxTable').replaceChildren();$('wxState').textContent='';$('clearWeather').hidden=true;$('wxMsg').textContent=''} // Another leg, another wind.
     found=SailEvents.detect(points);bins=Sailing.polar(points);
     if($('boatCrew'))$('boatCrew').disabled=false;
     $('passageCard').disabled=$('cockpitMode').disabled=false;
@@ -12,7 +12,8 @@ const Passage=(()=>{
     $('waveNote').textContent=motion?'Boat heave estimate from '+motion.count+' complete cycles. Vessel response can differ from actual waves.':'Wave readings require recorded estimates or continuous IMU heave samples in metres at 2 Hz or faster.';
     // A summary must never stand in the way of the replay.
     if($('story'))try{story()}catch{sailed=null;$('story').replaceChildren();$('records').replaceChildren();$('findings').hidden=true;for(const b of $('storyActions').children)b.hidden=true}
-    name();
+    if(!preserve&&!archive&&user){$('wxLoad').textContent='Look up the weather';try{const kept=JSON.parse(localStorage.getItem(skyKey()));if(Array.isArray(kept)){sky=kept;wx=Weather.hourly(kept)}}catch{}}
+    name();if(sky&&!preserve){$('wxState').textContent=Weather.summary(sky);$('wxLoad').textContent='Look it up again';$('wxTable').replaceChildren(Weather.table(sky,false))}
     statRow($('sailStats'),[['Daylight',fmt(report.dayNM,'',2),'NM'],['Night',fmt(report.nightNM,'',2),'NM'],
       ['Direct',fmt(report.directNM,'',2),'NM'],['Direct / sailed',fmt(report.efficiency),'%']]);
     $('passageNote').textContent='Day '+duration(Math.round(report.dayMs/1000)*1000)+' · Night '+duration(Math.round(report.nightMs/1000)*1000)+
@@ -35,16 +36,20 @@ const Passage=(()=>{
   const DIRS='N NNE NE ENE E ESE SE SSE S SSW SW WSW W WNW NW NNW'.split(' '),winds=new Map(),windKey=()=>'deckfin.wind.'+(user?.email||'')+'.'+tripKey(current)+(current?.source==='local'?'.'+points[0]?.ts:'');
   function name(){
     let kept=winds.get(windKey())||'';if(!kept)try{kept=localStorage.getItem(windKey())||''}catch{}
-    const pick=$('windFrom');if(pick.options.length<2)pick.replaceChildren(new Option('Not known',''),...DIRS.map(d=>new Option(d,d)));
-    pick.value=DIRS.includes(kept)?kept:'';
-    const typed=pick.value?DIRS.indexOf(pick.value)*22.5:null;
-    events=SailEvents.winded(points,found,ts=>wx?DeckLog.weatherAt(wx,ts)?.direction??typed:typed);
+    const pick=$('windFrom');if(pick.options.length<2)pick.replaceChildren(new Option('Not known',''),...DIRS.map(d=>new Option(d,d)),new Option('As in the weather','wx'));
+    pick.lastElementChild.disabled=!wx;
+    pick.value=DIRS.includes(kept)||kept==='wx'&&wx?kept:'';
+    const typed=DIRS.includes(pick.value)?DIRS.indexOf(pick.value)*22.5:null,model=typed===null&&!!wx&&kept==='wx';
+    events=SailEvents.winded(points,found,ts=>model?DeckLog.weatherAt(wx,ts)?.direction??null:typed);
     $('eventCount').textContent=points.length>20000?'Detector limited to 20,000 samples':events.length+' detected events';
     // Asked once for each leg, where there is a turn to name. The answer can be changed under Manoeuvres.
-    const asks=!archive&&!wx&&!kept&&found.some(e=>['port','starboard'].includes(e.type));$('windAsk').hidden=!asks;
+    const asks=!archive&&(!kept||kept==='wx'&&!wx)&&found.some(e=>['port','starboard'].includes(e.type));$('windAsk').hidden=!asks;
     if(asks){
       const some=(n,t)=>n+' '+t+(n===1?'':'s'),all=SailEvents.options(points,found).filter(o=>o.tacks+o.gybes);
-      if(!all.length)$('windAsk').hidden=true;
+      // Someone aboard knows better than a model, so the model is one of the answers.
+      const by=wx?SailEvents.winded(points,found,ts=>DeckLog.weatherAt(wx,ts)?.direction??null):[],n=t=>by.filter(e=>e.type===t).length;
+      $('windModel').hidden=!wx;if(wx)$('windModel').textContent='Use the weather estimate: '+some(n('tack'),'tack')+', '+some(n('gybe'),'gybe');
+      $('windLook').hidden=!!wx;if(!all.length&&!wx)$('windAsk').hidden=true;
       $('windOptions').replaceChildren(...all.sort((a,b)=>a.unlikely-b.unlikely).map(o=>{
         const b=button('',()=>wind(o.name));b.className='windOption';b.append(el('strong',o.name),el('span',[o.tacks?some(o.tacks,'tack'):'',o.gybes?some(o.gybes,'gybe'):''].filter(Boolean).join(', ')));
         if(o.unlikely)b.append(el('small','Unlikely unless motoring: often straight into it'));return b;
@@ -52,8 +57,25 @@ const Passage=(()=>{
     }
     const count=t=>events.filter(e=>e.type===t).length,lost=t=>{const v=events.filter(e=>e.type===t).map(e=>sailed?.turns.find(x=>x.index===e.index)?.lost).filter(Number.isFinite);return v.length>=3?', typically losing '+fmt(Metrics.median(v))+' kn':''};
     const some=n=>n===1?'':'s',known=events.some(e=>e.by==='wind'),left=count('port')+count('starboard');
-    $('windSaid').textContent=known||typed!==null&&!wx?'Wind '+(wx?'from the weather file':'from '+pick.value)+': '+count('tack')+' tack'+some(count('tack'))+' and '+count('gybe')+' gybe'+some(count('gybe'))+'.'+(left?' '+left+(left===1?' turn':' turns')+' could not be named: too short, too slow or too close to another.':''):'';
-    $('windNote').textContent=known||typed!==null||wx?count('tack')+' tack'+some(count('tack'))+lost('tack')+' and '+count('gybe')+' gybe'+some(count('gybe'))+lost('gybe')+', by the wind '+(wx?'of the weather file':'you chose')+'. One direction for a whole leg is a simplification.':'';
+    $('windSaid').textContent=known||typed!==null?'Wind '+(model?'as in the weather estimate':'from '+pick.value)+': '+count('tack')+' tack'+some(count('tack'))+' and '+count('gybe')+' gybe'+some(count('gybe'))+'.'+(left?' '+left+(left===1?' turn':' turns')+' could not be named: too short, too slow or too close to another.':''):'';
+    $('windNote').textContent=known||typed!==null||model?count('tack')+' tack'+some(count('tack'))+lost('tack')+' and '+count('gybe')+' gybe'+some(count('gybe'))+lost('gybe')+', by the wind '+(model?'of the weather estimate':'you chose')+(model?'. A model can be wrong near land.':'. One direction for a whole leg is a simplification.'):'';
+  }
+  // Looked up once for a leg and kept on this device, because the past does not change.
+  const skyKey=()=>windKey().replace('deckfin.wind.','deckfin.sky.');
+  function useSky(rows){
+    sky=rows;wx=Weather.hourly(rows);
+    $('wxState').textContent=Weather.summary(rows)||'No estimate for this leg.';$('wxLoad').textContent='Look it up again';
+    $('wxTable').replaceChildren(Weather.table(rows,false,r=>{seek(nearest(points.map(p=>p.ts),r.ts));$('map').scrollIntoView({block:'nearest'})}));
+    name();listEvents();render();
+  }
+  async function lookUp(){
+    const leg=current,key=skyKey();$('wxLoad').disabled=$('windLook').disabled=true;$('wxState').textContent='Looking up the weather…';
+    try{
+      const rows=(await Weather.ask(Weather.track(points))).map(({ts,lat,lon,late,wind,gust,from,temp,code,wave,wavePeriod})=>({ts,lat:+lat.toFixed(3),lon:+lon.toFixed(3),late,wind,gust,from,temp,code,wave,wavePeriod}));
+      try{localStorage.setItem(key,JSON.stringify(rows))}catch{} // Without room it is looked up again next time.
+      if(same(current,leg))useSky(rows);
+    }catch(err){if(same(current,leg)){$('wxState').textContent=err.message;if(!$('windAsk').hidden)msg(err)}}
+    finally{$('wxLoad').disabled=$('windLook').disabled=false}
   }
   function wind(v){
     winds.set(windKey(),v);try{localStorage.setItem(windKey(),v)}catch{msg('The wind is kept until you close the page: this browser does not allow saving it.')}
@@ -164,7 +186,7 @@ const Passage=(()=>{
     }
     const row=DeckLog.weatherAt(wx,p.ts);
     $('weatherBar').hidden=!wx;
-    if(wx)$('weatherBar').textContent='Open-Meteo · '+utc(p.ts).slice(0,2)+':00 UTC · '+(row?
+    if(wx)$('weatherBar').textContent='Weather estimate · '+utc(p.ts).slice(0,2)+':00 UTC · '+(row?
       'Model wind '+fmt(row.speed,' kn')+' from '+fmt(row.direction,'°',0)+' · '+fmt(row.temp,' °C'):'No estimate this hour');
   }
   function mount(){
@@ -187,16 +209,17 @@ const Passage=(()=>{
       if(!$('tripEditor').hidden)$('tripEditor').open=true;
       $('seaLog').scrollIntoView({block:'start'});
     };
+    $('wxLoad').onclick=()=>lookUp().catch(msg);$('windLook').onclick=()=>lookUp().catch(msg);$('windModel').onclick=()=>wind('wx');
     $('wxFile').onchange=async e=>{
       const file=e.target.files[0],trip=current;if(!file)return;
       try{
         if(file.size>5000000)throw Error('Weather file too large.');
         const data=JSON.parse(await file.text());if(current!==trip)return;
-        wx=DeckLog.weather(data,points);$('clearWeather').hidden=false;
+        wx=DeckLog.weather(data,points);sky=null;$('clearWeather').hidden=false;
         $('wxMsg').textContent=wx.size+' hourly estimates loaded. Move the replay cursor to inspect them.';name();listEvents();render();
       }catch(err){$('wxMsg').textContent=err.message}finally{e.target.value=''}
     };
-    $('clearWeather').onclick=()=>{wx=null;$('clearWeather').hidden=true;$('wxMsg').textContent='';name();listEvents();render()};
+    $('clearWeather').onclick=()=>{wx=null;sky=null;$('clearWeather').hidden=true;$('wxMsg').textContent='';name();listEvents();render()};
     bindLog();
   }
   const logKey=()=>JSON.stringify([current.source,current.trip]);
@@ -520,5 +543,5 @@ const Passage=(()=>{
       }catch(err){$('logMsg').textContent=err.message}finally{e.target.value=''}
     };
   }
-  return {mount,repaint:drawPolar,open,tick,sync,groupOf,logOf,updateInvites,store,tripKey,boatFields,applyBoat,loadLog,showProgress};
+  return {sky:()=>sky,mount,repaint:drawPolar,open,tick,sync,groupOf,logOf,updateInvites,store,tripKey,boatFields,applyBoat,loadLog,showProgress};
 })();

@@ -106,6 +106,18 @@ Amounts are whole cents, and the cents that do not divide go to the first people
 
 A planned trip has a Route tab. The owner taps the map to add points, drags them, taps the line to add one in between, or types a position in decimal degrees or degrees and minutes. Each leg shows its distance, initial true bearing and time at the planned speed. Changes wait on the open page until Save route, also when the voyage is added meanwhile; everyone with access reads the saved route. After the voyage is recorded, the plan stays as a dashed line on the trip's map. Lines are straight and know nothing of land, depth, tide or weather: it is for planning, not navigation. `ui/route.js` holds it, `tests/deckfin-route.test.mjs` checks the calculations, and `planned_routes` keeps one route per trip.
 
+## Weather
+
+Weather comes from Open-Meteo's free service, which is for private, non-commercial use. It is asked for only when someone taps for it. `service/weather.py` sends positions rounded to a tenth of a degree and dates, nothing else, asks for the sea cell so that a point near an island does not get its mountain, and keeps answers in memory for half an hour (forecast) or a day (past).
+
+A recorded leg gets the wind, gusts, waves and sky for each hour where the boat was, in Analysis, Weather, with arrows on the map. The rows stay on the device. They are model estimates and can be wrong near land, so they never overrule the wind someone chose; Use the weather estimate is one of the answers to where the wind came from. An own Open-Meteo file still works.
+
+A planned route gets the forecast for the hour the boat would be at each point, from the departure time and the planned speed, with where the wind would be seen from the boat. A forecast reaches 16 days; later times are said to be too far ahead, never guessed. Changing the route, speed or time removes it. `ui/weather.js` holds it, with `tests/deckfin-weather.test.mjs` and `service/test_weather.py`.
+
+## Full-size maps
+
+Every map has a button for the whole screen. There one finger or the mouse moves it and two fingers zoom it; the replay bar stays at the bottom. The button, Escape and Back close it. `ui/bigmap.js` does it without the browser's full-screen mode, which iPhones allow only for video.
+
 ## Icons and the boat
 
 `ui/icons.js` holds one set of line icons on a 24-unit grid; `data-icon` places one in the page and `Icon.on` in code. The interface uses no emoji, checked by `tests/deckfin-theme.test.mjs`. The five reactions are still stored under their emoji, so earlier releases read them, and are drawn as icons. Country flags in Passport stay. `drawBoat` in `ui/cloud.js` draws the boat of the map and the film: upright, raked bow and small jib in front, mainsail, flat stern and wake behind, facing east or west, with a pointer for the exact course.

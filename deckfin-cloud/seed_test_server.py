@@ -27,6 +27,15 @@ def provider(url,headers,body=None,wait=30):
  if 'anthropic' in url:return 200,{'content':[{'type':'text','text':said}],'stop_reason':'end_turn','model':body['model'],'usage':{'input_tokens':812,'output_tokens':64}}
  return 200,{'status':'completed','model':body['model'],'output':[{'type':'message','content':[{'type':'output_text','text':said}]}],'usage':{'input_tokens':812,'output_tokens':64}}
 server.ai.request=provider
+def forecast(url,wait=9):
+ # Stands in for Open-Meteo: trade wind that veers a little, waves that build.
+ from urllib.parse import parse_qs
+ import calendar
+ q=parse_qs(urlsplit(url).query);day=lambda k:calendar.timegm(time.strptime(q[k][0],'%Y-%m-%d'));times=list(range(day('start_date'),day('end_date')+86400,3600));names=q['hourly'][0].split(',')
+ value={'wind_speed_10m':lambda i:13+4*math.sin(i/6),'wind_gusts_10m':lambda i:19+5*math.sin(i/6),'wind_direction_10m':lambda i:(5+i%24)%360,'temperature_2m':lambda i:21,'precipitation':lambda i:0,'weather_code':lambda i:2,'wave_height':lambda i:1.2+i%24/20,'wave_direction':lambda i:20,'wave_period':lambda i:8}
+ out=[{'hourly_units':server.weather.UNITS,'hourly':{'time':times,**{k:[value[k](i) for i in range(len(times))] for k in names}}} for _ in q['latitude'][0].split(',')]
+ return out if len(out)>1 else out[0]
+server.weather.request=forecast
 PASSWORD='synthetic password'
 ADVENTURE='123e4567-e89b-42d3-a456-426614174000'
 LEGS=[('GPX 2026-12-05 09:00 UTC Morning Sail 0123456789abcdef',1796461200000,28.02,-16.70),('GPX 2026-12-06 09:00 UTC La Gomera crossing 1123456789abcdef',1796547600000,28.05,-16.95),('GPX 2026-11-01 09:00 UTC Private outing 2123456789abcdef',1793523600000,44.1,28.7)]

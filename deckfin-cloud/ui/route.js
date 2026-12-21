@@ -29,7 +29,7 @@ const Route=(()=>{
   }
 
   let room=null,points=[],speed=5,version=0,dirty=false,saving=false,home=null,level=5,middle=[.5,.4],grabbed=-1,fitted=false;
-  const drafts=new Map(),fingers=new Map();
+  let sky=null;const drafts=new Map(),fingers=new Map();
   const canEdit=()=>room?.access==='owner';
   const ahead=r=>!!r?.planned&&!r.legs.length&&!r.manual.length;
   const visible=()=>!!room&&ahead(room)&&!views.hidden&&views.dataset.section==='journey';
@@ -44,6 +44,7 @@ const Route=(()=>{
     // The voyage was added before the route was saved: the choice stays, on the trip's own map.
     $('routeDraft').hidden=ahead(r)||!dirty;
     if(!ahead(r))return;
+    if(fresh){sky=null;$('routeTable').replaceChildren();$('routeSky').textContent='';const d=r.planned.start;$('routeLeave').value=(d&&d>=new Date().toISOString().slice(0,10)?d:new Date(Date.now()+86400000).toISOString().slice(0,10))+'T08:00'}
     const none=!canEdit()&&!points.length;
     $('routeEmpty').hidden=!none;$('routeEmpty').textContent=none?'The skipper has not planned a route yet.':'';
     $('routeBody').hidden=none;$('routeHelp').hidden=$('routeAdd').hidden=!canEdit();
@@ -78,6 +79,7 @@ const Route=(()=>{
       g.beginPath();at.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));
       g.lineWidth=7;g.strokeStyle='#ffffffcc';g.stroke();g.lineWidth=3;g.strokeStyle='#c2410c';g.stroke();
     }
+    if(sky)Weather.draw(g,sky,(lat,lon)=>{const {scale,ox,oy}=frame();let [x,y]=proj(lat,lon);x+=Math.round(middle[0]-x);return [x*scale-ox,y*scale-oy]},w,h);
     g.textAlign='center';g.textBaseline='middle';g.font='700 12px system-ui';
     at.forEach(([x,y],i)=>{
       g.beginPath();g.arc(x,y,i===grabbed?15:12,0,Math.PI*2);g.fillStyle='#0d3b66';g.fill();g.lineWidth=2.5;g.strokeStyle='#ffffff';g.stroke();
@@ -91,7 +93,22 @@ const Route=(()=>{
     const xy=[];for(const q of p){const a=at(q.lat,q.lon);xy.push(a)}
     g.save();g.beginPath();xy.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.lineWidth=5;g.strokeStyle='#ffffffb0';g.stroke();g.setLineDash([8,7]);g.lineWidth=2.5;g.strokeStyle='#0d3b66';g.stroke();g.restore();
   }
-  function touched(){dirty=true;drafts.set(room.id,{points:points.map(p=>({...p})),speed,version});say('');render()}
+  // The forecast belongs to the route, the speed and the hour it was asked for. Changing one of them takes it away.
+  function stale(){if(sky){sky=null;$('routeTable').replaceChildren();$('routeSky').textContent='The route or the time changed. Ask for the forecast again.'}}
+  async function forecast(){
+    const leave=Date.parse($('routeLeave').value+'Z'),r=room;
+    if(points.length<1)return $('routeSky').textContent='Put at least one point on the map first.';
+    if(!Number.isFinite(leave))return $('routeSky').textContent='Choose when you leave.';
+    $('routeAsk').disabled=true;$('routeSky').textContent='Looking up the forecast…';const mark=JSON.stringify([points,speed,leave]);
+    try{
+      const rows=await Weather.ask(Weather.route(points,speed,leave));
+      if(room?.id!==r.id||mark!==JSON.stringify([points,speed,Date.parse($('routeLeave').value+'Z')]))return;
+      const late=rows.filter(x=>x.late).length;sky=rows;
+      $('routeSky').textContent=late===rows.length?'A forecast reaches about two weeks ahead. Come back closer to '+$('routeLeave').value.slice(0,10)+', or choose an earlier day.':Weather.summary(rows)+(late?' The last '+late+' of '+rows.length+' times are too far ahead.':'');
+      $('routeTable').replaceChildren(...(late===rows.length?[]:[Weather.table(rows,true)]));draw();
+    }catch(err){if(room?.id===r.id)$('routeSky').textContent=err.message}finally{$('routeAsk').disabled=false}
+  }
+  function touched(){stale();dirty=true;drafts.set(room.id,{points:points.map(p=>({...p})),speed,version});say('');render()}
   function tool(label,text,fn,off){const b=Icon.on(button('',fn),text);b.type='button';b.setAttribute('aria-label',label);b.disabled=!!off;return b}
   function facts(){
     const l=legs(points,speed),miles=l.reduce((s,x)=>s+x.miles,0);
@@ -189,13 +206,14 @@ const Route=(()=>{
     $('draftSave').onclick=()=>save().catch(msg);$('draftDiscard').onclick=()=>discard().catch(msg);
     $('routePlus').onclick=()=>zoom(1);$('routeMinus').onclick=()=>zoom(-1);$('routeFit').onclick=()=>{fit();draw()};
     $('routeTiles').checked=!archive;$('routeTiles').onchange=()=>{$('routeCredit').hidden=!$('routeTiles').checked;draw()};$('routeTiles').onchange();
-    $('routeSpeed').oninput=()=>{const v=Number($('routeSpeed').value);if(v>=.5&&v<=40){speed=v;dirty=true;drafts.set(room.id,{points:points.map(p=>({...p})),speed,version});facts()}};
+    $('routeSpeed').oninput=()=>{const v=Number($('routeSpeed').value);if(v>=.5&&v<=40){speed=v;stale();dirty=true;drafts.set(room.id,{points:points.map(p=>({...p})),speed,version});facts()}};
     $('routeSpeed').onblur=()=>{$('routeSpeed').value=speed};
     $('routeAdd').onsubmit=e=>{e.preventDefault();const p=parse($('routeWhere').value);if(!p)return say('Write a position such as 38.53, -28.62 or 38°31.8′N 28°37.2′W.');$('routeWhere').value='';add(p);fit();draw()};
+    $('routeAsk').onclick=()=>forecast().catch(msg);$('routeLeave').onchange=()=>{stale();draw()};
     $('routeSave').onclick=()=>save().catch(msg);$('routeDiscard').onclick=()=>discard().catch(say);
     window.addEventListener('beforeunload',e=>{if(drafts.size)e.preventDefault()});
     new ResizeObserver(draw).observe(c);
   }
-  return {mount,load,near,over,draw,visible,legs,time,parse,show};
+  return {mount,load,near,over,draw,visible,refit:()=>{fitted=false;draw()},legs,time,parse,show};
 })();
 if(typeof module!=='undefined')module.exports=Route;

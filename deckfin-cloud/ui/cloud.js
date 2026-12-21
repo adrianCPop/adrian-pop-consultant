@@ -460,7 +460,7 @@ new ResizeObserver(drawChart).observe(chart);
 const c=$('canvas'),cache=new Map();
 let cloudTiles=!archive;
 $('atlasTiles').checked=cloudTiles;marineOn('atlasTiles');$('atlasCredit').hidden=!cloudTiles;
-let zoom=10,center=[.45,.42],drag=null,coords=[],followFit=true;
+let zoom=10,center=[.45,.42],coords=[],followFit=true;
 const proj=(lat,lon)=>[(lon+180)/360,(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2];
 function setupMap(refit){
   let origin=points[0].lon;
@@ -555,6 +555,7 @@ function drawMap(){
     g.beginPath();g.arc(X(i),Y(i),5,0,Math.PI*2);g.fillStyle=i?'#ff8b52':'#76ead6';g.fill();
     g.strokeStyle='#0b1c25';g.lineWidth=2;g.stroke();
   }
+  if($('passage')&&Passage.sky())Weather.draw(g,Passage.sky(),(lat,lon)=>{let [x,y]=proj(lat,lon);x+=Math.round(coords[0][0]-x);return [x*scale-ox,y*scale-oy]},w,h);
   drawBoat(g,X(idx),Y(idx),Activity.bearing(points[idx].cog)?.angle,1);
   if($('room'))Gallery.replayMarkers(g,i=>[X(i),Y(i)],(lat,lon,i)=>{
     let [x,y]=proj(lat,lon);x+=Math.round(coords[i][0]-x);return [x*scale-ox,y*scale-oy];
@@ -567,13 +568,10 @@ $('tiles').onchange=()=>{
   if(!archive&&current?.source!=='local')cloudTiles=$('tiles').checked;
   $('attribution').hidden=!$('tiles').checked;drawMap();
 };
-c.onpointerdown=e=>{drag=[e.clientX,e.clientY,...center];c.setPointerCapture(e.pointerId)};
-c.onpointermove=e=>{
-  if(!drag)return;
-  followFit=false;const s=256*2**zoom;
-  center=[drag[2]-(e.clientX-drag[0])/s,Math.max(0,Math.min(1,drag[3]-(e.clientY-drag[1])/s))];drawMap();
-};
-c.onpointerup=c.onpointercancel=()=>drag=null;
+BigMap.hands(c,{
+  pan(dx,dy){followFit=false;const s=256*2**zoom;center=[center[0]-dx/s,Math.max(0,Math.min(1,center[1]-dy/s))];drawMap()},
+  zoom(d){followFit=false;zoom=Math.max(1,Math.min(18,zoom+d));drawMap()}
+});
 new ResizeObserver(()=>{if(followFit)fit();drawMap()}).observe(c);
 function download(name,mime,body){let url=URL.createObjectURL(new Blob([body],{type:mime})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}
 $('csv').onclick=()=>{
@@ -585,7 +583,7 @@ $('gpx').onclick=()=>download('deckfin-track.gpx','application/gpx+xml','<?xml v
 const views=$('overview'),atlasCanvas=$('atlas');
 const routes=['#78e3cc','#ff9665','#9ebeff','#e7c468','#dda0fd','#85d7fc'];
 const routeColor=i=>Theme.ink(routes[i%routes.length]);
-let atlasData=null,atlasRequest=0,highlight=-1;
+let atlasView={},atlasData=null,atlasRequest=0,highlight=-1;
 function fetchTrack(t){
   return t.data||(viewing?.adventure?Together.track(t):api(scoped('track',{trip:t.trip,source:t.source})));
 }
@@ -674,9 +672,12 @@ function drawAtlas(){
   const a=atlasData;
   if(!a){g.fillStyle=Theme.pick('#0c2431','#dceaec');g.fillRect(0,0,w,h);return}
   const scale=Math.min((w-68)/Math.max(a.right-a.left,1e-6),(h-110)/Math.max(a.bottom-a.top,1e-6));
-  const level=Math.max(0,Math.min(18,Math.floor(Math.log2(scale/256))));
-  const units=$('atlasTiles').checked?256*2**level:scale;
-  const ox=(a.left+a.right)*units/2-w/2,oy=(a.top+a.bottom)*units/2-h/2;
+  // Fitted to the routes until someone zooms or moves it. A new set of routes starts fitted again.
+  if(atlasView.of!==a)atlasView={of:a,zoom:0,center:null};
+  const base=Math.floor(Math.log2(scale/256)),level=Math.max(0,Math.min(18,base+atlasView.zoom));
+  const units=$('atlasTiles').checked?256*2**level:scale*2**(level-base);
+  const [mx,my]=atlasView.center||[(a.left+a.right)/2,(a.top+a.bottom)/2],ox=mx*units-w/2,oy=my*units-h/2;
+  atlasView.units=units;atlasView.level=level;atlasView.base=base;atlasView.at=[mx,my];
   basemap(g,w,h,ox,oy,level,$('atlasTiles').checked,marineOn('atlasTiles'));
   g.lineJoin=g.lineCap='round';
   a.lines.forEach((paths,i)=>{
@@ -706,6 +707,10 @@ if(views){
   };
   $('atlasTiles').onchange=()=>{$('atlasCredit').hidden=!$('atlasTiles').checked;drawAtlas()};
   new ResizeObserver(drawAtlas).observe(atlasCanvas);
+  const turn=d=>{if(!atlasData)return;const to=Math.max(0,Math.min(18,atlasView.level+d));atlasView.zoom=to-atlasView.base;atlasView.center??=atlasView.at;drawAtlas()};
+  $('atlasPlus').onclick=()=>turn(1);$('atlasMinus').onclick=()=>turn(-1);$('atlasFit').onclick=()=>{atlasView={};drawAtlas()};
+  // On the page one finger scrolls past the map. Full size, it moves the map.
+  BigMap.hands(atlasCanvas,{when:()=>BigMap.isOpen('atlasMap'),zoom:turn,pan(dx,dy){if(atlasData){const [x,y]=atlasView.at;atlasView.center=[x-dx/atlasView.units,Math.max(0,Math.min(1,y-dy/atlasView.units))];drawAtlas()}}});
 }
 
 const palette=['#87a5ed','#51c3e8','#65e1b4','#ffd07c','#ff7352'];
@@ -874,7 +879,7 @@ function repaint(){
   if(Passport.visible())Passport.repaint();
   if(!views.hidden){$('routes').replaceChildren();Adventures.render($('routes'),lastRows,$('tripFilter')?.value);drawAtlas();Route.draw()}
 }
-Icon.mount();Theme.mount(repaint);
+BigMap.mount();Icon.mount();Theme.mount(repaint);
 Shell.mount();
 if($('passage'))Passage.mount();
 if($('planDialog'))Planner.mount();
