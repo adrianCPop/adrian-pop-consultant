@@ -63,3 +63,9 @@ test('true north compass keeps GPS course and bow heading independent',()=>{
  const a=analyse([point(0,0,{hdt:359}),point(1,1,{hdt:1})]);
  assert.deepEqual(segments(a,'hdt'),[[0],[1]]);
 });
+
+test('one stray position adds no miles, in the chart and in totals',()=>{
+ const track=createRequire(import.meta.url)('./fixtures/deckfin-stray.json'),load=createRequire(import.meta.url)('../deckfin-cloud/ui/activity.js');
+ const points=track.points.map(([ts,lat,lon,sog])=>({ts,lat,lon,sog})),[lo,hi]=track.miles;
+ for(const nm of [load.analyse(points).distance,load.segment(points,0,points.length-1).distance])assert.ok(nm>lo&&nm<hi,String(nm));
+});

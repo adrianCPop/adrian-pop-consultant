@@ -22,6 +22,7 @@ ROLES = ('Crew', 'Watch leader', 'Skipper')
 # A recording claims its hours across pauses of up to an hour, also when fixes are sparse.
 HOLD = 3600000
 # One measurement at a time keeps memory and CPU bounded.
+RULE = 2  # Raise it when a measurement changes, so stored ones are measured again.
 COMPUTE, PARTS = threading.Lock(), {}
 RAD = math.pi / 180
 
@@ -42,6 +43,13 @@ def miles(a, b):
     return 2 * 6371008.8 / 1852 * math.asin(math.sqrt(min(1, s)))
 
 
+def reachable(a, b, step):
+    """Whether the boat can really have gone from a to b. The same rule as Activity.real in the UI."""
+    dt = b[0] - a[0]
+    said = 50 if a[3] is None or b[3] is None else 2 * max(a[3], b[3]) + 8
+    return dt > 0 and step * 3600000 / dt <= min(50, said)
+
+
 def daylight(ts, lat, lon):
     days, ms = divmod(ts, 86400000)
     d = date.fromordinal(719163 + int(days))
@@ -55,7 +63,7 @@ def daylight(ts, lat, lon):
 
 def measure(points, count, covered=()):
     """points: (ts,lat,lon,sog) in time order, read once. Steps inside covered time are left out."""
-    out = {'distance': 0, 'elapsed': 0, 'nightMs': 0, 'peak': None, 'days': {}, 'runs': [], 'line': [], 'start': None, 'end': None, 'from': None, 'to': None}
+    out = {'rule': RULE, 'distance': 0, 'elapsed': 0, 'nightMs': 0, 'peak': None, 'days': {}, 'runs': [], 'line': [], 'start': None, 'end': None, 'from': None, 'to': None}
     blocked, at = sorted(covered), 0
     before, light, dawn, today = None, None, None, None
     every = max(1, count // 200)
@@ -74,6 +82,11 @@ def measure(points, count, covered=()):
             out['line'].append([spot])
         else:
             step, dt = miles(before, p), p[0] - before[0]
+            if not reachable(before, p, step):
+                # A stray position: the hours count, the miles do not, and no line leads there.
+                step = 0
+                close(out['line'], before)
+                out['line'].append([spot])
             out['distance'] += step
             if p[0] // 86400000 != dawn:
                 dawn = p[0] // 86400000
@@ -92,7 +105,7 @@ def measure(points, count, covered=()):
                     else:
                         hi = mid
                 out['nightMs'] += dt - lo if light else lo
-            if i % every == 0:
+            if i % every == 0 and out['line'][-1][-1] != spot:
                 out['line'][-1].append(spot)
         if p[3] is not None and not any(x <= p[0] <= y for x, y in blocked[at:at + 2]):
             out['peak'] = p[3] if out['peak'] is None else max(out['peak'], p[3])
@@ -124,7 +137,8 @@ def stats(c, owner, key, count, latest, locked=False):
     """
     def stored():
         row = c.execute('SELECT * FROM leg_stats WHERE owner=? AND key=?', (owner, key)).fetchone()
-        return json.loads(row['data']) if row and (locked or (row['count'], row['latest']) == (count, latest)) else None
+        data = json.loads(row['data']) if row else None
+        return data if data and data.get('rule') == RULE and (locked or (row['count'], row['latest']) == (count, latest)) else None
     result = stored()
     if result or locked:
         return result or measure(track(c, owner, key), count)

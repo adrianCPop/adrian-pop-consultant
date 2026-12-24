@@ -2,15 +2,9 @@
 // What a GPS track says about the sailing: best mile, stops, steering and turns. Only from what was recorded.
 const Metrics=(()=>{
   const node=typeof module!=='undefined',A=node?require('./activity.js'):Activity,S=node?require('./sailing.js'):Sailing,E=node?require('./events.js'):SailEvents;
-  const GAP=300000,JUMP=50,rad=Math.PI/180,num=Number.isFinite;
+  const GAP=300000,real=A.real,rad=Math.PI/180,num=Number.isFinite;
   const median=v=>{if(!v.length)return null;const s=[...v].sort((a,b)=>a-b),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
   const off=(a,b)=>Math.abs(A.wrap(a-b));
-  // Whether the boat can really have gone from one position to the next. A stray position moves it miles in seconds.
-  function real(p,i){
-    const dt=p[i].ts-p[i-1].ts;if(!(dt>0)||dt>GAP)return false;
-    const kn=A.distanceNM(p[i-1],p[i])*3600000/dt,said=num(p[i].sog)&&num(p[i-1].sog)?2*Math.max(p[i].sog,p[i-1].sog)+8:JUMP;
-    return kn<=Math.min(JUMP,said);
-  }
   // Pieces of track without a pause in recording or a position that no boat could have reached.
   function pieces(p){
     const out=[];let now=null;

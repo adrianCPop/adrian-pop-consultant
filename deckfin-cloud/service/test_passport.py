@@ -1,8 +1,11 @@
 """Sailing Passport over HTTP with separate synthetic accounts."""
 import json
 import unittest
+from pathlib import Path
 
 from test_adventures import ADV, Base, key
+import adventures  # noqa: F401  First: it registers the passport routes.
+import passport
 
 DAY = 1796461200000  # 2026-12-05 09:00 UTC
 GPX = 'GPX 2026-12-05 09:00 UTC {} 0123456789abcdef'
@@ -42,6 +45,25 @@ class Sailed(Base):
 
 
 class PassportTests(Sailed):
+    def test_one_stray_position_adds_no_miles(self):
+        track = json.loads((Path(__file__).resolve().parents[2] / 'tests/fixtures/deckfin-stray.json').read_text())
+        low, high = track['miles']
+        out = passport.measure(iter(map(tuple, track['points'])), len(track['points']))
+        self.assertTrue(low < out['distance'] < high, out['distance'])
+        self.assertAlmostEqual(sum(out['days'].values()), out['distance'])
+        self.assertEqual(out['elapsed'], 7200000)
+        self.assertFalse(any(lat for piece in out['line'] for lat, _ in piece))
+
+    def test_miles_stored_under_an_earlier_rule_are_measured_again(self):
+        before = self.total(self.passport())
+        with self.app.db() as c:
+            for row in c.execute('SELECT owner,key,data FROM leg_stats').fetchall():
+                data = json.loads(row['data'])
+                data.pop('rule')
+                data['distance'] = 999
+                c.execute('UPDATE leg_stats SET data=? WHERE owner=? AND key=?', (json.dumps(data), row['owner'], row['key']))
+        self.assertEqual(self.total(self.passport()), before)
+
     def test_own_voyages_count_and_demos_do_not(self):
         data = self.passport()
         self.assertEqual([x['title'] for x in data['legs']], ['Morning', 'Second'])

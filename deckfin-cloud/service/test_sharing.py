@@ -184,6 +184,16 @@ class SharingHTTPTests(unittest.TestCase):
         self.assertEqual({x['version'] for x in snapshot['entries']},{1})
         good=[dict(entries[0],version=1,row=row(notes='edited'))]
         self.assertEqual(self.call('POST','logbook',self.admin_cookie,{'account':'admin@test.invalid','entries':good})[0],200)
+        apart=[dict(entries[0],version=2,row=dict(row(notes='edited'),sailingTrip=None)),dict(entries[1],version=1,row=dict(row(),sailingTrip=None))]
+        with self.app.db() as c:
+            c.execute('INSERT INTO memories VALUES(?,?,?,?,NULL,?,1,1,1)',('m1',self.admin,group['id'],self.admin,'Dolphins'))
+            c.execute("INSERT INTO photos VALUES('p1',?,?,?,'d',NULL,'none',NULL,NULL,'',1,1,1,1,1,1)",(self.admin,group['id'],self.member))
+        status,data=self.call('POST','logbook',self.admin_cookie,{'account':'admin@test.invalid','entries':apart})
+        self.assertEqual(status,409)
+        self.assertIn('1 photo and 1 memory',data['error'])
+        with self.app.db() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM logbook WHERE json_extract(row,'$.sailingTrip.id')=?",(group['id'],)).fetchone()[0],2)
+            c.execute('DELETE FROM memories');c.execute('DELETE FROM photos')
         disband=[dict(entries[0],version=2,row=row(notes='edited')),dict(entries[1],version=1,row=dict(row(),sailingTrip=None))]
         self.assertEqual(self.call('POST','logbook',self.admin_cookie,{'account':'admin@test.invalid','entries':disband})[0],200)
 

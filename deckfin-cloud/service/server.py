@@ -53,10 +53,23 @@ def valid_point(p):
   return v
  return (int(number('ts',946684800000,4102444800000,True)),number('lat',-85,85,True),number('lon',-180,180,True),number('sog',0,100),number('cog',0,360),number('hs',0,40),number('roll',-180,180))
 rates={}; lock=threading.Lock()
+# scrypt needs 16 MB for each password. Never let sign-ins fill the container.
+HASHING=threading.BoundedSemaphore(4)
+SMALL_BODY=4096
+def hashed(p,salt):
+ if not HASHING.acquire(timeout=10):raise sqlite3.OperationalError('Busy')
+ try:return pw(p,salt)
+ finally:HASHING.release()
+def used(key,seconds):
+ with lock:return len([t for t in rates.get(key,[]) if t>time.monotonic()-seconds])
 def rate(key,n,seconds):
  now=time.monotonic()
  with lock:
-  if len(rates)>10000:rates.clear()
+  if len(rates)>10000:
+   # Drop only what no longer counts. A flood must not reset another limit.
+   for k in [k for k,v in rates.items() if not v or v[-1]<=now-900]:del rates[k]
+   if len(rates)>50000:
+    for k in [k for k in rates if not k.startswith('fail:')]:del rates[k]
   q=[t for t in rates.get(key,[]) if t>now-seconds]
   if len(q)>=n:return False
   rates[key]=q+[now];return True
@@ -72,6 +85,15 @@ class H(BaseHTTPRequestHandler):
   for k,v in headers:self.send_header(k,v)
   self.end_headers();self.wfile.write(data)
  def err(self,n,msg):self.send(n,{'error':msg})
+ def refuse(self,n,msg):
+  # Discard the body in small pieces, so the visitor still gets the answer.
+  try:left=min(max(int(self.headers.get('Content-Length',0)),0),2_000_000)
+  except ValueError:left=0
+  while left:
+   part=self.rfile.read(min(left,65536))
+   if not part:break
+   left-=len(part)
+  self.close_connection=True;self.err(n,msg)
  def cookie(self):
   try:
    c=SimpleCookie(self.headers.get('Cookie',''));return c['df_session'].value
@@ -153,7 +175,7 @@ class H(BaseHTTPRequestHandler):
    self.err(404,'Not found')
  def do_POST(self):
   try:self.post()
-  except (ValueError,TypeError,KeyError,json.JSONDecodeError):self.err(400,'Invalid input')
+  except (ValueError,TypeError,KeyError,AttributeError,RecursionError,json.JSONDecodeError):self.err(400,'Invalid input')
   except sqlite3.IntegrityError:self.err(409,'Already exists')
   except sqlite3.OperationalError:self.err(503,'Busy. Try again in a moment.')
  def post(self):
@@ -176,7 +198,13 @@ class H(BaseHTTPRequestHandler):
    return
   if self.headers.get_content_type()!='application/json':self.err(415,'JSON required');return
   size=int(self.headers.get('Content-Length',0))
-  if not 0<size<=2_000_000:self.err(413,'Invalid request size');return
+  # Nobody unknown gets to fill memory. Look at the size and the session first.
+  if not 0<size<=(SMALL_BODY if action in ('login','register','logout') else 2_000_000):self.refuse(413,'Invalid request size');return
+  if action=='ingest':
+   if not self.headers.get('Authorization','').startswith('Bearer '):self.refuse(401,'Device token required');return
+  elif action not in ('login','register','logout'):
+   with db() as c:known=self.user(c)
+   if not known:self.refuse(401,'Sign in required');return
   data=json.loads(self.rfile.read(size))
   if not isinstance(data,dict):raise ValueError()
   if 'owner' in data or (action in ('share','logbook') and urlsplit(self.path).query):self.err(403,'Owner cannot be selected for writes');return
@@ -190,18 +218,28 @@ class H(BaseHTTPRequestHandler):
   with db() as c:
    u=self.user(c)
    if action in ('login','register'):
-    if not rate('auth:'+self.client_address[0],30,300):self.err(429,'Try again later');return
     email=data.get('email','').strip().lower();password=data.get('password','')
+    # Behind the proxy every visitor has one address. Count failures for one
+    # account, and for one visitor when the proxy names them.
+    who='fail:account:'+digest(email)[:32];visitor=(self.headers.get('X-Real-IP') or '')[:64]
+    where='fail:visitor:'+visitor if visitor else None
+    if used(who,900)>=10 or (where and used(where,300)>=30):self.err(429,'Too many attempts. Try again in 15 minutes.');return
+    def failed():
+     rate(who,10,900)
+     if where:rate(where,30,300)
     if not re.fullmatch(r'[^\s@]{1,100}@[^\s@]{1,140}',email) or not isinstance(password,str) or not 12<=len(password)<=256:raise ValueError()
     if action=='register':
      c.execute('BEGIN IMMEDIATE') if not c.in_transaction else None
      inv=c.execute('SELECT * FROM invites WHERE hash=? AND used=0 AND expires>?',(digest(data.get('invite','')),int(time.time()))).fetchone()
-     if not inv:self.err(403,'Expired or invalid invite');return
-     salt=secrets.token_hex(16);cur=c.execute('INSERT INTO users(email,salt,pw,role) VALUES (?,?,?,?)',(email,salt,pw(password,salt),inv['role']));uid=cur.lastrowid;c.execute('UPDATE invites SET used=1 WHERE hash=?',(inv['hash'],));adventures.redeem(c,inv['hash'],uid)
+     if not inv:
+      if where:rate(where,30,300)
+      self.err(403,'Expired or invalid invite');return
+     salt=secrets.token_hex(16);cur=c.execute('INSERT INTO users(email,salt,pw,role) VALUES (?,?,?,?)',(email,salt,hashed(password,salt),inv['role']));uid=cur.lastrowid;c.execute('UPDATE invites SET used=1 WHERE hash=?',(inv['hash'],));adventures.redeem(c,inv['hash'],uid)
     else:
      row=c.execute('SELECT * FROM users WHERE email=? AND active=1',(email,)).fetchone()
-     if not row or not hmac.compare_digest(row['pw'],pw(password,row['salt'])):
-      if not row:pw(password,'0'*32)
+     if not row or not hmac.compare_digest(row['pw'],hashed(password,row['salt'])):
+      if not row:hashed(password,'0'*32)
+      failed()
       self.err(401,'Invalid credentials');return
      uid=row['id']
     hdr=self.session(c,uid);c.commit();self.send(200,{'ok':True},headers=[hdr]);return
@@ -375,6 +413,11 @@ class H(BaseHTTPRequestHandler):
       c.rollback();self.err(409,'This adventure still has legs without GPS. Remove them before taking it apart.');return
      if c.execute('SELECT 1 FROM trip_expenses WHERE owner=? AND adventure=?',(u['id'],ident)).fetchone():
       c.rollback();self.err(409,'This trip still has shared expenses. Remove them before taking it apart.');return
+     # Without its legs nobody could open them again, not even their author.
+     kept=[c.execute('SELECT count(*) FROM '+table+' WHERE owner=? AND adventure=?',(u['id'],ident)).fetchone()[0] for table in ('photos','memories')]
+     if any(kept):
+      told=' and '.join(f"{n:,} {one if n==1 else many}" for n,one,many in ((kept[0],'photo','photos'),(kept[1],'memory','memories')) if n)
+      c.rollback();self.err(409,'This trip still has '+told+'. Some may be private to their author. Remove them before taking it apart.');return
     groups={}
     for row in existing.values():
      trip=row.get('sailingTrip')

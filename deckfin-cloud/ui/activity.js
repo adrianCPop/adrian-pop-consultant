@@ -45,6 +45,13 @@ const Activity = (() => {
     const s=Math.sin((b.lat-a.lat)*rad/2)**2+Math.cos(a.lat*rad)*Math.cos(b.lat*rad)*Math.sin((b.lon-a.lon)*rad/2)**2;
     return 2*6371008.8/1852*Math.asin(Math.sqrt(Math.min(1,s)));
   }
+  // Whether the boat can really have gone from one position to the next. A stray position moves it miles in seconds.
+  const GAP=300000,JUMP=50;
+  function real(p,i) {
+    const dt=p[i].ts-p[i-1].ts;if(!(dt>0)||dt>GAP)return false;
+    const kn=distanceNM(p[i-1],p[i])*3600000/dt,said=Number.isFinite(p[i].sog)&&Number.isFinite(p[i-1].sog)?2*Math.max(p[i].sog,p[i-1].sog)+8:JUMP;
+    return kn<=Math.min(JUMP,said);
+  }
   function analyse(points) {
     const stats={},time=[],miles=[],breaks=new Set();
     let distance=0;
@@ -52,7 +59,7 @@ const Activity = (() => {
       if(i){
         const dt=p.ts-points[i-1].ts;
         if(dt>300000)breaks.add(i);
-        else distance+=distanceNM(points[i-1],p);
+        else if(real(points,i))distance+=distanceNM(points[i-1],p);
       }
       time.push(p.ts-points[0].ts);miles.push(distance);
       for(const key of Object.keys(fields)){
@@ -76,7 +83,7 @@ const Activity = (() => {
       if(!i)continue;
       const prev=points[i-1],dt=p.ts-prev.ts;
       if(dt>300000)gaps++;
-      else distance+=distanceNM(prev,p);
+      else if(real(points,i))distance+=distanceNM(prev,p);
     }
     const elapsed=points.at(-1).ts-points[0].ts;
     return {distance,elapsed,average:elapsed>0&&!gaps?distance*3600000/elapsed:null,peak,gaps};
@@ -118,6 +125,6 @@ const Activity = (() => {
     return lo&&value-values[lo-1]<values[lo]-value?lo-1:lo;
   }
   const channels=a=>Object.keys(fields).filter(k=>a.stats[k]);
-  return {fields,bearing,distanceNM,analyse,segments,nearest,wrap,label,fromFrame,channels,segment,speedBand,overview};
+  return {fields,bearing,distanceNM,real,analyse,segments,nearest,wrap,label,fromFrame,channels,segment,speedBand,overview};
 })();
 if(typeof module!=='undefined')module.exports=Activity;

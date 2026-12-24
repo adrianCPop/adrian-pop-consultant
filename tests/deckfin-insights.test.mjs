@@ -5,10 +5,10 @@ const {segment,speedBand,overview}=createRequire(import.meta.url)('../deckfin-cl
 const point=(seconds,lon,extra={})=>({ts:seconds*1000,lat:0,lon,...extra});
 
 test('segment is inclusive and order independent, and reports speed summary',()=>{
- const p=[point(0,0,{sog:2}),point(60,.01,{sog:9}),point(120,.02,{sog:NaN})];
+ const p=[point(0,0,{sog:2}),point(240,.01,{sog:9}),point(480,.02,{sog:NaN})];
  const a=segment(p,0,2), b=segment(p,2,0);
- assert.deepEqual(a,b);assert.equal(a.elapsed,120000);assert.equal(a.peak,9);assert.equal(a.gaps,0);
- assert.ok(Math.abs(a.distance-1.199)<.01);assert.ok(Math.abs(a.average-a.distance*30)<1e-8);
+ assert.deepEqual(a,b);assert.equal(a.elapsed,480000);assert.equal(a.peak,9);assert.equal(a.gaps,0);
+ assert.ok(Math.abs(a.distance-1.199)<.01);assert.ok(Math.abs(a.average-a.distance*7.5)<1e-8);
 });
 test('segment does not infer distance across gaps and handles zero duration',()=>{
  const p=[point(0,0,{sog:1}),point(301,.1,{sog:4}),point(301,.2,{sog:Infinity})];
