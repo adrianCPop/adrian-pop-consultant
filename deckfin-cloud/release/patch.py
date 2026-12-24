@@ -58,10 +58,30 @@ def layers(source):
         source=source[:a]+body.replace(found[0],IMAGES)+source[b:]
     return source
 
+VISITOR = """
+        # Traefik in front names the visitor. The service limits failed sign-ins by it.
+        set_real_ip_from 10.0.0.0/8;
+        set_real_ip_from 172.16.0.0/12;
+        set_real_ip_from 192.168.0.0/16;
+        real_ip_header X-Forwarded-For;
+        proxy_set_header X-Real-IP $remote_addr;"""
+
+def visitor(source):
+    """Pass the visitor's address on the Cloud API route, once. Everything else stays as it is."""
+    matches=list(CLOUD.finditer(source))
+    if len(matches)!=1:
+        raise SystemExit('Cloud route is ambiguous. No changes made.')
+    at=matches[0].end()
+    body=source[at:].split('}',1)[0]
+    # nginx drops inherited headers where a location sets its own, so add ours only where some are set.
+    if 'X-Real-IP' in body or 'real_ip' in body or 'proxy_set_header Host' not in body:
+        return source
+    return source[:at]+VISITOR+source[at:]
+
 if __name__=='__main__':
     if sys.argv[1:] == ['--detect']:
         print(detect(sys.stdin.read()))
     elif sys.argv[1]=="--layers":
-        Path(sys.argv[3]).write_text(layers(Path(sys.argv[2]).read_text()))
+        Path(sys.argv[3]).write_text(visitor(layers(Path(sys.argv[2]).read_text())))
     else:
         Path(sys.argv[2]).write_text(patched(Path(sys.argv[1]).read_text()))

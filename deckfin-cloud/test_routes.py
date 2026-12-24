@@ -23,6 +23,31 @@ class Routes(unittest.TestCase):
         used=set(re.findall(r"url:[^\n]*?(https://[a-z0-9.-]+)",(here/'ui/cloud.js').read_text()))
         self.assertEqual(hosts,used)
 
+    def test_the_visitor_is_named_once_and_only_on_the_cloud_route(self):
+        from release.patch import visitor
+        source='server {\nlocation ^~ /deckfin/cloud/ {\n proxy_pass http://cloud;\n proxy_set_header Host $host;\n}\nlocation /api { proxy_pass http://b; }\n}'
+        new=visitor(source)
+        self.assertEqual(new.count('proxy_set_header X-Real-IP $remote_addr;'),1)
+        self.assertEqual(visitor(new),new)
+        self.assertTrue(new.endswith(source[source.index(' proxy_pass'):]))
+        bare=source.replace(' proxy_set_header Host $host;\n','')
+        self.assertEqual(visitor(bare),bare)
+
+    def test_the_website_keeps_deckfin_when_it_is_rebuilt(self):
+        import tempfile
+        from pathlib import Path
+        from build import bundle
+        from release.patch import layers,visitor
+        site=Path(__file__).resolve().parent.parent/'frontend'
+        conf=(site/'nginx.conf').read_text()
+        self.assertEqual(detect('# configuration file /etc/nginx/nginx.conf:\n'+conf),'/etc/nginx/nginx.conf')
+        self.assertEqual(visitor(layers(conf)),conf)
+        self.assertIn('COPY deckfin-ui/ /opt/deckfin-ui/',(site/'Dockerfile').read_text())
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle(Path(tmp)/'x')
+            for f in ('cloud.html','cloud.css','cloud.js'):
+                self.assertEqual((site/'deckfin-ui'/f).read_bytes(),(Path(tmp)/'x/ui'/f).read_bytes(),'Run: python3 deckfin-cloud/build.py --site')
+
     def test_detect_live_config_and_ignore_stock_or_commented_locations(self):
         for path in ('/etc/nginx/nginx.conf','/etc/nginx/conf.d/site.conf','/etc/nginx/conf.d/default.conf'):
             dump=('# configuration file /etc/nginx/conf.d/unused.conf:\n'

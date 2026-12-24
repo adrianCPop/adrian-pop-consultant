@@ -22,4 +22,12 @@ def bundle(out):
     with zipfile.ZipFile(out.with_suffix('.zip'),'w',zipfile.ZIP_DEFLATED) as z:
         for f in files+[out/'SHA256SUMS',out/'DeployDeckfinActivity.command']:
             z.write(f,f.relative_to(out.parent))
-if __name__=='__main__':bundle(Path(sys.argv[1]).resolve())
+def site():
+    """Put the interface into the website, so rebuilding the website keeps it."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        bundle(Path(tmp)/'site')
+        target=base.parent/'frontend/deckfin-ui'
+        target.mkdir(exist_ok=True)
+        for f in ('cloud.html','cloud.css','cloud.js'):copyfile(Path(tmp)/'site/ui'/f,target/f)
+if __name__=='__main__':site() if sys.argv[1]=='--site' else bundle(Path(sys.argv[1]).resolve())

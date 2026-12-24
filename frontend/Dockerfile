@@ -28,6 +28,9 @@ COPY --from=build /app/build /usr/share/nginx/html
 # Copy nginx configuration
 COPY nginx.conf /etc/nginx/nginx.conf
 
+# Deckfin Cloud interface, written by deckfin-cloud/build.py --site
+COPY deckfin-ui/ /opt/deckfin-ui/
+
 # Expose port 80
 EXPOSE 80
 
