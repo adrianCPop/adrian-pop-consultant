@@ -5,7 +5,10 @@ const $=id=>document.getElementById(id);
   const box=el('div','');box.hidden=true;
   for(const [id,tag] of Object.entries({newMemory:'button',editLog:'button',logView:'div',routeEdit:'button',roomScene:'div',legChips:'div',sharedPlans:'section',sharedAhead:'div',expenseAsk:'span',expenseSelfSave:'button',whenLabel:'label',whenNote:'p',ownerNameLabel:'label',authEyebrow:'div',passwordForm:'form',passwordNote:'p',signOutOthers:'button',nowSpeed:'b',nowCourse:'b',nowPoint:'small',nowTime:'b',nowMiles:'b',stripAt:'i'}))if(!$(id)){const n=el(tag,'');n.id=id;box.append(n)}
   if($('photoPick')&&!$('photoPick').elements.when){const when=el('select','');when.name='when';when.setAttribute('form','photoPick');box.append(when)}
-  if(box.children.length){document.body.append(box);setTimeout(()=>msg('Deckfin was updated. Reload the page to get the new version.'))}
+  const drawn=$('compass');let older=false;
+  if(drawn&&drawn.tagName.toLowerCase()!=='canvas'){const c=el('canvas','');c.id='compass';c.setAttribute('role','img');drawn.replaceWith(c);older=true}
+  if(box.children.length)document.body.append(box);
+  if(older||box.children.length){setTimeout(()=>msg('Deckfin was updated. Reload the page to get the new version.'))}
 }
 let invite=new URLSearchParams(location.hash.slice(1)).get('invite'),joining=new URLSearchParams(location.hash.slice(1)).get('join'),newAccount=true, user, trips=[],points=[],current=null,seq=0;
 if(invite){history.replaceState(null,'',location.pathname);$('authTitle').textContent='Accept your invitation.';$('authCopy').textContent='Choose your account email and password (at least 12 characters).';$('authButton').textContent='Create account';$('password').autocomplete='new-password'}

@@ -177,6 +177,8 @@
         <div class="snapshot"><div class="eyebrow">At cursor <span id="lightState"></span></div><div id="timestamp">—</div>
         <div class="navigation">
           <canvas id="compass" role="img" aria-label="Compass"></canvas>
+          <!-- The script of the release before this one looks for these. Remove them after the next release. -->
+          <svg hidden width="0" height="0" aria-hidden="true"><g id="ticks"></g><g id="courseNeedle"></g><g id="headingNeedle"></g></svg>
           <div id="bearings"></div>
         </div>
         <div id="metrics"></div><div id="fix"></div>

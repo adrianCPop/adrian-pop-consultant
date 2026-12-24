@@ -52,15 +52,15 @@ const Compass=(()=>{
       const b=of.x*RAD,cos=Math.cos(b),sin=Math.sin(b),dip=still()?0:Math.max(-.03,Math.min(.03,of.v*.0003));
       const at=(x,y,up)=>see([x*cos+y*sin,y*cos-x*sin,z+up+y*dip]),shape=(ink,...list)=>{g.beginPath();for(const p of list)g.lineTo(p[0],p[1]);g.closePath();g.fillStyle=ink;g.fill()};
       g.setTransform(d,0,0,d,0,0);
-      const low=(x,y)=>{const p=[x*cos+y*sin+.035,y*cos-x*sin-.045];return see([p[0],p[1],-.05])};shape('#2b190040',low(0,long),low(wide,0),low(0,-long),low(-wide,0));
-      const sunny=cos*-.8+sin*-.4>0,l=[-wide,0,0],r=[wide,0,0],ridge=at(0,0,.045);
+      const low=(x,y)=>{const p=[x*cos+y*sin+.02,y*cos-x*sin-.028];return see([p[0],p[1],-.05])};shape('#2b190040',low(0,long),low(wide,0),low(0,-long),low(-wide,0));
+      const sunny=cos*-.8+sin*-.4>0,l=[-wide,0,0],r=[wide,0,0],ridge=at(0,0,.03);
       for(const [y,ink] of [[-long,back],[long,front]])for(const [side,left] of [[l,true],[r,false]])shape(ink[left===!sunny?0:1],at(0,y,0),at(...side),ridge);
     };
+    if(heading.to!==null)needle(heading,.56,.05,-.05,['#2c9c98','#0d6a6f'],['#c9cfce','#8d9896']);
     g.globalAlpha=Math.min(1,Math.max(0,shown.x));
-    if(heading.to!==null)needle(heading,.56,.05,.03,['#2c9c98','#0d6a6f'],['#c9cfce','#8d9896']);
-    if(shown.x>.02)needle(course,.76,.085,.07,['#e2472a','#a3230f'],['#5a6b76','#26343d']);
+    if(shown.x>.02)needle(course,.76,.085,-.04,['#e2472a','#a3230f'],['#5a6b76','#26343d']);
     g.globalAlpha=1;
-    level(.13);g.fillStyle=metal(BRASS,-.07,-.07,.07,.07);disc(.07);g.fill();line(.07,.01,'#6b4413');
+    level(-.005);g.fillStyle=metal(BRASS,-.07,-.07,.07,.07);disc(.07);g.fill();line(.07,.01,'#6b4413');
     // Light on the glass
     level(.02);paint=g.createLinearGradient(-.7,-.8,.1,.1);paint.addColorStop(0,'#ffffff70');paint.addColorStop(.6,'#ffffff00');g.fillStyle=paint;
     g.beginPath();g.arc(0,0,.9,Math.PI*.95,Math.PI*1.72);g.quadraticCurveTo(-.2,-.42,-.89,.14);g.closePath();g.fill();
@@ -85,7 +85,7 @@ const Compass=(()=>{
     spring(tilt,TILT,dt,26,8);lid.wait=Math.max(0,lid.wait-dt);if(!lid.wait)spring(lid,lid.open?OPEN:0,dt,30,lid.open?7:11);if(lid.x<0){lid.x=0;lid.v*=-.2}if(!held)spring(yaw,0,dt,40,7);spring(shown,course.to===null?0:1,dt,60,13);
     for(const s of [course,heading])if(s.to!==null)spring(s,s.to,dt,55,6.5);
     draw();
-    const rest=s=>Math.abs(s.v)<.02,quiet=!lid.wait&&rest(lid)&&Math.abs(lid.x-(lid.open?OPEN:0))<.003&&rest(tilt)&&Math.abs(tilt.x-TILT)<.002&&rest(yaw)&&!held&&rest(shown)&&[course,heading].every(s=>s.to===null||Math.abs(s.v)<.2&&Math.abs(s.x-s.to)<.1);
+    const rest=s=>Math.abs(s.v)<.02,quiet=!lid.wait&&rest(lid)&&Math.abs(lid.x-(lid.open?OPEN:0))<.003&&rest(tilt)&&Math.abs(tilt.x-TILT)<.002&&rest(yaw)&&Math.abs(yaw.x)<.002&&!held&&rest(shown)&&[course,heading].every(s=>s.to===null||Math.abs(s.v)<.2&&Math.abs(s.x-s.to)<.1);
     if(!quiet)wake();
   }
   function wake(){if(!frame&&seen&&canvas&&typeof requestAnimationFrame==='function'){if(performance.now()-then>200)then=performance.now()-16;frame=requestAnimationFrame(step)}}
