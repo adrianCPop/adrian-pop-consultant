@@ -19,7 +19,22 @@ service=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"
 image=$(docker inspect -f '{{.Config.Image}}' "$id")
 runtime=$(docker inspect -f '{{.Image}}' "$id")
 [[ "$service" =~ ^[a-zA-Z0-9._-]*frontend[a-zA-Z0-9._-]*$ && "$image" =~ ^[a-zA-Z0-9./_-]*frontend(:[a-zA-Z0-9._-]+)?$ ]]
+# This server removes unused images every night, also the tagged one kept for this
+# frontend. Then take the image again from the container that is running.
+# Without the Compose labels, so Compose never counts a copy as its own.
+plain=(com.docker.compose.project com.docker.compose.service com.docker.compose.project.config_files)
+if ! docker image inspect -f '{{.Id}}' "$image" >/dev/null 2>&1; then
+  echo 'Taking the frontend image from the running container'
+  changes=(); for l in "${plain[@]}"; do changes+=(--change "LABEL $l="); done
+  docker commit --pause=false "${changes[@]}" "$id" "$image" >/dev/null
+fi
 before=$(docker image inspect -f '{{.Id}}' "$image")
+# A container that never starts keeps its image from the nightly clean-up.
+keep() {
+  local labels=() l
+  for l in "${plain[@]}"; do labels+=(--label "$l="); done
+  docker create --name "$1" --network none "${labels[@]}" "$2" >/dev/null
+}
 printf '%s\n' "$runtime" > runtime.ref
 docker cp "$id:$web/index.html" prior-landing.html
 base=https://adrianpop.tech/deckfin
@@ -82,6 +97,7 @@ backup=deckfin-activity-backup:${here##*.}
 backup=${backup,,}
 next=deckfin-activity:${backup#*:}
 docker tag "$before" "$backup"
+keep "deckfin-image-${backup#*:}-before" "$backup"
 printf '%s\n' "$image" > image.ref
 printf '%s\n' "$backup" > backup.ref
 printf '%s\n' "$id" > frontend.ref
@@ -92,6 +108,7 @@ chmod 755 build/ui
 chmod 644 build/ui/* build/nginx.conf
 printf 'FROM %s\nCOPY ui/ /opt/deckfin-ui/\nCOPY nginx.conf %s\n' "$backup" "$conf" >build/Dockerfile
 docker build --pull=false -q -t "$next" build
+keep "deckfin-image-${backup#*:}" "$next"
 # Test static routing in a networkless container. Upstream names resolve to
 # loopback only in this test. The live nginx test uses the real Docker DNS.
 echo 'Checking the candidate image in isolation'

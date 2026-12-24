@@ -6,7 +6,9 @@ run('the previous page with the new script',async({page})=>{
   const p=await page({},'',html=>old+scripts(html));
   await p.auth('adrian');
   const tile=await until('trips',()=>p.$('tripGrid').querySelector('.tripTile'));
-  assert.match(p.text('message'),/Reload the page/);
+  // It says so when that page is older than the script.
+  const now=fs.readFileSync(__dirname+'/ui/cloud.html','utf8'),ids=[...now.matchAll(/ id="([^"]+)"/g)].map(m=>m[1]);
+  if(['newMemory','routeEdit','legChips'].some(id=>!old.includes('id="'+id+'"')&&ids.includes(id)))assert.match(p.text('message'),/Reload the page/);
   tile.click();const leg=await until('legs',()=>p.$('itineraryList').querySelector('.legGo'));
   leg.click();await until('voyage',()=>p.$('tripTitle').textContent&&p.$('dashboard').dataset.page==='leg');
   for(const t of ['logbookTab','passportTab','accountTab'])p.$(t).click();

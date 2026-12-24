@@ -266,3 +266,8 @@ The redesign is one layer, `look.css`, after the old stylesheet, and `build.py` 
 **Date** 2026-12-24
 
 The review of the redesign found old gaps made easy: leg chips above an open form lost its text in one tap, Cancel deleted a new memory, and "All days" replaced every answer. Before adding a shortcut, ask what it can destroy. A rule for wide screens also beat the one that hides a tab's content, so check what is visible per tab at desktop width too. `test_previous.cjs` boots the live page (`release/previous.html`) with the new script; replace that file after each release.
+
+### FINDING-37: The server deletes unused images every night
+**Date** 2026-12-24
+
+`/etc/cron.d/docker-image-prune` removes every image that no container uses and that is older than a day. The tag that the release keeps for the frontend, and the images that its rollback needs, were gone, so a release stopped halfway and restored itself. `publish.sh` now takes a missing image from the running container and keeps both images through containers that never start. Look at scheduled jobs on a shared server before relying on something staying there.

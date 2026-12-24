@@ -62,6 +62,8 @@ docker(){
       if [[ "$2" == *:* ]]; then cp -R "$box${2#*:}" "$3"
       else cp -R "$2" "$box${3#*:}"; fi;;
     build) :;;
+    commit) echo previous >"$box/tag";;
+    create) :;;
     run) if [[ "$*" == *sha256sum* ]]; then
         cat > "$box/image-checks"
         grep -q '  /etc/nginx/nginx.conf$' "$box/image-checks"
@@ -119,7 +121,7 @@ class Release(unittest.TestCase):
                         (assets/f).write_bytes((out/'ui'/f).read_bytes())
                 before={f:(assets/f).read_bytes() for f in ('cloud.html','cloud.css','cloud.js')}
             config.write_text(original)
-            (root/'tag').write_text('previous')
+            if mode!='upgrade-pruned':(root/'tag').write_text('previous')
             for script in ('rollback.sh','publish.sh'):
                 p=out/script
                 body=p.read_text().replace('/root',str(root/'root')).replace('backup=${backup,,}',':')
@@ -137,7 +139,7 @@ class Release(unittest.TestCase):
                     self.assertNotEqual(result.returncode,0)
                     self.assertIn('Already updated',result.stdout)
                     self.assertFalse((out/'backup.ref').exists())
-                elif mode in ('upgrade','upgrade-js'):
+                elif mode in ('upgrade','upgrade-js','upgrade-pruned'):
                     self.assertEqual(result.returncode,0,result.stdout+result.stderr)
                     self.assertEqual((root/'tag').read_text().strip(),'new')
                     for f in ('cloud.html','cloud.css','cloud.js'):
@@ -150,7 +152,7 @@ class Release(unittest.TestCase):
                 for f in ('cloud.html','cloud.css','cloud.js'):
                     self.assertEqual((assets/f).read_bytes(),before[f])
                 reloads=(root/'calls').read_text().count('nginx -s reload')
-                self.assertEqual(reloads,2 if mode in ('upgrade','upgrade-fail') else 0)
+                self.assertEqual(reloads,2 if mode in ('upgrade','upgrade-fail','upgrade-pruned') else 0)
             elif mode in ('ok','stuck'):
                 self.assertEqual(result.returncode,0,result.stdout+result.stderr)
                 self.assertTrue((root/'reloaded').exists())
@@ -167,13 +169,20 @@ class Release(unittest.TestCase):
             self.assertEqual(config.read_text(),original)
             self.assertEqual(stock.read_text(),'server { listen 80; }')
             if mode!='upgrade-none':self.assertIn('COPY nginx.conf /etc/nginx/nginx.conf',(out/'build/Dockerfile').read_text())
-            self.assertEqual((root/'reloaded').exists(),mode in ('upgrade','upgrade-fail'))
+            self.assertEqual((root/'reloaded').exists(),mode in ('upgrade','upgrade-fail','upgrade-pruned'))
             self.assertEqual((root/'tag').read_text().strip(),'previous')
             calls=(root/'calls').read_text()
             self.assertNotIn('compose -f',calls)
+            self.assertEqual('commit --pause=false' in calls,mode=='upgrade-pruned')
+            # Both images outlive the nightly clean-up, and Compose does not see their keepers.
+            if mode!='upgrade-none':
+                kept=[l for l in calls.splitlines() if l.startswith('create ')]
+                self.assertEqual(len(kept),2)
+                self.assertTrue(all('--label com.docker.compose.project= ' in l for l in kept))
             self.assertNotIn('network connect',calls)
             self.assertNotIn('network disconnect',calls)
     def test_update_installed_ui(self): self.exercise('upgrade')
+    def test_update_after_the_image_was_pruned(self): self.exercise('upgrade-pruned')
     def test_update_with_unchanged_files(self): self.exercise('upgrade-js')
     def test_same_release_is_refused(self): self.exercise('upgrade-none')
     def test_update_public_failure(self): self.exercise('upgrade-fail')
