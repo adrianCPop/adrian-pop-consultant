@@ -5,10 +5,7 @@ const $=id=>document.getElementById(id);
   const box=el('div','');box.hidden=true;
   for(const [id,tag] of Object.entries({newMemory:'button',editLog:'button',logView:'div',routeEdit:'button',roomScene:'div',legChips:'div',sharedPlans:'section',sharedAhead:'div',expenseAsk:'span',expenseSelfSave:'button',whenLabel:'label',whenNote:'p',ownerNameLabel:'label',authEyebrow:'div',passwordForm:'form',passwordNote:'p',signOutOthers:'button',nowSpeed:'b',nowCourse:'b',nowPoint:'small',nowTime:'b',nowMiles:'b',stripAt:'i'}))if(!$(id)){const n=el(tag,'');n.id=id;box.append(n)}
   if($('photoPick')&&!$('photoPick').elements.when){const when=el('select','');when.name='when';when.setAttribute('form','photoPick');box.append(when)}
-  const drawn=$('compass');let older=false;
-  if(drawn&&drawn.tagName.toLowerCase()!=='canvas'){const c=el('canvas','');c.id='compass';c.setAttribute('role','img');drawn.replaceWith(c);older=true}
-  if(box.children.length)document.body.append(box);
-  if(older||box.children.length){setTimeout(()=>msg('Deckfin was updated. Reload the page to get the new version.'))}
+  if(box.children.length){document.body.append(box);setTimeout(()=>msg('Deckfin was updated. Reload the page to get the new version.'))}
 }
 let invite=new URLSearchParams(location.hash.slice(1)).get('invite'),joining=new URLSearchParams(location.hash.slice(1)).get('join'),newAccount=true, user, trips=[],points=[],current=null,seq=0;
 if(invite){history.replaceState(null,'',location.pathname);$('authTitle').textContent='Accept your invitation.';$('authCopy').textContent='Choose your account email and password (at least 12 characters).';$('authButton').textContent='Create account';$('password').autocomplete='new-password'}
@@ -308,16 +305,26 @@ function controls(k,short=false){
   b.disabled=!profile.stats[k];return b;
 }
 const dial=$('compass');
-Compass.mount(dial);
+if(dial){
+  for(let angle=0;angle<360;angle+=5){
+    const tick=document.createElementNS(dial.namespaceURI,'path');
+    tick.setAttribute('transform','rotate('+angle+')');
+    tick.setAttribute('d','M0 -65v'+(angle%45===0?7:angle%15===0?5:2));
+    if(angle%45===0){tick.setAttribute('class','major')}
+    $('ticks').append(tick);
+  }
+}
 function drawCompass(p){
-  const labels=['North up'],angles=[];
-  for(const key of ['cog','hdt']){
-    const b=Activity.bearing(p[key]);angles.push(b?b.angle:null);
+  const labels=['North up'];
+  for(const [key,id] of [['cog','courseNeedle'],['hdt','headingNeedle']]){
+    const b=Activity.bearing(p[key]),needle=$(id);
+    needle.setAttribute('visibility',b?'visible':'hidden');
+    if(b)needle.setAttribute('transform','rotate('+b.angle+')');
     labels.push(fields[key][0]+' '+(b?.text??'unavailable'));
     const output=$('bearings').querySelector('[data-field="'+key+'"] b');
     if(output)output.textContent=b?.text??'—';
   }
-  Compass.set(...angles);dial.setAttribute('aria-label',labels.join('. '));
+  dial.setAttribute('aria-label',labels.join('. '));
 }
 function channelKeys(){return Activity.channels(profile)}
 function setupCharts(){
@@ -965,7 +972,6 @@ if($('gpxFile')){
 }
 
 function repaint(){
-  Compass.repaint();
   if($('markSegment'))drawSpeedKey();
   if(points.length){if($('passage'))Passage.repaint();setupCharts()}
   if(Passport.visible())Passport.repaint();

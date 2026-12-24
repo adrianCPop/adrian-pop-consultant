@@ -11,7 +11,7 @@ def bundle(out):
     (out/'DeployDeckfinActivity.command').chmod(0o755)
     src=base/'ui'
     page=(src/'cloud.html').read_text()
-    modules=['icons.js','theme.js','scene.js','compass.js','activity.js','atlas.js','gpx.js','sailing.js','events.js','metrics.js','weather.js','card.js','log.js','passage.js','adventures.js','planner.js','exif.js','gallery.js','crew.js','debrief.js','cinema.js','prepare.js','expenses.js','route.js','ai.js','bigmap.js','shell.js','itinerary.js','pastlog.js','passport.js','logbook.js']
+    modules=['icons.js','theme.js','scene.js','activity.js','atlas.js','gpx.js','sailing.js','events.js','metrics.js','weather.js','card.js','log.js','passage.js','adventures.js','planner.js','exif.js','gallery.js','crew.js','debrief.js','cinema.js','prepare.js','expenses.js','route.js','ai.js','bigmap.js','shell.js','itinerary.js','pastlog.js','passport.js','logbook.js']
     for name in modules:
         page=page.replace(f'<script src="{name}"></script>','')
     page=page.replace('<link rel="stylesheet" href="look.css">','')

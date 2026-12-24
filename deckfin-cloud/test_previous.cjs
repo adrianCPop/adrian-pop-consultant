@@ -9,8 +9,6 @@ run('the previous page with the new script',async({page})=>{
   // It says so when that page is older than the script.
   const now=fs.readFileSync(__dirname+'/ui/cloud.html','utf8'),ids=[...now.matchAll(/ id="([^"]+)"/g)].map(m=>m[1]);
   if(['newMemory','routeEdit','legChips'].some(id=>!old.includes('id="'+id+'"')&&ids.includes(id)))assert.match(p.text('message'),/Reload the page/);
-  assert.equal(p.$('compass').tagName,'CANVAS','The old drawing of the compass gives way to the new one');
-  if(/<svg id="compass"/.test(old))assert.match(p.text('message'),/Reload the page/);
   tile.click();const leg=await until('legs',()=>p.$('itineraryList').querySelector('.legGo'));
   leg.click();await until('voyage',()=>p.$('tripTitle').textContent&&p.$('dashboard').dataset.page==='leg');
   for(const t of ['logbookTab','passportTab','accountTab'])p.$(t).click();
