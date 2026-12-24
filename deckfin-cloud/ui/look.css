@@ -213,4 +213,4 @@ dialog>.sidehead{flex-wrap:nowrap;align-items:flex-start;margin-bottom:10px}dial
 @media(max-width:700px){.roomSheet:has(.menu[open]){z-index:61}}
 #overview[data-section=journey] #coverTools{display:none}
 /* The compass gets the width of its card */
-.navigation{grid-template-columns:minmax(0,1fr)!important;margin:4px 0 0}#compass{display:block;width:100%;height:clamp(230px,64vw,300px);cursor:grab;touch-action:pan-y;font-family:var(--display)}#compass:active{cursor:grabbing}#bearings{grid-template-columns:1fr 1fr;gap:10px}
+.navigation{grid-template-columns:minmax(0,1fr)!important;margin:4px 0 0}#compass{display:block;width:100%;height:clamp(310px,90vw,390px);cursor:grab;touch-action:pan-y}#compass:active{cursor:grabbing}#bearings{grid-template-columns:1fr 1fr;gap:10px}

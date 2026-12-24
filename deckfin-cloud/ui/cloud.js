@@ -495,11 +495,14 @@ function drawChart(){
   const fill=g.createLinearGradient(0,9,0,bottom);
   fill.addColorStop(0,color+'68');fill.addColorStop(1,color+'04');
   g.strokeStyle=color;g.lineWidth=1.5;g.lineJoin='round';
+  const round=metric==='cog'||metric==='hdt';
   for(const ids of segments(profile,metric)){
     if(ids.length===1){const i=ids[0];g.beginPath();g.arc(x(i),y(points[i][metric]),2.5,0,Math.PI*2);g.fillStyle=color;g.fill();continue}
     g.beginPath();
-    for(const i of ids)g.lineTo(x(i),y(points[i][metric]));
-    g.stroke();g.lineTo(x(ids.at(-1)),bottom);g.lineTo(x(ids[0]),bottom);
+    // A bearing that goes over north starts again at the other edge. No line joins the two.
+    ids.forEach((i,j)=>{const v=points[i][metric];if(round&&j&&Math.abs(v-points[ids[j-1]][metric])>180)g.moveTo(x(i),y(v));else g.lineTo(x(i),y(v))});
+    g.stroke();if(round)continue;
+    g.lineTo(x(ids.at(-1)),bottom);g.lineTo(x(ids[0]),bottom);
     g.closePath();g.fillStyle=fill;g.fill();
   }
   if($('room')){Gallery.chartMarkers(g,x,bottom);Debrief.chart(g,x,bottom)}

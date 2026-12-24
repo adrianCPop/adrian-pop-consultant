@@ -271,3 +271,8 @@ The review of the redesign found old gaps made easy: leg chips above an open for
 **Date** 2026-12-24
 
 `/etc/cron.d/docker-image-prune` removes every image that no container uses and that is older than a day. The tag that the release keeps for the frontend, and the images that its rollback needs, were gone, so a release stopped halfway and restored itself. `publish.sh` now takes a missing image from the running container and keeps both images through containers that never start. Look at scheduled jobs on a shared server before relying on something staying there.
+
+### FINDING-38: An instrument must look like the instrument
+**Context**: The first 3D compass put a small boat in place of the needle. The owner rejected it and asked for a classic compass with a lid.
+**Rule**: When the request names a real object, draw that object. Add an idea of your own only as a question, not as the result.
+**Also**: A bearing chart must not join 359° to 1°. Break the line where two samples differ by more than 180°.
