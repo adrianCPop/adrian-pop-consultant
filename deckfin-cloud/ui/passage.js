@@ -42,7 +42,7 @@ const Passage=(()=>{
     pick.value=DIRS.includes(kept)||kept==='wx'&&wx?kept:'';
     const typed=DIRS.includes(pick.value)?DIRS.indexOf(pick.value)*22.5:null,model=typed===null&&!!wx&&kept==='wx';
     events=SailEvents.winded(points,found,ts=>model?DeckLog.weatherAt(wx,ts)?.direction??null:typed);
-    $('eventCount').textContent=points.length>20000?'Detector limited to 20,000 samples':events.length+' detected events';
+    $('eventCount').textContent=points.length>20000?'Detector limited to 20,000 samples':SailEvents.dense(points)?events.length+' detected event'+(events.length===1?'':'s'):'Positions too far apart to detect turns';
     // Asked once for each leg, where there is a turn to name. The answer can be changed under Manoeuvres.
     const asks=!archive&&(!kept||kept==='wx'&&!wx)&&found.some(e=>['port','starboard'].includes(e.type));$('windAsk').hidden=!asks;
     if(asks){
@@ -111,7 +111,7 @@ const Passage=(()=>{
     const filter=$('filterEvents').value;
     const selected=events.filter(e=>filter==='all'||filter===(e.type==='stop'?'stop':['tack','gybe'].includes(e.type)?'wind':'turn'));
     const list=$('eventList');list.replaceChildren();
-    if(!selected.length)list.append(el('p',points.length>20000?'Split this recording into shorter segments to detect events.':'No matching events in this recording.','hint'));
+    if(!selected.length)list.append(el('p',points.length>20000?'Split this recording into shorter segments to detect events.':SailEvents.dense(points)?'No matching events in this recording.':'The positions in this recording are too far apart to tell where the boat turned. A track with one every 10 seconds or less shows its turns.','hint'));
     for(const e of selected){
       const b=button('',()=>{
         metric=e.type==='stop'?'sog':'cog';if(!profile.stats[metric])metric=channelKeys()[0];

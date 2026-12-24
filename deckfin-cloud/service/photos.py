@@ -207,15 +207,22 @@ def attach(c, u, owner, ident, rows, names, result):
         result['coverPosition'] = [cover['x'], cover['y']] if cover['x'] is not None else [50, 50]
     if owner == u['id']:
         result['leftovers'] = len(c.execute(LEFTOVER, (owner, ident)).fetchall())
-    for item in result['memories'] + photos:
-        counts = {}
-        item['reacted'] = None
-        for r in c.execute('SELECT uid,emoji FROM reactions WHERE target=?', (item['id'],)):
-            counts[r['emoji']] = counts.get(r['emoji'], 0) + 1
+    items = {item['id']: item for item in result['memories'] + photos}
+    for item in items.values():
+        item.update(reacted=None, reactions={}, comments=[])
+    # Read once for the whole trip, not once for each photo.
+    targets = 'target IN (SELECT id FROM photos WHERE owner=? AND adventure=? UNION ALL SELECT id FROM memories WHERE owner=? AND adventure=?)'
+    trip = (owner, ident, owner, ident)
+    for r in c.execute('SELECT target,uid,emoji FROM reactions WHERE ' + targets + ' ORDER BY rowid', trip):
+        item = items.get(r['target'])
+        if item:
+            item['reactions'][r['emoji']] = item['reactions'].get(r['emoji'], 0) + 1
             if r['uid'] == u['id']:
                 item['reacted'] = r['emoji']
-        item['reactions'] = counts
-        item['comments'] = [{'id': x['id'], 'author': names.get(x['author'], 'Crew member'), 'mine': x['author'] == u['id'], 'body': x['body'], 'created': x['created']} for x in c.execute('SELECT * FROM comments WHERE target=? ORDER BY created,rowid', (item['id'],))]
+    for x in c.execute('SELECT * FROM comments WHERE ' + targets + ' ORDER BY created,rowid', trip):
+        item = items.get(x['target'])
+        if item:
+            item['comments'].append({'id': x['id'], 'author': names.get(x['author'], 'Crew member'), 'mine': x['author'] == u['id'], 'body': x['body'], 'created': x['created']})
 
 
 def image(app, c, u, query):

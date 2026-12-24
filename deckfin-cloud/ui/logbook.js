@@ -68,7 +68,7 @@ const Logbook=(()=>{
       return {year:t.start.slice(0,4),boat:[t.boat,t.boatModel].filter(Boolean).join(' – ')||t.title,miles:t.miles,tidal,mark:tidal<.005?'No':Math.abs(tidal-t.miles)<.005?'Yes':'Partly'};
     }).reverse();
     const total=rows.reduce((s,r)=>s+r.miles,0),tidal=rows.reduce((s,r)=>s+r.tidal,0);
-    return {rows,total,tidal,other:total-tidal,toGo:Math.max(0,2500-total),tidalToGo:Math.max(0,1250-tidal)};
+    return {rows,total,tidal,other:total-tidal};
   }
   const pure={trips,headline,years,review,mileage};
   if(typeof document==='undefined')return pure;
@@ -176,11 +176,12 @@ const Logbook=(()=>{
     $('addPerson').onclick=()=>addPerson($('peopleRows'))?.focus();
     $('pastPerson').onclick=()=>addPerson($('pastCrew'))?.focus();
   }
-  function ymTable(target){
+  // counted: what the targets below accept, so both say the same is left to sail.
+  function ymTable(target,counted){
     const m=mileage(data().legs),t=el('table',''),line=(cells,tag='td')=>{const r=el('tr','');r.append(...cells.map(c=>el(tag,String(c))));return r},nm=v=>whole(v)+' NM';
     t.append(line(['Year','Boat','Miles','Tidal'],'th'),...m.rows.map(r=>line([r.year,r.boat,whole(r.miles),r.mark==='Partly'?'Partly · '+whole(r.tidal):r.mark])),line(['','Total',whole(m.total),whole(m.tidal)+' tidal'],'th'));
     const sum=el('ul','','ymSum');
-    sum.append(...[['Tidal',nm(m.tidal)],['Non-tidal',nm(m.other)],['Still to sail',m.toGo?nm(m.toGo)+' of 2,500':'Done'],['Tidal still to sail',m.tidalToGo?nm(m.tidalToGo)+' of 1,250':'Done']].map(([k,v])=>{const n=el('li','');n.append(el('small',k),el('b',v));return n}));
+    sum.append(...[['Tidal',nm(m.tidal)],['Non-tidal',nm(m.other)],['Still to sail',counted.miles<2500?nm(2500-counted.miles)+' of 2,500':'Done'],['Tidal still to sail · under 24 m',counted.tidal<1250?nm(1250-counted.tidal)+' of 1,250':'Done']].map(([k,v])=>{const n=el('li','');n.append(el('small',k),el('b',v));return n}));
     target.replaceChildren(sum,t);
     return m;
   }

@@ -23,6 +23,11 @@ const SailEvents=(()=>{
     }
     return out;
   }
+  // A turn needs a few courses within half a minute before and after it.
+  function dense(p){
+    const steps=[];for(let i=1;i<p.length;i++){const d=p[i].ts-p[i-1].ts;if(d>0&&d<=300000)steps.push(d)}
+    steps.sort((a,b)=>a-b);return !steps.length||steps[steps.length>>1]<=15000;
+  }
   function detect(input){
     if(!Array.isArray(input)||input.length>20000)return [];
     const p=input, out=[], n=p.length;
@@ -110,6 +115,6 @@ const SailEvents=(()=>{
       return {name,wind,tacks:count('tack'),gybes:count('gybe'),unlikely:way.length>=20&&way.filter(q=>Math.abs(wrap(q.cog-wind))<30).length>.2*way.length};
     });
   }
-  return {detect,winded,options};
+  return {detect,dense,winded,options};
 })();
 if(typeof module!=='undefined')module.exports=SailEvents;

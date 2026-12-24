@@ -20,7 +20,7 @@ MAX_TURNS = 8
 MAX_RUNNING = 6
 PROVIDERS = ('anthropic', 'openai')
 # These may decline a request and can hand it to another Claude model within the same call.
-FALLBACK = ('claude-fable-5-2', 'claude-fable-5-1', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5')
+FALLBACK = ('claude-fable-5-2', 'claude-fable-5-1', 'claude-fable-5', 'claude-opus-5-6', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-6', 'claude-sonnet-5-5')
 # OpenAI lists every model it has, without saying which ones answer in text.
 CHAT = re.compile(r'(gpt-\d|o\d|chat-latest)')
 OTHER = re.compile(r'audio|realtime|image|transcribe|translate|tts|search|live|cyber|instruct|embedding|moderation|deep-research|codex')

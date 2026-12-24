@@ -437,6 +437,16 @@ class H(BaseHTTPRequestHandler):
       c.execute('INSERT INTO plans(uid,id,row,version) VALUES(?,?,?,?) ON CONFLICT(uid,id) DO UPDATE SET row=excluded.row,version=excluded.version',(u['id'],ident,json.dumps(prow,allow_nan=False),pversion+1))
      else:c.execute('DELETE FROM plans WHERE uid=? AND id=?',(u['id'],ident))
     c.commit();self.send(200,{'entries':[dict(key=x['key'],row=json.loads(x['row']),version=x['version']) for x in c.execute('SELECT key,row,version FROM logbook WHERE uid=? ORDER BY key',(u['id'],))],'plans':[dict(id=x['id'],row=json.loads(x['row']),version=x['version']) for x in c.execute('SELECT id,row,version FROM plans WHERE uid=? ORDER BY id',(u['id'],))]});return
+   elif action in ('password','sign-out-everywhere'):
+    # The account's own password is asked again, so an open screen is not enough.
+    who='fail:account:'+digest(u['email'])[:32]
+    if used(who,900)>=10:self.err(429,'Too many attempts. Try again in 15 minutes.');return
+    old=data.get('current');new=data.get('password')
+    if not isinstance(old,str) or len(old)>256 or (action=='password' and (not isinstance(new,str) or not 12<=len(new)<=256)):raise ValueError()
+    if not hmac.compare_digest(u['pw'],hashed(old,u['salt'])):rate(who,10,900);self.err(403,'That is not your current password.');return
+    if action=='password':
+     salt=secrets.token_hex(16);c.execute('UPDATE users SET salt=?,pw=? WHERE id=?',(salt,hashed(new,salt),u['id']))
+    c.execute('DELETE FROM sessions WHERE uid=?',(u['id'],));hdr=self.session(c,u['id']);c.commit();self.send(200,{'ok':True},headers=[hdr]);return
    elif action=='logout':
     c.execute('DELETE FROM sessions WHERE hash=?',(digest(self.cookie()),));c.commit();self.send(200,{'ok':True},headers=[('Set-Cookie','df_session=; Path=/deckfin/; HttpOnly; SameSite=Strict; Max-Age=0'+('; Secure' if SECURE else ''))]);return
    elif action=='device':

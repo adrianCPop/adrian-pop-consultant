@@ -74,7 +74,7 @@ const Metrics=(()=>{
     const stays=(from,to,at)=>{for(let i=from;i<=to;i++)if(A.distanceNM(p[at],p[i])>=HERE)return false;return true};
     while(still.length&&stays(a,still[0].start,0))a=still.shift().end;
     while(still.length&&stays(still.at(-1).end,b,p.length-1))b=still.pop().start;
-    const bestMile=best(p,parts),turnsKnown=p.length<=20000;
+    const bestMile=best(p,parts),turnsKnown=p.length<=20000&&E.dense(p);
     if(a>=b)return {...none,best:bestMile,stops:[]};
     // Under way: what was recorded between leaving and arriving, without stops and impossible positions.
     let miles=0,movingMs=0,n=0;

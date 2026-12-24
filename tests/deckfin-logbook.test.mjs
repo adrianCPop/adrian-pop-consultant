@@ -54,7 +54,7 @@ test('the mileage table adds up like an RYA application',()=>{
     {...gps('2026-12-06',31.64,31.64),log:{role:'Crew',days:0,miles:31.64,planned:0,tidal:true}},{...typed('2026-12-11',25),log:{role:'Crew',days:1,miles:25,planned:0,tidal:true}}];
   const m=L.mileage(legs);
   assert.deepEqual(m.rows.map(r=>[r.year,Math.round(r.miles),r.mark]),[['2021',240,'No'],['2024',309,'Yes'],['2024',285,'Yes'],['2026',57,'Yes']]);
-  assert.equal(Math.round(m.total),891);assert.equal(Math.round(m.tidal),651);assert.equal(Math.round(m.toGo),1609);assert.equal(Math.round(m.tidalToGo),599);
+  assert.equal(Math.round(m.total),891);assert.equal(Math.round(m.tidal),651);
 });
 test('people come in from the CSV with their roles',()=>{
   const out=P.read('Date,Miles,Role,Instructor,Skipper,Crew names\n2020-01-02,10,Crew,John,Ana; john,Bo;Cy\n2020-02-02,10,Crew,,,\n');

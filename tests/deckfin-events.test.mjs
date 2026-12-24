@@ -30,3 +30,8 @@ test('a series of missing speed readings is not a recorded stop',()=>{
 test('a short flurry of scattered COG readings cannot define a reliable turn',()=>{
  assert.deepEqual(detect(make(Array.from({length:25},(_,i)=>[0,120,240][i%3]))),[]);
 });
+
+test('a track with positions far apart says so instead of reporting no turns',()=>{
+  const {dense}=createRequire(import.meta.url)('../deckfin-cloud/ui/events.js'),at=step=>Array.from({length:40},(_,i)=>({ts:i*step*1000}));
+  assert.equal(dense(at(5)),true);assert.equal(dense(at(20)),false);assert.equal(dense(at(60)),false);assert.equal(dense([]),true);
+});

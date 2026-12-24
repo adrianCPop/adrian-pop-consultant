@@ -107,6 +107,30 @@ class SecurityTests(unittest.TestCase):
         nested = b'{"a":' + b'[' * 200000 + b']' * 200000 + b'}'
         self.assertEqual(self.post('device', None, {'Cookie': 'df_session=deep'}, raw=nested), 400)
 
+    def signed_in(self, name, email='owner@test.invalid'):
+        with self.app.db() as c:
+            uid = c.execute('SELECT id FROM users WHERE email=?', (email,)).fetchone()[0]
+            c.execute('INSERT INTO sessions VALUES(?,?,?)', (self.app.digest(name), uid, 9999999999))
+        return {'Cookie': 'df_session=' + name}
+
+    def test_changing_the_password_needs_the_old_one_and_ends_other_sessions(self):
+        here, there, other = self.signed_in('here'), self.signed_in('there'), self.signed_in('crew', 'crew@test.invalid')
+        fresh = 'another synthetic one'
+        self.assertEqual(self.post('password', {'current': 'wrong password!!', 'password': fresh}, here), 403)
+        self.assertEqual(self.post('password', {'current': PASSWORD, 'password': 'short'}, here), 400)
+        self.assertEqual(self.post('password', {'current': PASSWORD, 'password': fresh}), 401)
+        self.assertEqual(self.post('password', {'current': PASSWORD, 'password': fresh}, here), 200)
+        self.assertEqual(self.post('device', {'name': 'x'}, there), 401)
+        self.assertEqual(self.post('device', {'name': 'x'}, other), 200)
+        self.assertEqual(self.login('owner@test.invalid', PASSWORD), 401)
+        self.assertEqual(self.login('owner@test.invalid', fresh), 200)
+
+    def test_sign_out_everywhere_keeps_the_password(self):
+        here, there = self.signed_in('here'), self.signed_in('there')
+        self.assertEqual(self.post('sign-out-everywhere', {'current': PASSWORD}, here), 200)
+        self.assertEqual(self.post('device', {'name': 'x'}, there), 401)
+        self.assertEqual(self.login('owner@test.invalid', PASSWORD), 200)
+
     def test_password_hashing_is_bounded(self):
         self.assertGreaterEqual(self.app.HASHING._value, 1)
         self.assertLessEqual(self.app.HASHING._value, 8)

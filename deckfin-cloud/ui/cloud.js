@@ -86,6 +86,15 @@ async function checkView(){
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkView()});
 window.addEventListener('pageshow',e=>{if(e.persisted&&!archive)location.reload()});
 $('logout').onclick=async()=>{try{Ai.signOut();await api('logout',{});location.reload()}catch(e){msg('Not signed out yet, but the API key is removed. '+e.message)}};
+function signIn(action){
+  const old=$('oldPassword'),fresh=$('newPassword');
+  if(!old.reportValidity())return;
+  if(action==='password'&&!fresh.value){fresh.focus();$('passwordNote').textContent='Enter a new password of at least 12 characters.';return}
+  api(action,action==='password'?{current:old.value,password:fresh.value}:{current:old.value}).then(()=>{
+    old.value=fresh.value='';$('passwordNote').textContent=(action==='password'?'Password changed. ':'')+'Every other phone and computer is signed out.';
+  }).catch(e=>{$('passwordNote').textContent=e.message});
+}
+$('passwordForm').onsubmit=e=>{e.preventDefault();signIn('password')};$('signOutOthers').onclick=()=>signIn('sign-out-everywhere');
 $('deviceForm').onsubmit=async e=>{e.preventDefault();try{const d=await api('device',{name:$('deviceName').value});$('deviceToken').textContent=d.token;$('deviceName').value='';await loadDevices()}catch(e){msg(e)}};
 async function loadDevices(){$('devices').replaceChildren();for(const d of await api(scoped('devices'))){let n=el('div','','item');n.append(el('span',d.name+(d.active?' · Active':' · Revoked')));if(!viewing&&d.active)n.append(button('Revoke',async()=>{if(confirm('Revoke device access?')){await api('revoke-device',{id:d.id});await loadDevices()}}));$('devices').append(n)}}
 function shareAction(u,done){

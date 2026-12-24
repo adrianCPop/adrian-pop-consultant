@@ -136,8 +136,8 @@ const Passport=(()=>{
       const edit=button(p.place?'Edit':'Name it',()=>openPlace(p));edit.setAttribute('aria-label',(p.place?'Edit ':'Name ')+text.firstChild.textContent);
       row.append(text,edit);return row;
     }));
-    Logbook.ymTable($('ymMileage'));
     const rowsForGoals=logRows(legs),progress=DeckLog.progress(rowsForGoals);
+    Logbook.ymTable($('ymMileage'),progress);
     const held=DeckLog.tidalReview(legs.filter(l=>l.past&&!only(l)&&l.aboard&&!l.counts&&l.log?.tidal)
       .map(l=>({...l.log,date:l.date,confirmed:true}))).declared;
     if($('confirmLengths'))$('confirmLengths').hidden=!unknownLengths().length;
@@ -267,7 +267,7 @@ const Passport=(()=>{
     out.replaceChildren(el('h1',data.name||'Sailing CV'),el('p','Sailing CV · '+span.format(Date.now())),
       table(['Total NM','Of which by GPS','Sailing days','Hours at sea','Night hours','Voyages'],[[t.total.toFixed(2),t.recorded.toFixed(2),String(t.days),t.hours.toFixed(1),t.night.toFixed(1),String(t.voyages)]]),
       el('h2','Boats'),table(['Boat','Model','LOA','NM'],b.map(x=>[x.name,x.model,x.length?x.length+' m':'',x.miles.toFixed(2)])),
-      el('h2','Mileage by trip'),Logbook.ymTable(el('div','')).rows.length?(()=>{const box=el('div','');Logbook.ymTable(box);return box})():el('p','No trips yet.'),
+      el('h2','Mileage by trip'),(()=>{const box=el('div','');return Logbook.ymTable(box,DeckLog.progress(logRows(data.legs))).rows.length?box:el('p','No trips yet.')})(),
       el('h2','Yachtmaster Offshore · Sail, personal targets'),table(['Target','Confirmed','Goal'],DeckLog.goals.map(([n,k,m])=>[n,String(Number(progress[k].toFixed(2))),String(m)])),
       el('h2','Logbook'),table(['Date','Voyage','Boat','From – to','Role','Skipper / instructor','GPS NM','Confirmed NM','Status'],rows.map(l=>[l.date,[l.adventure?.name,l.title].filter(Boolean).join(' · '),l.boat,[l.from,l.to].filter(Boolean).join(' – '),l.role,[l.role==='Skipper'?'Self':'',...l.crew.filter(p=>['Skipper','Instructor'].includes(p.role)).map(p=>p.name+' ('+p.role+')')].filter(Boolean).join(', '),l.past||l.manual?'':l.distance.toFixed(2),l.log?l.confirmed.toFixed(2):'',only(l)?status(l)+' · '+l.row.miles+' NM logged':status(l)])),
       el('p','Self-declared record from Deckfin. Confirmed figures were reviewed by the holder. GPS figures are automatic estimates and may include motoring. Each hour counts once.'));

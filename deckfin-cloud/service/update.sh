@@ -47,12 +47,19 @@ printf '%s\n' "$old" > cloud.ref
 docker inspect -f '{{.Id}}' "$front" > proxy.ref
 printf '%s\n' "$previous" > previous.ref
 # Online, consistent backup including the WAL. Keep it only inside this root-private release.
+# It goes through a private file, not the memory the live service needs.
 docker exec "$old" python -c '
-import sqlite3,os,sys
-src=sqlite3.connect("file:"+os.environ["DECKFIN_DB"]+"?mode=ro",uri=True)
-dst=sqlite3.connect(":memory:")
-src.backup(dst)
-sys.stdout.buffer.write(dst.serialize())' > cloud.sqlite3
+import sqlite3,os,shutil,sys
+os.umask(0o077)
+db=os.environ["DECKFIN_DB"];tmp=db+".release-copy"
+if os.path.exists(tmp):os.remove(tmp)
+try:
+ src=sqlite3.connect("file:"+db+"?mode=ro",uri=True);dst=sqlite3.connect(tmp)
+ src.backup(dst);dst.execute("PRAGMA journal_mode=DELETE");dst.close()
+ with open(tmp,"rb") as f:shutil.copyfileobj(f,sys.stdout.buffer)
+finally:
+ for x in (tmp,tmp+"-wal",tmp+"-shm",tmp+"-journal"):
+  if os.path.exists(x):os.remove(x)' > cloud.sqlite3
 python3 - <<'PY'
 import sqlite3
 c=sqlite3.connect("file:cloud.sqlite3?mode=ro&immutable=1",uri=True)
@@ -62,11 +69,19 @@ for table in ("users","points","devices","sessions","invites","logbook","shares"
 PY
 # Rehearse the migration on a copy of the real data. Every earlier row must survive.
 docker run --rm -i --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=256m -e DECKFIN_DB=/tmp/copy.sqlite3 --entrypoint python "$image" -c '
-import sys,sqlite3
-open("/tmp/copy.sqlite3","wb").write(sys.stdin.buffer.read())
+import sys,sqlite3,shutil,hashlib
+with open("/tmp/copy.sqlite3","wb") as f:shutil.copyfileobj(sys.stdin.buffer,f)
+c=sqlite3.connect("/tmp/copy.sqlite3")
+# Every table there is, by the columns it has now. A later table or column is no change.
+tables={t:",".join(chr(34)+x[1]+chr(34) for x in c.execute("PRAGMA table_info("+chr(34)+t+chr(34)+")")) for (t,) in c.execute("SELECT name FROM sqlite_master WHERE type=\"table\" AND name NOT LIKE \"sqlite_%\"").fetchall()}
+c.close()
 def rows():
- c=sqlite3.connect("/tmp/copy.sqlite3")
- return {t:c.execute("SELECT * FROM "+t+" ORDER BY rowid").fetchall() for t in ("users","points","devices","sessions","invites","logbook","shares","plans","invite_crew","adventures","adventure_members","adventure_links","memories","photos","comments","reactions")}
+ c=sqlite3.connect("/tmp/copy.sqlite3");out={}
+ for t,columns in tables.items():
+  h=hashlib.sha256();n=0
+  for r in c.execute("SELECT "+columns+" FROM "+chr(34)+t+chr(34)+" ORDER BY "+columns):h.update(repr(r).encode());n+=1
+  out[t]=(n,h.hexdigest())
+ c.close();return out
 before=rows()
 import server
 server.init();server.init()
