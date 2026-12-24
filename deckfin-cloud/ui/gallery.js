@@ -8,7 +8,9 @@ const Gallery=(()=>{
   const src=(p,size='full')=>'api/photo?'+new URLSearchParams({id:p.id,size});
   const canWrite=()=>room.access!=='guest';
   const legOf=id=>room.legs.find(l=>l.leg===id);
-  const photoTime=p=>p.taken!==null?date(p.taken)+' · '+utc(p.taken).slice(0,5)+' UTC':p.trackTs!==null?'Date unknown, placed on the track by GPS':'Date unknown';
+  // A photo whose day someone chose has no hour. It is kept at noon and shown without a time.
+  const dayOnly=p=>p.taken!==null&&p.place==='none'&&p.taken%86400000===43200000;
+  const photoTime=p=>dayOnly(p)?date(p.taken)+' · day chosen by hand':p.taken!==null?date(p.taken)+' · '+utc(p.taken).slice(0,5)+' UTC':p.trackTs!==null?'Date unknown, placed on the track by GPS':'Date unknown';
   const find=id=>room?.photos.find(p=>p.id===id)||room?.memories.find(m=>m.id===id);
 
   // Timeline --------------------------------------------------------------------
@@ -35,7 +37,7 @@ const Gallery=(()=>{
     show.append(img);
     if(p.private)show.append(el('span','Only you','badge'));
     const text=el('div','','photoText');
-    text.append(el('strong',Together.nameOf(p)),el('small',[p.taken!==null?utc(p.taken).slice(0,5)+' UTC':p.trackTs!==null?'Placed by GPS':'',legOf(p.leg)?label(legOf(p.leg)).title:Itinerary.legOf(p)?Itinerary.name(Itinerary.legOf(p)):''].filter(Boolean).join(' · ')));
+    text.append(el('strong',Together.nameOf(p)),el('small',[dayOnly(p)?'':p.taken!==null?utc(p.taken).slice(0,5)+' UTC':p.trackTs!==null?'Placed by GPS':'',legOf(p.leg)?label(legOf(p.leg)).title:Itinerary.legOf(p)?Itinerary.name(Itinerary.legOf(p)):''].filter(Boolean).join(' · ')));
     if(p.caption)text.append(el('p',p.caption));
     text.append(social(p));item.append(show,text);return item;
   }
@@ -290,6 +292,13 @@ const Gallery=(()=>{
     const head=new TextEncoder().encode(JSON.stringify(data));
     return new Blob([size(head.length),head,size(thumb.size),thumb,full]);
   }
+  function tripDays(){
+    const short=new Intl.DateTimeFormat('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'}),days=new Map(),add=(d,name)=>{if(!days.has(d))days.set(d,new Set());if(name)days.get(d).add(name)};
+    const each=(a,b,name)=>{for(let t=Date.parse(a),n=0;t<=Date.parse(b)&&n<62;t+=86400000,n++)add(date(t),name)};
+    for(const l of room.legs)each(date(l.start),date(l.end??l.start),label(l).title);
+    for(const l of room.manual)each(l.date,l.end||l.date,Itinerary.name(l));
+    return [...days].sort((a,b)=>a[0].localeCompare(b[0])).map(([d,names])=>[d,short.format(Date.parse(d))+(names.size?' · '+[...names].join(', '):'')]);
+  }
   async function choose(files){
     pending=[];
     $('photoStatus').textContent='Reading photo details…';$('sendPhotos').disabled=true;
@@ -309,10 +318,16 @@ const Gallery=(()=>{
       for(let m=-720;m<=840;m+=60)list.add(m);
       f.zone.replaceChildren(...[...list].sort((a,b)=>a-b).map(m=>new Option(PhotoMeta.zoneName(m),m)));f.zone.value=best;
     }
+    // Asked once, here, instead of photo by photo afterwards.
+    $('whenLabel').hidden=!undated.length;
+    if(undated.length){
+      f.when.replaceChildren(new Option('I do not know',''),...tripDays().map(([d,text])=>new Option(text,d)));
+      $('whenNote').textContent=(undated.length===1?'For the photo':'For the '+undated.length+' photos')+' without a date. They get this day, without an hour or a place.';
+    }
     $('gpsLabel').hidden=!pending.some(p=>p.meta.lat!==null);
     $('photoStatus').textContent=[pending.length+(pending.length===1?' photo selected.':' photos selected.'),
       floating.length?floating.length+' without a time zone: check the camera clock below.':'',
-      undated.length?undated.length+' without a date: set it after uploading.':''].filter(Boolean).join(' ');
+      undated.length?undated.length+' without a date.':''].filter(Boolean).join(' ');
     $('sendPhotos').disabled=false;
   }
   // Shared with private logbook pages.
@@ -335,7 +350,7 @@ const Gallery=(()=>{
     e.preventDefault();
     if(sending||!pending.length)return;
     sending=true;
-    const f=$('photoPick').elements,zone=+f.zone.value||0,gps=f.gps.checked,onlyMe=f.private.checked,where=Together.target(),total=pending.length,failed=[];
+    const f=$('photoPick').elements,zone=+f.zone.value||0,gps=f.gps.checked,onlyMe=f.private.checked,chosen=f.when.value,where=Together.target(),total=pending.length,failed=[];
     $('photoPick').inert=true;
     let added=0,known=0;
     for(const item of pending){
@@ -343,8 +358,8 @@ const Gallery=(()=>{
       $('photoStatus').textContent='Adding photo '+(added+known+failed.length+1)+' of '+total+'…';
       try{
         const image=await prepare(file);
-        const at=meta.utc??(meta.local===null?null:meta.local-zone*60000),taken=at>=946684800000&&at<=4102444800000?at:null,set=gps&&meta.lat!==null;
-        if(!await post('photo-upload',{...where,digest:image.digest,photo:{taken,place:set?'set':'track',lat:set?meta.lat:null,lon:set?meta.lon:null,caption:'',private:onlyMe}},image)){known++;continue}
+        const at=meta.utc??(meta.local===null?null:meta.local-zone*60000),byHand=at===null&&!!chosen,taken=byHand?Date.parse(chosen)+43200000:at>=946684800000&&at<=4102444800000?at:null,set=gps&&meta.lat!==null;
+        if(!await post('photo-upload',{...where,digest:image.digest,photo:{taken,place:set?'set':byHand?'none':'track',lat:set?meta.lat:null,lon:set?meta.lon:null,caption:'',private:onlyMe}},image)){known++;continue}
         added++;
       }catch(err){failed.push({item,text:file.name+': '+err.message})}
     }
@@ -374,6 +389,8 @@ const Gallery=(()=>{
     };
     $('photoForm').onsubmit=guarded($('photoForm'),saveDetails);
     $('photoForm').elements.place.onchange=placeFields;
+    // With a real time the track knows where a photo was, so the choice moves there, in sight.
+    $('photoForm').elements.taken.onchange=()=>{const p=room.photos.find(p=>p.id===open);if(p&&dayOnly(p)&&$('photoForm').elements.place.value==='none'){$('photoForm').elements.place.value='track';placeFields()}};
     $('commentForm').onsubmit=guarded($('commentForm'),async f=>{
       await Together.act('comment-save',{target:open,body:f.body.value});f.body.value='';
     });

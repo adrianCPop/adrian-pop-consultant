@@ -27,6 +27,27 @@ const Prepare=(()=>{
   const GROUPS=[['Do and pack',['tasks','provisions','equipment']],['Boat and safety',['inspection','safety','contacts']],['Crew plan',['days','watches']]];
   const ROWS={tasks:['Tasks','Who books, buys or checks what'],provisions:['Provisions','The shared shopping list'],equipment:['Personal kit','What everyone brings'],inspection:['Boat check','Go through it before leaving the dock'],safety:['Safety briefing','Tell the crew before the first leg'],
     contacts:['Emergency contacts','Who to call ashore, seen only by the owner'],days:['Who can sail when','Everyone marks their own days'],watches:['Watches','Who is on deck, hour by hour']};
+  // From 0 to 1, for the ring beside each line.
+  function share(r,k){
+    const mine=(r.prepare||[]).filter(x=>x.list===k);
+    if(k==='days'){const all=r.availability.filter(p=>p.sailing);return all.length?all.filter(p=>Object.keys(p.days).length).length/all.length:0}
+    if(k==='watches'||k==='contacts')return progress(r,k)[1]?1:0;
+    return mine.length?mine.filter(x=>x.done).length/mine.length:0;
+  }
+  // What waits for the person looking, before everything else.
+  function waiting(r){
+    if(r.access==='guest')return null;
+    const me=r.availability?.find(p=>p.mine),mine=me?(r.prepare||[]).filter(x=>!x.done&&x.who&&x.who===me.name):[],box=el('section','','waiting');
+    const lines=mine.slice(0,4).map(x=>{
+      const l=el('label',''),tick=el('input','');tick.type='checkbox';
+      tick.onchange=()=>{tick.disabled=true;api('prepare-save',{account:user.email,...(r.access==='owner'?{}:{host:r.owner}),id:r.id,item:{id:x.id,version:x.version,text:x.text,who:x.who,done:true}}).catch(msg).finally(()=>{Planner.forget();Together.refresh(true).catch(msg)})};
+      l.append(tick,el('span',x.text));return l;
+    });
+    if(mine.length>4)lines.push(el('p','And '+(mine.length-4)+' more in the lists below.','hint'));
+    if(r.planned&&me?.sailing&&!Object.keys(me.days).length&&span(r).length)lines.push(button('Mark the days you can sail',()=>open(r,'days')));
+    if(!lines.length)return null;
+    box.append(el('h3','Waiting for you'),...lines);return box;
+  }
   function progress(r,k){
     const mine=(r.prepare||[]).filter(x=>x.list===k),done=mine.filter(x=>x.done).length;
     if(k==='days'){const all=r.availability.filter(p=>p.sailing),n=all.filter(p=>Object.keys(p.days).length).length;return [n+' of '+all.length+' answered',n===all.length]}
@@ -41,17 +62,17 @@ const Prepare=(()=>{
   }
   function hub(r,box){
     const at=box.contains(document.activeElement)?document.activeElement.dataset.list:null;
-    box.replaceChildren(...GROUPS.map(([title,keys])=>{
-      const part=el('section','','hubGroup');part.append(el('h3',title));
+    const first=waiting(r);
+    box.replaceChildren(...(first?[first]:[]),...GROUPS.flatMap(([title,keys])=>{
+      const part=el('section','','hubGroup');part.setAttribute('aria-label',title);
       for(const k of keys){
-        const [text,ok]=progress(r,k),row=button('',()=>open(r,k)),name=el('span','');row.className='hubRow';row.dataset.list=k;
-        name.append(el('strong',ROWS[k][0]),el('small',ROWS[k][1]));row.append(name,el('span',text,ok?'hubState ok':'hubState'),el('i','›'));part.append(row);
+        const [text,ok]=progress(r,k),row=button('',()=>open(r,k)),name=el('span',''),ring=el('span','','ring');ring.style.setProperty('--f',share(r,k));row.className='hubRow';row.dataset.list=k;
+        name.append(el('strong',ROWS[k][0]),el('small',ROWS[k][1]));row.append(name,el('span',text,ok?'hubState ok':'hubState'),Icon.of('next'));row.prepend(ring);part.append(row);
       }
-      return part;
+      return [el('h3',title,'hubTitle'),part];
     }));
     if(at)box.querySelector('[data-list="'+at+'"]')?.focus({preventScroll:true});
   }
-  const SIGN={yes:'check',maybe:'',no:'close'},sign=(n,s)=>SIGN[s]?Icon.on(n,SIGN[s]):Object.assign(n,{textContent:s==='maybe'?'?':n.tagName==='BUTTON'?'·':''}),NEXT={'':'yes',yes:'maybe',maybe:'no',no:''};
   let room=null,list='tasks';
   const send=(name,data)=>api(name,{account:user.email,...(room.access==='owner'?{}:{host:room.owner}),id:room.id,...data});
   const can=()=>room&&room.access!=='guest';
@@ -93,24 +114,21 @@ const Prepare=(()=>{
   function days(box){
     const all=span(room);
     if(!all.length){box.append(el('p',room.access==='owner'?'Give the plan its dates first, then everyone can mark the days they can sail.':'The dates are not set yet.','hint'));return}
-    const table=el('table','','prepareGrid'),head=table.createTHead().insertRow();
-    head.append(el('th',''));for(const d of all){const th=el('th',fmt.format(Date.parse(d+'T00:00Z')));th.scope='col';head.append(th)}
-    const body=table.createTBody();
-    for(const p of room.availability.filter(p=>p.sailing)){
-      const row=body.insertRow(),th=el('th',p.name+(p.mine?' (you)':''));th.scope='row';row.append(th);
-      for(const d of all){
-        const state=p.days[d]||'',cell=row.insertCell();cell.className='day '+state;
-        if(p.mine&&can()){
-          const b=sign(el('button',''),state);b.type='button';b.setAttribute('aria-label',d+': '+(state||'not marked')+'. Change');
-          b.onclick=()=>mark(d,NEXT[state]).catch(msg);cell.append(b);
-        }else{sign(cell,state);cell.setAttribute('aria-label',state||'not marked')}
+    const people=room.availability.filter(p=>p.sailing),me=can()&&people.find(p=>p.mine),fill=state=>send('prepare-days',{days:Object.fromEntries(all.map(d=>[d,state]))}).then(r=>{room=r;draw()});
+    if(me){const quick=el('div','','actions');quick.append(button('All days',()=>fill('yes')),button('None',()=>fill('no')));box.append(el('p','Mark the days you can sail.','hint'),quick)}
+    const list_=el('div','','dayList');
+    for(const d of all){
+      const row=el('div','','dayRow'),mine=me?.days[d]||'',said=s=>people.filter(p=>p.days[d]===s).map(p=>p.mine?'you':p.name),yes=said('yes'),maybe=said('maybe'),no=said('no');
+      row.append(el('strong',fmt.format(Date.parse(d+'T00:00Z'))));
+      if(me){
+        const pick=el('div','','dayPick');pick.setAttribute('role','group');pick.setAttribute('aria-label',fmt.format(Date.parse(d+'T00:00Z')));
+        for(const [state,text] of [['yes','Yes'],['maybe','Maybe'],['no','No']]){const b=button(text,()=>mark(d,mine===state?'':state));b.type='button';b.className=state;b.setAttribute('aria-pressed',String(mine===state));pick.append(b)}
+        row.append(pick);
       }
+      const line=[yes.length?'Can sail: '+yes.join(', '):'',maybe.length?'Maybe: '+maybe.join(', '):'',no.length?'Cannot: '+no.join(', '):''].filter(Boolean).join(' · ');
+      if(line)row.append(el('span',line,'dayWho'));list_.append(row);
     }
-    const sum=body.insertRow(),th=el('th','Can sail');th.scope='row';sum.append(th);
-    for(const d of all)sum.insertCell().textContent=String(room.availability.filter(p=>p.sailing&&p.days[d]==='yes').length);
-    const wrap=el('div','','prepareScroll');wrap.append(table);
-    const key=el('p',can()?'Tap your days: ':'','hint');if(can())key.append(Icon.of('check'),' yes, ? maybe, ',Icon.of('close'),' no.');
-    box.append(wrap,key);
+    box.append(list_);
   }
   async function mark(d,state){room=await send('prepare-days',{days:{[d]:state||null}});draw()}
 

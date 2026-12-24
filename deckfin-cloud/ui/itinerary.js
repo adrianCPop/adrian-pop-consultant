@@ -36,26 +36,38 @@ const Itinerary=(()=>{
     const owner=r.access==='owner';
     $('addManual').hidden=!owner;$('itineraryTotal').textContent=totals().text;
     const rows=[...r.legs.map(l=>({at:l.start,l})),...r.manual.map(l=>({at:Date.parse(l.date),l,typed:true}))].sort((a,b)=>date(a.at)===date(b.at)?(a.typed?1:0)-(b.typed?1:0)||a.at-b.at:a.at-b.at);
-    $('itineraryList').replaceChildren(...rows.map(({l,typed})=>{
-      const row=el('article','',typed?'itineraryRow typed':'itineraryRow'),text=el('div',''),actions=el('div','','actions');
+    numbers.clear();
+    $('itineraryList').replaceChildren(...rows.map(({l,typed},i)=>{
+      const row=el('article','',typed?'itineraryRow typed':'itineraryRow'),miles=typed?l.miles:gpsMiles(l),no=el('span',String(i+1),'legNo'),words=el('span','','legWords'),far=el('span','','legMiles');
       const when=typed?[day.format(Date.parse(l.date)),l.end!==l.date?day.format(Date.parse(l.end)):''].filter(Boolean).join(' – '):day.format(l.start);
-      const miles=typed?l.miles:gpsMiles(l);
-      text.append(el('strong',typed?l.from+' – '+l.to:label(l).title),el('small',[when,miles===null?'':Number(miles.toFixed(2))+' NM',typed&&l.hours!==null?l.hours+' h':'',typed&&l.night?l.night+' h at night':''].filter(Boolean).join(' · ')),
-        el('span',typed?'From logbook · no GPS':'GPS','origin'));
-      const photos=typed?r.photos.filter(p=>legOf(p)===l):[];
+      no.setAttribute('aria-hidden','true');
+      if(miles!==null)far.append(el('b',String(Number(miles.toFixed(miles<100?1:0)))),'\u202fNM');
+      if(!typed){const at=lastRows.indexOf(rowOf(l));if(at>=0){numbers.set(at,i+1);no.style.background=routeColor(at)}}
+      const facts=typed?[when,l.hours!==null?l.hours+' h':'',l.night?l.night+' h at night':'','From logbook · no GPS']:[when,took(l),photosOn(r,l)];
+      words.append(el('strong',typed?l.from+' – '+l.to:label(l).title),el('small',facts.filter(Boolean).join(' · ')));
+      if(!typed){
+        const go=button('',async()=>{const t=trips.find(t=>t.trip===l.trip&&t.source===l.source);if(t){showOverview(false);if(!same(current,t))await select(t)}});
+        go.className='legGo';go.title='Replay';go.append(no,words,far,Icon.of('next'));row.append(go);return row;
+      }
+      const line=el('div','','legPaper'),actions=el('div','','actions');line.append(no,words,far);row.append(line);
+      const photos=r.photos.filter(p=>legOf(p)===l);
       if(photos.length){
         const strip=el('div','','legShots');
         strip.append(...photos.map(p=>{const b=button('',()=>Gallery.view(p.id)),img=el('img','');img.src='api/photo?'+new URLSearchParams({id:p.id,size:'thumb'});img.alt='';img.loading='lazy';b.setAttribute('aria-label','Open photo of '+name(l));b.append(img);return b}));
-        text.append(strip);
+        row.append(strip);
       }
-      if(typed&&l.note)text.append(el('p',l.note));
-      if(typed){
-        if(r.access!=='guest'){const b=button('Add to my logbook',()=>Passport.log(l.id));if(Passport.logged(l.id))Icon.on(b,'check','In my logbook');actions.append(b)}
-        if(owner)actions.append(button('Edit',()=>open(l)));
-      }else actions.append(button('Replay',async()=>{const t=trips.find(t=>t.trip===l.trip&&t.source===l.source);if(t){showOverview(false);if(!same(current,t))await select(t)}}));
-      row.append(text,actions);return row;
+      if(l.note)row.append(el('p',l.note));
+      if(r.access!=='guest'){const b=button('Add to my logbook',()=>Passport.log(l.id));if(Passport.logged(l.id))Icon.on(b,'check','In my logbook');actions.append(b)}
+      if(owner){const b=button('Edit',()=>open(l));b.className='plain';actions.append(b)}
+      if(actions.children.length)row.append(actions);
+      return row;
     }));
+    drawAtlas();
   }
+  // The number of a leg in the list, also written on its line on the map.
+  const numbers=new Map();
+  const took=l=>{const p=rowOf(l)?.points;if(!p||p.length<2)return '';const m=Math.round((p.at(-1).ts-p[0].ts)/60000);return Math.floor(m/60)+' h '+String(m%60).padStart(2,'0')};
+  const photosOn=(r,l)=>{const n=r.photos.filter(p=>p.leg===l.leg).length;return n?n+(n===1?' photo':' photos'):''};
   function open(l=null){
     editing=l;const f=$('manualForm').elements,names=['from','to','date','end','miles','hours','night','note'];
     $('manualForm').reset();$('manualMsg').textContent='';$('manualTitle').textContent=l?'Edit leg without GPS':'Leg without GPS';
@@ -84,5 +96,5 @@ const Itinerary=(()=>{
     };
     $('removeManual').onclick=()=>{if(confirm('Remove this leg for everyone? Confirmed entries of the crew stay in their own logbooks.'))act(()=>Together.own('manual-remove',{leg:editing.id,recorded:null}))};
   }
-  return {mount,draw,totals,legOf,name,busy:()=>$('manualDialog').open};
+  return {mount,draw,number:i=>numbers.get(i),totals,legOf,name,busy:()=>$('manualDialog').open};
 })();

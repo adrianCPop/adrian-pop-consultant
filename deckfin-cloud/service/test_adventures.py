@@ -102,6 +102,32 @@ class Base(unittest.TestCase):
     def token(self, data):
         return data['link'].split('=', 1)[1]
 
+    def test_an_invitation_says_who_invites_and_to_what_and_nothing_else(self):
+        token = self.token(self.invite()[1])
+        ask = lambda value, **head: self.call('POST', 'invitation', None, {'invite': value}, headers=head)
+        self.assertEqual(ask(token), (200, {'trip': 'Winter', 'owner': 'Adrian'}))
+        self.assertEqual(ask(token)[0], 200, 'Looking does not use it up')
+        for bad in ('x' * 43, '', None, 7, [token]):
+            self.assertEqual(ask(bad), (403, {'error': 'Expired or invalid invite'}), bad)
+        self.assertEqual(ask(token, Origin='https://evil.invalid')[0], 403)
+        self.assertEqual(self.call('POST', 'invitation', None, {'invite': 'x' * 5000})[0], 413)
+        self.assertEqual(self.post('adventure-join', 'member', invite=token)[0], 200)
+        self.assertEqual(ask(token)[0], 403, 'Used')
+        ref = self.invite(name='Bob')[1]
+        self.assertEqual(self.post('adventure-revoke', 'admin', id=ADV, ref=ref['ref'])[0], 200)
+        self.assertEqual(ask(self.token(ref))[0], 403, 'Revoked')
+        late = self.token(self.invite(name='Cara')[1])
+        with self.app.db() as c:
+            c.execute('UPDATE adventure_links SET expires=1 WHERE hash=?', (self.app.digest(late),))
+        self.assertEqual(ask(late)[0], 403, 'Expired')
+        self.app.rates.clear()
+        self.assertEqual([ask('no')[0] for _ in range(61)].count(429), 1)
+
+    def test_a_shared_trip_says_when_it_is_and_if_it_is_still_ahead(self):
+        self.grant()
+        shared = self.get('me', 'member')[1]['adventures'][0]
+        self.assertEqual((shared['planned'], shared['start'], shared['end']), (False, '2026-01-02', '2026-01-02'))
+
     def grant(self, name='Ana', access='crew', who='member'):
         status, data = self.invite(name=name, access=access)
         self.assertEqual(status, 200, data)

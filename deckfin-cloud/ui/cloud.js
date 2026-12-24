@@ -3,9 +3,10 @@ const $=id=>document.getElementById(id);
 let invite=new URLSearchParams(location.hash.slice(1)).get('invite'),joining=new URLSearchParams(location.hash.slice(1)).get('join'),newAccount=true, user, trips=[],points=[],current=null,seq=0;
 if(invite){history.replaceState(null,'',location.pathname);$('authTitle').textContent='Accept your invitation.';$('authCopy').textContent='Choose your account email and password (at least 12 characters).';$('authButton').textContent='Create account';$('password').autocomplete='new-password'}
 if(joining){
+  let asked='';
   history.replaceState(null,'',location.pathname);
   const mode=()=>{
-    $('authTitle').textContent='Join the trip.';
+    $('authTitle').textContent=asked||'Join the trip.';
     $('authCopy').textContent=newAccount?'Choose your account email and password (at least 12 characters).':'Sign in to add this trip to your account.';
     $('authButton').textContent=newAccount?'Create account & join':'Sign in & join';
     $('password').autocomplete=newAccount?'new-password':'current-password';
@@ -13,6 +14,12 @@ if(joining){
     $('authError').textContent='';
   };
   $('authSwitch').hidden=false;$('authSwitch').onclick=()=>{newAccount=!newAccount;mode()};mode();
+  // Say who invites, and to which trip, before asking for an account.
+  setTimeout(()=>api('invitation',{invite:joining}).then(i=>{
+    if(!i?.trip||$('auth').hidden)return;
+    asked=i.owner+' invites you to '+i.trip+'.';$('authTitle').textContent=asked;$('authEyebrow').textContent='Join the trip';
+    $('doorArt')?.replaceChildren(Scene.of(i.trip));
+  }).catch(e=>{if(!$('auth').hidden&&/invite/.test(e.message))$('authError').textContent='This invitation has expired or was already used. Ask for a new link.'}));
 }
 let viewing=null;
 function scoped(name,params={}){
@@ -26,7 +33,17 @@ function leaveView(){
   location.replace(location.pathname+'?view=mine');
 }
 async function api(name,data){const r=await fetch('api/'+name,data===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json','X-Deckfin':'1'},body:JSON.stringify(data)});if(!r.ok){const e=await r.json().catch(()=>({}));if(viewing&&([401,403].includes(r.status)&&data===undefined||viewing.adventure&&e.error==='Adventure not found')){leaveView();return new Promise(()=>{})}throw Error(e.error||'Request failed')}return r.json()}
-function msg(e){$('message').textContent=e instanceof Error?e.message:e}
+// What just happened, at the foot of the screen for a while. A problem stays longer.
+function msg(e){
+  const n=$('message');n.textContent=e instanceof Error?e.message:e;clearTimeout(msg.timer);n.toggleAttribute('data-on',!!n.textContent);
+  if(n.textContent)msg.timer=setTimeout(()=>n.removeAttribute('data-on'),e instanceof Error?14000:7000);
+}
+$('message').onclick=()=>$('message').removeAttribute('data-on');
+$('doorArt')?.replaceChildren(Scene.of('Deckfin 7'));
+if($('showPassword'))$('showPassword').onclick=()=>{
+  const p=$('password'),on=p.type==='password';p.type=on?'text':'password';
+  $('showPassword').textContent=on?'Hide password':'Show password';$('showPassword').setAttribute('aria-pressed',String(on));p.focus();
+};
 function el(tag,text,cls){let n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n}
 function button(text,fn){let n=el('button',text);n.onclick=()=>Promise.resolve(fn()).catch(msg);return n}
 $('authForm').onsubmit=async e=>{e.preventDefault();$('authError').textContent='';$('authButton').disabled=true;try{const signup=invite||(joining&&newAccount);await api(signup?'register':'login',{email:$('email').value,password:$('password').value,invite:signup?invite||joining:null});$('password').value='';const token=joining;invite=joining=null;if(token&&!signup){user=await api('me');try{await Together.join(token);return}catch(err){await start();msg(err);return}}await start(signup&&!!token)}catch(e){$('authError').textContent=e.message}finally{$('authButton').disabled=false}};
@@ -231,7 +248,7 @@ async function select(t,preserve=false){
   current=t;points=result;profile=analyse(points);
   const {kind,title}=label(t);
   $('tripTitle').textContent=title;
-  $('source').textContent=kind+'  /  '+date(points[0].ts)+'  ·  '+utc(points[0].ts).slice(0,5)+' UTC';
+  $('source').textContent=(kind==='GPX'?'':kind+' · ')+new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(points[0].ts)+' · '+utc(points[0].ts).slice(0,5)+' to '+utc(points.at(-1).ts).slice(0,5)+' UTC';
   const hints=[];
   if(t.count>points.length)hints.push('Showing the last '+points.length.toLocaleString('en-US')+' of '+t.count.toLocaleString('en-US')+' samples. All totals and exports cover this window only.');
   if(profile.gaps)hints.push('Gaps over five minutes are excluded from distance. Average speed is unavailable.');
@@ -330,7 +347,7 @@ function setupCharts(){
   $('limits').textContent=def[0]+'  ·  '+(metric==='link'?s.count+' samples':'Min '+number(s.min,metric)+'   /   Max '+number(s.max,metric)+' '+def[1]);
   $('reading').style.color=Theme.ink(def[3]);
   $('details').hidden=current.source!=='local';
-  drawChart();render();
+  drawChart();drawStrip();render();
 }
 function render(){
   if(!points.length)return;
@@ -339,6 +356,12 @@ function render(){
   $('timestamp').textContent=date(p.ts)+' · '+utc(p.ts)+' UTC';
   $('fix').textContent=number(p.lat,'lat')+'° / '+number(p.lon,'lon')+'°';
   $('clock').textContent=duration(profile.time[i])+' · '+profile.miles[i].toFixed(2)+' NM';
+  if($('nowSpeed')){
+    const b=Activity.bearing(p.cog)?.text.split(' ');
+    $('nowSpeed').textContent=number(p.sog,'sog');$('nowCourse').textContent=b?b[0]:'—';$('nowPoint').textContent=b?.[1]||'course';
+    $('nowTime').textContent=utc(p.ts).slice(0,5);$('nowMiles').textContent=profile.miles[i].toFixed(1);
+    $('stripAt').style.left=(profile.elapsed?profile.time[i]/profile.elapsed*100:0)+'%';
+  }
   $('scrub').setAttribute('aria-valuetext',$('timestamp').textContent+' · '+$('clock').textContent);
   document.querySelectorAll('.metric').forEach(n=>{
     const k=n.dataset.field;value(n.lastElementChild,number(p[k],k),fields[k][1]);
@@ -350,6 +373,25 @@ function render(){
     const {type,entry,processor,alerts,ais,rf,bursts}=p;
     $('frame').textContent=JSON.stringify({type,entry,processor,alerts,ais,rf,bursts},null,2);
   }
+}
+// Speed over the whole voyage is also the bar to move through it.
+function drawStrip(){
+  const strip=$('speedStrip');if(!strip||!points.length)return;
+  const {pen:g,w,h}=surface(strip);if(!w||!h)return;
+  const top=profile.stats.sog?.max||1,foot=h-1,x=i=>profile.elapsed?profile.time[i]/profile.elapsed*w:0,y=v=>foot-(foot-13)*v/top,color=Theme.pick('#7fd6cf','#0d6a6f');
+  g.lineJoin='round';
+  for(const ids of segments(profile,'sog')){
+    g.beginPath();for(const i of ids)g.lineTo(x(i),y(points[i].sog));
+    g.strokeStyle=color;g.lineWidth=1.6;g.stroke();
+    g.lineTo(x(ids.at(-1)),foot);g.lineTo(x(ids[0]),foot);g.closePath();g.fillStyle=color+'26';g.fill();
+  }
+  for(const e of $('passage')&&Passage.marks?.()||[]){g.beginPath();const at=x(e);g.moveTo(at-4,0);g.lineTo(at+4,0);g.lineTo(at,6);g.fillStyle=Theme.pick('#9ab3bd','#4d6673');g.fill()}
+}
+if($('speedStrip')){
+  const strip=$('speedStrip').parentElement,go=e=>{const r=strip.getBoundingClientRect();if(points.length)seek(nearest(profile.time,Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*profile.elapsed))};
+  strip.onpointerdown=e=>{if(e.button)return;strip.setPointerCapture?.(e.pointerId);go(e);$('scrub').focus({preventScroll:true})};
+  strip.onpointermove=e=>{if(strip.hasPointerCapture?.(e.pointerId))go(e)};
+  new ResizeObserver(drawStrip).observe($('speedStrip'));
 }
 $('details').ontoggle=render;
 function stop(){clearInterval(timer);timer=null;Icon.on($('play'),'play','Play')}
@@ -511,8 +553,8 @@ for(const id of ['tiles','atlasTiles','passportTiles','routeTiles']){
   $(id).addEventListener('change',()=>layersOn(id));
 }
 function basemap(g,w,h,ox,oy,level=zoom,enabled=$('tiles').checked,over=[]){
-  g.fillStyle=Theme.pick('#0c2431','#dceaec');g.fillRect(0,0,w,h);
-  g.strokeStyle=Theme.pick('#1b3a47','#c6d9dd');g.lineWidth=1;g.beginPath();
+  g.fillStyle=Theme.pick('#0d2431','#dcecf3');g.fillRect(0,0,w,h);
+  g.strokeStyle=Theme.pick('#1b3a47','#c5dce6');g.lineWidth=1;g.beginPath();
   for(let x=-(ox%48);x<w;x+=48){g.moveTo(x,0);g.lineTo(x,h)}
   for(let y=-(oy%48);y<h;y+=48){g.moveTo(0,y);g.lineTo(w,y)}
   g.stroke();
@@ -539,6 +581,8 @@ function basemap(g,w,h,ox,oy,level=zoom,enabled=$('tiles').checked,over=[]){
       }
     }
   }
+  // A white chart is too bright in the dark.
+  if(!Theme.pick('',true)){g.globalCompositeOperation='multiply';g.fillStyle='#8ba4b2';g.fillRect(0,0,w,h);g.globalCompositeOperation='source-over'}
 }
 // The Deckfin sailboat, always upright: raked bow and small jib in front, big mainsail and flat stern behind, wake after it.
 // It faces east or west; the pointer outside shows the exact course.
@@ -691,7 +735,7 @@ function drawAtlas(){
   if(!atlasCanvas||views.hidden)return;
   const {pen:g,w,h}=surface(atlasCanvas);if(!w||!h)return;
   const a=atlasData;
-  if(!a){g.fillStyle=Theme.pick('#0c2431','#dceaec');g.fillRect(0,0,w,h);return}
+  if(!a){g.fillStyle=Theme.pick('#0d2431','#dcecf3');g.fillRect(0,0,w,h);return}
   const scale=Math.min((w-68)/Math.max(a.right-a.left,1e-6),(h-110)/Math.max(a.bottom-a.top,1e-6));
   // Fitted to the routes until someone zooms or moves it. A new set of routes starts fitted again.
   if(atlasView.of!==a)atlasView={of:a,zoom:0,center:null};
@@ -706,14 +750,21 @@ function drawAtlas(){
     g.globalAlpha=highlight<0||highlight===i?1:.2;
     g.beginPath();
     for(const path of paths)path.forEach(([x,y],j)=>{if(j)g.lineTo(x*units-ox,y*units-oy);else g.moveTo(x*units-ox,y*units-oy)});
-    g.lineWidth=6;g.strokeStyle=casing();g.stroke();
-    g.lineWidth=highlight===i?4:2.7;g.strokeStyle=color;g.stroke();
+    g.lineWidth=7.5;g.strokeStyle=casing();g.stroke();
+    g.lineWidth=highlight===i?5:3.8;g.strokeStyle=color;g.stroke();
     for(const [x,y] of [paths[0][0],paths.at(-1).at(-1)]){
       g.beginPath();g.arc(x*units-ox,y*units-oy,4,0,Math.PI*2);g.fillStyle=color;g.fill();
       g.lineWidth=1.5;g.strokeStyle='#081921';g.stroke();
     }
   });
   g.globalAlpha=1;
+  // The number of each leg halfway along it, as in the list.
+  if($('room')&&views.hasAttribute('data-solo'))a.lines.forEach((paths,i)=>{
+    const n=Itinerary.number(i);if(!n)return;
+    const line=paths.reduce((m,p)=>p.length>m.length?p:m),[x,y]=line[Math.floor(line.length/2)];
+    g.beginPath();g.arc(x*units-ox,y*units-oy,12,0,Math.PI*2);g.fillStyle=routeColor(i);g.fill();g.lineWidth=2.5;g.strokeStyle=casing();g.stroke();
+    g.font='700 13px system-ui';g.textAlign='center';g.textBaseline='middle';g.fillStyle=Theme.pick('#0a1720','#ffffff');g.fillText(String(n),x*units-ox,y*units-oy+.5);
+  });
   if(!$('room'))return;
   const at=(lat,lon)=>{
     let [x,y]=proj(lat,lon);const middle=(a.left+a.right)/2;
@@ -722,7 +773,8 @@ function drawAtlas(){
   Route.over(g,at);Gallery.markers(g,at,w,h);
 }
 if(views){
-  $('overviewTab').onclick=()=>(viewing?.adventure?showOverview(true):Shell.home()).catch(msg);
+  // From a shared trip, Trips is the list of trips too.
+  $('overviewTab').onclick=()=>{if(viewing?.adventure&&user)location.assign(location.pathname+'?view=mine');else Shell.home().catch(msg)};
   $('logbookTab').onclick=()=>{
     if(archive||viewing&&!viewing.adventure)openDetails();else Passport.show('logbook').catch(err=>{$('passportMsg').textContent=err.message});
   };
@@ -730,8 +782,7 @@ if(views){
   new ResizeObserver(drawAtlas).observe(atlasCanvas);
   const turn=d=>{if(!atlasData)return;const to=Math.max(0,Math.min(18,atlasView.level+d));atlasView.zoom=to-atlasView.base;atlasView.center??=atlasView.at;drawAtlas()};
   $('atlasPlus').onclick=()=>turn(1);$('atlasMinus').onclick=()=>turn(-1);$('atlasFit').onclick=()=>{atlasView={};drawAtlas()};
-  // On the page one finger scrolls past the map. Full size, it moves the map.
-  BigMap.hands(atlasCanvas,{when:()=>BigMap.isOpen('atlasMap'),zoom:turn,pan(dx,dy){if(atlasData){const [x,y]=atlasView.at;atlasView.center=[x-dx/atlasView.units,Math.max(0,Math.min(1,y-dy/atlasView.units))];drawAtlas()}}});
+  BigMap.hands(atlasCanvas,{zoom:turn,pan(dx,dy){if(atlasData){const [x,y]=atlasView.at;atlasView.center=[x-dx/atlasView.units,Math.max(0,Math.min(1,y-dy/atlasView.units))];drawAtlas()}}});
 }
 
 const palette=['#87a5ed','#51c3e8','#65e1b4','#ffd07c','#ff7352'];

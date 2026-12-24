@@ -139,9 +139,12 @@ def joined(c, u):
     result = []
     for m in c.execute('SELECT m.owner,m.adventure,m.access FROM adventure_members m JOIN users o ON o.id=m.owner WHERE m.uid=? AND m.revoked=0 AND o.active=1 ORDER BY m.created', (u['id'],)).fetchall():
         rows = entries(c, m['owner'], m['adventure'])
-        name = rows[0][1]['sailingTrip']['name'] if rows else (planned(c, m['owner'], m['adventure']) or {}).get('name')
+        plan = None if rows else planned(c, m['owner'], m['adventure'])
+        name = rows[0][1]['sailingTrip']['name'] if rows else (plan or {}).get('name')
         if name:
-            result.append({'owner': m['owner'], 'id': m['adventure'], 'name': name, 'access': m['access'], 'ownerName': owner_name(c, m['owner'], m['adventure'])})
+            days = sorted(r.get('date') or '' for _, r, _ in rows)
+            start, end = (days[0], days[-1]) if rows else (plan.get('start') or '', plan.get('end') or plan.get('start') or '')
+            result.append({'owner': m['owner'], 'id': m['adventure'], 'name': name, 'access': m['access'], 'ownerName': owner_name(c, m['owner'], m['adventure']), 'planned': not rows, 'start': start, 'end': end})
     return result
 
 
@@ -267,6 +270,17 @@ def issue(app, c, u, ref, name):
     # Only an administrator's link may also open a new account.
     register(c, u['id'], ref, name, key, expires, u['role'] != 'admin')
     return app.ORIGIN + app.BASE + '#join=' + raw
+
+
+def invitation(c, token):
+    """Who invites, and to which trip, for someone holding an unused link. Nothing else about the trip."""
+    link = c.execute('SELECT l.owner,l.crew_ref FROM adventure_links l JOIN users o ON o.id=l.owner WHERE l.hash=? AND l.used=0 AND l.expires>? AND o.active=1', (digest(token), int(time.time()))).fetchone() if isinstance(token, str) else None
+    for m in c.execute('SELECT adventure FROM adventure_members WHERE owner=? AND crew_ref=? AND uid IS NULL AND revoked=0 ORDER BY created DESC', (link['owner'], link['crew_ref'])).fetchall() if link else ():
+        rows = entries(c, link['owner'], m['adventure'])
+        name = rows[0][1]['sailingTrip']['name'] if rows else (planned(c, link['owner'], m['adventure']) or {}).get('name')
+        if name:
+            return {'trip': name, 'owner': owner_name(c, link['owner'], m['adventure'])}
+    raise Refused(403, 'Expired or invalid invite')
 
 
 def redeem(c, key, uid):

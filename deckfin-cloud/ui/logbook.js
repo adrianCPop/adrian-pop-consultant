@@ -78,19 +78,29 @@ const Logbook=(()=>{
   const short=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',timeZone:'UTC'}),data=()=>Passport.data();
   const range=t=>t.start===t.end?short.format(Date.parse(t.start)):short.formatRange(Date.parse(t.start),Date.parse(t.end));
   const plural=(n,one)=>n+' '+one+(n===1?'':'s');
+  const cell=(name,value_,unit='')=>{const n=el('div','');n.append(el('small',name),el('b',value_));if(unit)n.append(el('em',' '+unit));return n};
+  // Every mile once, large, with how much of it each source holds.
   function tiles(target){
-    const h=headline(data().legs),night=Math.round(h.night);
-    const tile=(name,value_,note)=>{const n=el('div','');n.append(el('small',name),el('b',value_),el('span',note));return n};
-    target.replaceChildren(
-      tile('All miles',whole(h.total),'NM · '+whole(h.logged)+' from logbook + '+whole(h.recorded)+' by GPS'),
-      tile('Trips',String(h.trips),'on '+plural(P.boats(data().legs).length,'boat')),
-      tile('Sailing days',String(h.days),h.skipperDays+' as skipper'),tile('Night hours',String(night),'logged or estimated from GPS'));
+    const h=headline(data().legs),total=el('div','','odometer'),sum=el('p','','odoTotal'),split=el('div','','split'),figures=el('div','','figs3');
+    sum.append(el('b',whole(h.total)),el('em','NM'));
+    for(const v of [h.logged,h.recorded]){const i=el('i','');i.style.flex=String(Math.max(v,.0001));split.append(i)}
+    total.append(el('small','All miles, each counted once'),sum,split,el('small',whole(h.logged)+' from logbook + '+whole(h.recorded)+' by GPS'));
+    figures.append(cell('Trips',String(h.trips)),cell('Sea days',String(h.days)),cell('As skipper',String(h.skipperDays),'days'),cell('At night',String(Math.round(h.night)),'h'));
+    target.replaceChildren(total,figures);
   }
+  // The same total in one line, for the Passport.
+  function line(target){
+    const h=headline(data().legs),first=data().legs.filter(l=>l.counts&&l.aboard).map(l=>l.date).sort()[0];
+    target.replaceChildren(el('b',whole(h.total)+' NM'),' on '+plural(P.boats(data().legs).length,'boat')+(first?' since '+first.slice(0,4):''));
+  }
+  // Typed legs that wait for the person's own yes before they count.
+  const waits=t=>t.items.filter(l=>l.aboard&&l.manual&&!l.log&&!l.past&&!l.kept).reduce((s,l)=>s+l.typed.miles,0);
   function trip(t){
     const card=el('details','','tripCard'),head=el('summary',''),text=el('div','','tripText'),side=el('div','','tripMiles');
     card.dataset.trip=t.id;
     text.append(el('small',range(t)),el('strong',t.title),el('span',[t.boat,t.boatModel].filter(Boolean).join(' · ')));
     if(t.people.length)text.append(el('span',t.people.map(p=>p.name+(p.role&&p.role!=='Crew'?' ('+p.role.toLowerCase()+')':'')).join(', '),'tripPeople'));
+    const open_=waits(t);if(open_)text.append(el('span',whole(open_)+' NM not confirmed yet · Review','notYet'));
     side.append(el('b',whole(t.miles)+' NM'),el('span',[t.role==='Skipper'?'Skipper':t.role,t.days?plural(t.days,'day'):''].filter(Boolean).join(' · ')),
       el('span',t.recorded&&t.logged?'GPS + logbook':t.recorded?'GPS':t.adventure?'Logbook leg':'Logbook','origin'));
     head.append(text,side);card.append(head);
@@ -116,7 +126,7 @@ const Logbook=(()=>{
     const boats=Passport.lengths();
     if(boats.length)items.push(note('Boat length is missing on '+plural(boats.length,'trip')+', so tidal miles and skipper days under 24 m are not counted there.',[button('All under 24 m',Passport.confirmLengths),button('Enter a length',()=>Passport.openPast(boats[0]))]));
     if(r.noPeople.length)items.push(note(plural(r.noPeople.length,'trip')+' without people aboard.',[button('Add people',()=>openPeople(r.noPeople[0]))]));
-    $('reviewList').replaceChildren(...items);$('logbookReview').hidden=!items.length;$('reviewCount').textContent=' · '+items.length;
+    $('reviewList').replaceChildren(...items);$('logbookReview').hidden=!items.length;$('reviewCount').textContent=String(items.length);
   }
   function draw(){
     if(!data()||$('logbookPage').hidden)return;
@@ -176,15 +186,16 @@ const Logbook=(()=>{
     $('addPerson').onclick=()=>addPerson($('peopleRows'))?.focus();
     $('pastPerson').onclick=()=>addPerson($('pastCrew'))?.focus();
   }
-  // counted: what the targets below accept, so both say the same is left to sail.
-  function ymTable(target,counted){
+  // counted: what the targets accept, for the printed CV where they do not stand beside it.
+  function ymTable(target,counted=null){
     const m=mileage(data().legs),t=el('table',''),line=(cells,tag='td')=>{const r=el('tr','');r.append(...cells.map(c=>el(tag,String(c))));return r},nm=v=>whole(v)+' NM';
     t.append(line(['Year','Boat','Miles','Tidal'],'th'),...m.rows.map(r=>line([r.year,r.boat,whole(r.miles),r.mark==='Partly'?'Partly · '+whole(r.tidal):r.mark])),line(['','Total',whole(m.total),whole(m.tidal)+' tidal'],'th'));
     const sum=el('ul','','ymSum');
-    sum.append(...[['Tidal',nm(m.tidal)],['Non-tidal',nm(m.other)],['Still to sail',counted.miles<2500?nm(2500-counted.miles)+' of 2,500':'Done'],['Tidal still to sail · under 24 m',counted.tidal<1250?nm(1250-counted.tidal)+' of 1,250':'Done']].map(([k,v])=>{const n=el('li','');n.append(el('small',k),el('b',v));return n}));
+    // On the page the targets stand right above, so only the split of these trips is said here.
+    sum.append(...[['Tidal',nm(m.tidal)],['Non-tidal',nm(m.other)],...(counted?[['Still to sail',counted.miles<2500?nm(2500-counted.miles)+' of 2,500':'Done'],['Tidal still to sail · under 24 m',counted.tidal<1250?nm(1250-counted.tidal)+' of 1,250':'Done']]:[])].map(([k,v])=>{const n=el('li','');n.append(el('small',k),el('b',v));return n}));
     target.replaceChildren(sum,t);
     return m;
   }
-  return {...pure,ymTable,mount,draw,tiles,fill,read,known,openPeople,lifetime,busy:()=>$('peopleDialog').open};
+  return {...pure,ymTable,mount,draw,tiles,line,fill,read,known,openPeople,lifetime,busy:()=>$('peopleDialog').open};
 })();
 if(typeof module!=='undefined')module.exports=Logbook;

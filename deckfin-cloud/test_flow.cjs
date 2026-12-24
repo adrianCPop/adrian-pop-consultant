@@ -39,12 +39,13 @@ run('import, mark, share and keep',async({base,page})=>{
   const at=()=>skipper.$('dashboard').dataset.page,back=()=>win(skipper).history.back(),tile=()=>skipper.$('tripGrid').querySelector('.tripTile');
   skipper.$('overviewTab').click();await until('list',()=>at()==='trips'&&tile());
   assert.match(tile().textContent,/Winter in the Canaries.*legs/);tile().click();
-  await until('trip',()=>at()==='trip'&&skipper.$('overview').dataset.section==='journey'&&button(skipper,'itineraryList','Replay'));
-  button(skipper,'itineraryList','Replay').click();await until('leg',()=>at()==='leg'&&/Winter in the Canaries/.test(skipper.text('goBack')));
+  await until('trip',()=>at()==='trip'&&skipper.$('overview').dataset.section==='journey'&&skipper.$('itineraryList').querySelector('.legGo'));
+  skipper.$('itineraryList').querySelector('.legGo').click();await until('leg',()=>at()==='leg'&&/Winter in the Canaries/.test(skipper.text('goBack')));
   assert.match(skipper.text('story'),/^Left at \d\d:\d\d UTC and arrived at/);assert.doesNotMatch(skipper.text('story')+skipper.text('findings'),/NaN|undefined|null/);
   assert.equal(skipper.$('windFrom').options.length,18);skipper.$('windFrom').value='NE';skipper.$('windFrom').onchange();assert.match(skipper.text('windNote'),/0 tacks and 0 gybes, by the wind you chose/);
   await until('moments',()=>![...skipper.$('legTabs').children].find(b=>b.dataset.leg==='moments').hidden);
   skipper.$('boatCrew').click();assert.equal(skipper.$('replayView').dataset.leg,'details');
+  assert.equal(skipper.$('replayView').querySelectorAll('#legChips button').length,4,'Three legs and the whole trip');assert.ok(skipper.$('logForm').hasAttribute('data-open'));
   [...skipper.$('legTabs').children].find(b=>b.dataset.leg==='charts').click();assert.equal(skipper.$('seaLog').hidden,true);
   skipper.$('accountTab').click();assert.equal(at(),'settings');assert.equal(skipper.$('settingsPage').hidden,false);
   back();await until('back to the leg',()=>at()==='leg'&&skipper.$('settingsPage').hidden);
@@ -55,7 +56,7 @@ run('import, mark, share and keep',async({base,page})=>{
   skipper.$('addPast').click();assert.ok(!skipper.$('addDialog').open&&skipper.$('pastDialog').open);skipper.$('cancelPast').click();
   skipper.$('overviewTab').click();await until('list again',()=>at()==='trips'&&tile());
 
-  tile().click();await until('trip for weather',()=>at()==='trip'&&button(skipper,'itineraryList','Replay'));button(skipper,'itineraryList','Replay').click();await until('leg for weather',()=>at()==='leg'&&skipper.text('story'));
+  tile().click();await until('trip for weather',()=>at()==='trip'&&skipper.$('itineraryList').querySelector('.legGo'));skipper.$('itineraryList').querySelector('.legGo').click();await until('leg for weather',()=>at()==='leg'&&skipper.text('story'));
   while(!/Training sail/.test(skipper.text('tripTitle'))){const c=skipper.$('choose');c.value=[...c.options].find(o=>/Training sail/.test(o.textContent)).value;await c.onchange({target:c});await new Promise(r=>setTimeout(r,200))}
   // The weather file of one leg never speaks for the next one.
   const hours=[...Array(48)].map((_,i)=>Date.UTC(2026,10,20)/1000+i*3600),all=v=>hours.map(()=>v);
@@ -90,8 +91,10 @@ run('import, mark, share and keep',async({base,page})=>{
   // Closing a list brings back the overview, with the new progress.
   skipper.$('closePrepare').click();await until('progress',()=>/1 of 1 done/.test(step('Tasks').textContent));
   const tab=async n=>{if(skipper.$('prepareDialog').open)skipper.$('closePrepare').click();step(n).click();await until(n,()=>skipper.$('prepareDialog').open&&skipper.text('prepareTitle')===n)};
-  await tab('Who can sail when');skipper.$('prepareItems').querySelector('.prepareGrid td button').click();
-  await until('day marked',()=>skipper.$('prepareItems').querySelector('.prepareGrid td.yes'));
+  await tab('Who can sail when');const picks=()=>[...skipper.$('prepareItems').querySelectorAll('.dayPick .yes')];picks()[0].click();
+  await until('day marked',()=>picks()[0].getAttribute('aria-pressed')==='true');assert.match(skipper.$('prepareItems').querySelector('.dayWho').textContent,/Can sail: you/);
+  button(skipper,'prepareItems','None').click();await until('no day',()=>picks().every(b=>b.getAttribute('aria-pressed')==='false')&&skipper.$('prepareItems').querySelectorAll('.no[aria-pressed=true]').length===picks().length);
+  button(skipper,'prepareItems','All days').click();await until('every day',()=>picks().every(b=>b.getAttribute('aria-pressed')==='true'));
   await tab('Watches');skipper.$('prepareItems').querySelector('.watchForm').requestSubmit();
   await until('rota',()=>skipper.$('prepareItems').querySelectorAll('.watchLine').length>0);
   await tab('Emergency contacts');const ice=skipper.$('prepareItems').querySelector('.contactForm');
@@ -147,9 +150,9 @@ run('import, mark, share and keep',async({base,page})=>{
   assert.equal(skipper.$('claimForm').elements.miles.value,'25');assert.match(skipper.text('nightHint'),/Not recorded/);
   skipper.$('claimForm').requestSubmit();await until('logged',()=>!skipper.$('claimDialog').open&&button(skipper,'itineraryList','In my logbook'));
   assert.equal(skipper.text('itineraryTotal'),(gps+25).toFixed(2)+' NM · '+gps.toFixed(2)+' GPS + 25 logbook');
-  assert.match(skipper.text('itineraryList'),/Masca – Las Galletas.*25 NM.*From logbook · no GPS/);assert.match(skipper.text('roomFacts'),/4 legs/);
+  assert.match(skipper.text('itineraryList'),/Masca – Las Galletas.*From logbook · no GPS.*25\sNM/);assert.match(skipper.text('roomFacts'),/4 legs/);
   await until('No track is invented',()=>skipper.$('routes').querySelectorAll('.adventure .legLink').length===3);
-  ana.$('overviewTab').click();ana.$('room').ownerDocument.dispatchEvent(new (win(ana).Event)('visibilitychange'));
+  win(ana).eval('showOverview(true)');ana.$('room').ownerDocument.dispatchEvent(new (win(ana).Event)('visibilitychange'));
   await until('crew sees it',()=>/Masca – Las Galletas/.test(ana.text('itineraryList')));
   assert.ok(ana.$('addManual').hidden&&!button(ana,'itineraryList','Edit'));
   button(ana,'itineraryList','Add to my logbook').click();await until('claim',()=>ana.$('claimDialog').open);
@@ -205,6 +208,9 @@ run('import, mark, share and keep',async({base,page})=>{
   await until('forecast',()=>/^Wind .* kn/.test(skipper.text('routeSky'))&&skipper.$('routeTable').querySelectorAll('.windArrow').length>2);assert.match(skipper.text('routeTable'),/Ahead|Close/);
   skipper.$('routeLeave').value='2029-01-01T08:00';skipper.$('routeLeave').onchange();assert.equal(skipper.$('routeTable').children.length,0);skipper.$('routeAsk').click();await until('too far',()=>/two weeks ahead/.test(skipper.text('routeSky')));
   await until('route saved',()=>/Route saved/.test(skipper.text('routeMsg'))&&skipper.$('routeSave').hidden);
+  // A saved route is only looked at until the owner asks to change it.
+  assert.ok(!skipper.$('routeEdit').hidden&&skipper.$('routeAdd').hidden&&!skipper.$('routeList').querySelector('input,button'));
+  skipper.$('routeEdit').click();assert.ok(skipper.$('routeEdit').hidden&&!skipper.$('routeAdd').hidden&&skipper.$('routeList').querySelector('input'));
   skipper.$('routeLeave').value=new Date(Date.now()+2*86400000).toISOString().slice(0,10)+'T08:00';
   // The forecast goes with the route it was asked for.
   point('45, -20');assert.equal(skipper.$('routeTable').children.length,0);skipper.$('routeAsk').click();await until('forecast again',()=>/^Wind .* kn/.test(skipper.text('routeSky')));
@@ -220,14 +226,14 @@ run('import, mark, share and keep',async({base,page})=>{
 
   // A model of her choice, with her own key: kept in her browser, checked, used once per question and never stored by the service.
   const store=win(ana).localStorage,slot='deckfin.ai.ana@example.invalid';
-  ana.$('overviewTab').click();await until('ana trip',()=>!ana.$('tripAsk').hidden);assert.match(ana.text('tripBest'),/^Best mile \d+\.\d kn/);assert.match(ana.text('tripCompare'),/Fastest under way: .* kn/);
+  win(ana).eval('showOverview(true)');await until('ana trip',()=>!ana.$('tripAsk').hidden);assert.match(ana.text('tripBest'),/^Best mile \d+\.\d kn/);assert.match(ana.text('tripCompare'),/Fastest under way: .* kn/);
   ana.$('askTrip').click();assert.equal(ana.$('askForm').hidden,true,'Nothing can be sent without a key');ana.$('aiToAccount').click();assert.equal(ana.$('settingsPage').hidden,false);
   const key=v=>{ana.$('aiKey').value=v;ana.$('aiForm').requestSubmit()};
   key('hello');assert.match(ana.text('aiNote'),/does not look like/);key('sk-wrong-0123456789abc');await until('refused key',()=>/did not accept/.test(ana.text('aiNote')));assert.doesNotMatch(store.getItem(slot)||'',/sk-wrong/);
   key('sk-synthetic-0123456789');await until('key works',()=>/The key works/.test(ana.text('aiNote')));
   assert.equal(ana.$('aiKey').value,'');assert.equal(ana.$('aiKeyTail').textContent,'Key ending in 6789, kept in this browser');assert.equal(ana.$('aiModel').value,'claude-opus-5-5');
   ana.$('aiModel').value='claude-haiku-5-5';ana.$('aiModel').onchange();
-  ana.$('overviewTab').click();await until('trip again',()=>!ana.$('tripAsk').hidden);ana.$('askTrip').click();assert.equal(ana.$('askAi').disabled,true,'The analysis starts by itself');
+  win(ana).eval('showOverview(true)');await until('trip again',()=>!ana.$('tripAsk').hidden);ana.$('askTrip').click();assert.equal(ana.$('askAi').disabled,true,'The analysis starts by itself');
   assert.match(ana.text('aiUsing'),/Anthropic · Claude Haiku 5.5/);assert.doesNotMatch(ana.text('aiSent'),/Masca|Training|Ana|28\.|-16/,'Figures only');assert.match(ana.text('aiSent'),/distance_nm/);
   ana.$('aiPlaces').checked=true;ana.$('aiPlaces').onchange();assert.match(ana.text('aiSent'),/Bavaria C42/);
   await until('answer',()=>/Demo answer/.test(ana.text('aiTalk')));assert.equal(ana.$('aiTalk').querySelectorAll('li').length,2);assert.equal(ana.$('aiTalk').querySelector('b'),null);

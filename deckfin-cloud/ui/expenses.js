@@ -69,8 +69,12 @@ const Expenses=(()=>{
     const s=room.expenses.self,box=$('expenseSelf');box.hidden=!s?.choices.length;box.classList.toggle('ask',!!s?.ask);
     if(box.hidden)return;
     const pick=$('expenseMe');
-    pick.replaceChildren(...(s.ask?[new Option('Choose…','?')]:[]),...s.choices.map(c=>new Option(c.name,c.id)),new Option('I am not on the list',''));
-    pick.value=s.ask?'?':s.chosen;
+    pick.replaceChildren(...(s.ask?[new Option('Choose your name…','?')]:[]),...s.choices.map(c=>new Option(c.name,c.id)),new Option('I am not on the list',''));
+    // The trip often knows the name already. Then one tap confirms it.
+    const known=(room.availability?.find(p=>p.mine)?.name||(room.access==='owner'?room.ownerName:'')||'').trim().toLowerCase(),guess=s.ask&&s.choices.find(c=>c.name.trim().toLowerCase()===known);
+    pick.value=s.ask?guess?guess.id:'?':s.chosen;
+    $('expenseAsk').textContent=!s.ask?'You are':guess?'Is this you?':'Choose your name to start';
+    $('expenseSelfSave').hidden=!guess;$('expenseSelfSave').onclick=()=>pick.onchange();
     pick.onchange=()=>{if(pick.value!=='?')write('expense-self',{person:pick.value},'Saved.')};
   }
   function draw(){

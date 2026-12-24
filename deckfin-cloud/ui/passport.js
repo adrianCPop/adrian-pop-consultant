@@ -109,7 +109,7 @@ const Passport=(()=>{
     if(!data||$('passportPage').hidden)return;
     const legs=data.legs,t=totals(legs),ports=stops(legs,data.places),named=ports.filter(p=>p.place);
     $('passportName').textContent=data.name||'Your sailing story';
-    Logbook.tiles($('passportTotals'));
+    Logbook.line($('passportTotals'));
     const trips_=Logbook.trips(legs).filter(t=>t.miles>0).slice(0,10).map(t=>({name:t.title,start:Date.parse(t.start),end:Date.parse(t.end),miles:t.miles}));
     $('stamps').replaceChildren(...trips_.map(stamp));$('stamps').hidden=!trips_.length;
     const r=records(legs),items=[['Longest passage',r.longest,l=>nm(passageNM(l))],['Longest time at sea',r.time,l=>time(l.elapsed)],['Highest GPS speed',r.fastest,l=>l.peak.toFixed(1)+' kn'],['Longest night',r.night,l=>time(l.nightMs)]];
@@ -137,7 +137,7 @@ const Passport=(()=>{
       row.append(text,edit);return row;
     }));
     const rowsForGoals=logRows(legs),progress=DeckLog.progress(rowsForGoals);
-    Logbook.ymTable($('ymMileage'),progress);
+    Logbook.ymTable($('ymMileage'));
     const held=DeckLog.tidalReview(legs.filter(l=>l.past&&!only(l)&&l.aboard&&!l.counts&&l.log?.tidal)
       .map(l=>({...l.log,date:l.date,confirmed:true}))).declared;
     if($('confirmLengths'))$('confirmLengths').hidden=!unknownLengths().length;
@@ -153,7 +153,8 @@ const Passport=(()=>{
     if($('passportTides'))$('passportTides').textContent=DeckLog.explain(rowsForGoals)+(held?' · Another '+Number(held.toFixed(2))+' tidal NM held for overlapping dates. Review the matching voyages below.':'');
     $('passportGoals').replaceChildren(...DeckLog.goals.map(([name,key,max])=>{
       const cell=el('div',''),bar=el('progress','');bar.max=max;bar.value=progress[key];bar.setAttribute('aria-label',name);
-      cell.append(el('small',name),el('b',Number(progress[key].toFixed(2))+' / '+max),bar);return cell;
+      const n=el('b',String(Number(progress[key].toFixed(2)))),left=Number((max-progress[key]).toFixed(key==='miles'||key==='tidal'?0:2));n.append(el('em',' / '+max));
+      cell.append(el('small',name),n,bar,el('span',left>0?left.toLocaleString('en-US')+' to go':'Done','toGo'));return cell;
     }));
     if(!fitted&&legs.some(l=>l.line.length)){fitMap();fitted=true}
     map();paper(t,progress);

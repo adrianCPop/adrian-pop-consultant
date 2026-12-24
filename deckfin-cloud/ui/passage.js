@@ -217,6 +217,7 @@ const Passage=(()=>{
     };
     if($('boatCrew'))$('boatCrew').onclick=()=>{
       document.querySelector('[data-panel="seaLog"]').click();
+      if(!viewing)editing(true);
       if(!$('tripEditor').hidden)$('tripEditor').open=true;
       $('seaLog').scrollIntoView({block:'start'});
     };
@@ -459,9 +460,20 @@ const Passage=(()=>{
     $('syncLog').hidden=!n;$('syncLog').textContent='Sync local entries ('+n+')';
     $('logScope').textContent=viewing?'Read only · Shared passage log, including private notes and crew.':isLocal()?'Local review · Entries stay in this browser.':'Saved with this voyage in your account. Account viewers can read the entire entry, including crew and notes.';
     $('logMsg').textContent=viewing?(row?'Saved entry':'No entry saved for this voyage.'):recorded?(row?'Saved entry':'Review GPS mileage and enter eligible days manually.'):'Practice entry. Only GPX and device voyages can count toward your targets.';
-    showProgress();
+    showProgress();editing(!row&&!viewing);
+  }
+  // What is saved for this voyage, to read. Edit opens the form.
+  function editing(on){$('logForm').toggleAttribute('data-open',on);$('editLog').hidden=on||!!viewing}
+  function logView(){
+    const r=book.get(logKey()),box=$('logView');box.replaceChildren();
+    if(!r){if(viewing)box.append(el('p','No entry saved for this voyage.','hint'));return}
+    const facts=[['Boat',[r.boat,r.boatModel,r.boatLength?r.boatLength+' m':'',r.registration].filter(Boolean).join(' · ')],['Crew',r.crew.map(m=>m.name+(m.role&&m.role!=='Crew'?' ('+m.role.toLowerCase()+')':'')).join(', ')],['My role',r.role],['Route',[r.from,r.to].filter(Boolean).join(' to ')],['Date',r.date],
+      ['Logged',r.miles+' NM'+(r.planned?' · '+r.planned+' NM planned':'')],['Sea days',String(r.days)],['Counts as',[r.confirmed?'Yachtmaster Sail':'',r.tidal?'tidal':'',r.overnight?'overnight':'',r.small?'under 24 m':''].filter(Boolean).join(' · ')||'Not counted yet'],['Moment',[r.crewMood,r.crewMoment].filter(Boolean).join(' · ')],['Notes',r.notes]];
+    const list=el('dl','','facts');for(const [k,v] of facts)if(v){const row=el('div','');row.append(el('dt',k),el('dd',v));list.append(row)}
+    box.append(list);
   }
   function showProgress(){
+    logView();
     const saved=book.get(logKey());
     $('aboard').hidden=!saved?.boat;
     $('aboard').textContent=saved?[saved.sailingTrip?.name,saved.boat,saved.boatModel,saved.boatLength?saved.boatLength+' m':'',saved.crew.length?saved.crew.length+' crew':''].filter(Boolean).join(' · '):'';
@@ -529,9 +541,10 @@ const Passage=(()=>{
           e.target.inert=true;
           try{await saveLegs(key,row)}finally{e.target.inert=false}
         }
-        showProgress();
+        showProgress();if(!e.target.dataset.dirty)editing(false);
       }catch(err){$('logMsg').textContent=err.message}
     };
+    $('editLog').onclick=()=>{editing(true);$('logForm').elements.boat.focus({preventScroll:true})};
     $('backupLog').onclick=()=>download('deckfin-log.json','application/json',serialize());
     async function merge(incoming){
       if(viewing||writing)return;
@@ -554,5 +567,5 @@ const Passage=(()=>{
       }catch(err){$('logMsg').textContent=err.message}finally{e.target.value=''}
     };
   }
-  return {sky:()=>sky,windFor,mount,repaint:drawPolar,open,tick,sync,groupOf,logOf,updateInvites,store,tripKey,boatFields,applyBoat,loadLog,showProgress};
+  return {sky:()=>sky,marks:()=>events.filter(e=>e.type!=='stop').map(e=>e.index),windFor,mount,repaint:drawPolar,open,tick,sync,groupOf,logOf,updateInvites,store,tripKey,boatFields,applyBoat,loadLog,showProgress};
 })();

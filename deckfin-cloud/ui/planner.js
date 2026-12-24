@@ -27,18 +27,26 @@ const Planner=(()=>{
     if(today<=b)return {text:'Under way',state:'now'};
     return {text:'Ended · add the voyage',state:'past'};
   }
+  // "191 days to go" on the picture of a trip.
+  function badge(node,w){
+    const n=/^In (\d+) days$/.exec(w.text);node.dataset.state=w.state;
+    node.replaceChildren(...(n?[el('b',n[1]),' days to go']:[w.text]));return node;
+  }
+  function readyLine(items,box){
+    const done=items.filter(x=>x.done).length,bar=el('span','','readyBar'),fill=el('i','');
+    fill.style.width=Math.round(done/items.length*100)+'%';bar.append(fill);
+    box.replaceChildren(bar,el('span',done+' of '+items.length+' ready'));return box;
+  }
   const ready=new Map();
-  async function readiness(plan,box){
+  async function readiness(plan,box,art){
     const key=plan.id+':'+plan.version;
-    if(!ready.has(key))ready.set(key,api('adventure?'+new URLSearchParams({id:plan.id})).then(a=>a.prepare||[]).catch(()=>{ready.delete(key);return null}));
-    const items=await ready.get(key);
-    if(!items){if(box.isConnected)box.replaceChildren();return}
+    if(!ready.has(key))ready.set(key,api('adventure?'+new URLSearchParams({id:plan.id})).catch(()=>{ready.delete(key);return null}));
+    const r=await ready.get(key),items=r?.prepare||[];
     if(!box.isConnected)return;
-    const done=items.filter(x=>x.done).length;
-    box.replaceChildren();
+    if(!r){box.replaceChildren();return}
+    Shell.cover(art,r);box.replaceChildren();
     if(!items.length){box.append(el('span','Nothing to prepare yet'));return}
-    const bar=el('div','','readyBar'),fill=el('i','');fill.style.width=Math.round(done/items.length*100)+'%';bar.append(fill);
-    box.append(bar,el('span',done+' of '+items.length+' ready'));
+    readyLine(items,box);
   }
   let drawn='';
   function render(force=false){
@@ -52,9 +60,9 @@ const Planner=(()=>{
       const r=plan.row,card=el('article','','planCard'),w=when(r);
       card.dataset.state=w.state;
       const dates=!r.start&&r.end?'Until '+fmt.format(Date.parse(r.end)):r.start&&r.end?(r.start===r.end?fmt.format(Date.parse(r.start)):fmt.formatRange(Date.parse(r.start),Date.parse(r.end))):r.start?fmt.format(Date.parse(r.start)):'';
-      const meta=[r.boat,r.crew.length?r.crew.length+' aboard':''].filter(Boolean).join(' · ');
-      const top=el('div','','planTop');top.append(el('span',w.text,'planWhen'),el('small',dates));
-      const route=[r.from,r.to].filter(Boolean).join(' → ');
+      const names=r.crew.map(m=>m.name),meta=[r.boat,names.length>3?names.slice(0,2).join(', ')+' and '+(names.length-2)+' more':names.join(', ')].filter(Boolean).join(' · ');
+      const top=button('',()=>Shell.trip(plan.id));top.className='planArt';top.tabIndex=-1;top.setAttribute('aria-hidden','true');top.append(Scene.of(r.name),badge(el('span','','planWhen'),w));
+      const route=[r.from,r.to].filter(Boolean).join(' to ');
       const status=el('div','','planReady');status.append(el('span','…'));
       const main=el('div','','actions planMain');
       const prep=button('Prepare',()=>Shell.trip(plan.id,'prepare'));prep.className='preparePlan primary';
@@ -67,9 +75,11 @@ const Planner=(()=>{
       list.append(add,edit,copy);
       if(w.state==='past'||w.state==='now')main.append(add);
       const name=button(r.name,()=>Shell.trip(plan.id));name.className='planOpen';const title=el('h3','');title.append(name);
-      card.append(top,title,route?el('p',route,'planRoute'):'',el('p',meta,'hint'),status,main,more);
+      const lines=el('div','','planLines'),body=el('div','','planBody');
+      for(const t of [[dates,route].filter(Boolean).join(' · '),meta])if(t)lines.append(el('p',t));
+      body.append(title,lines,status,main,more);card.append(top,body);
       $('planList').append(card);
-      readiness(plan,status);
+      readiness(plan,status,top);
     }
   }
   function accept(snapshot){
@@ -213,6 +223,6 @@ const Planner=(()=>{
     };
     form().onsubmit=submit;
   }
-  return {mount,open,acts,list:()=>enabled?plans:[],invites,accept,available:()=>enabled,render:()=>{if($('planDialog')&&enabled)render()},forget:()=>{ready.clear();if($('planDialog')&&enabled)render(true)},when};
+  return {mount,open,acts,badge,ready:readyLine,list:()=>enabled?plans:[],invites,accept,available:()=>enabled,render:()=>{if($('planDialog')&&enabled)render()},forget:()=>{ready.clear();if($('planDialog')&&enabled)render(true)},when};
 })();
 if(typeof module!=='undefined')module.exports=Planner;

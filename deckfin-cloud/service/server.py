@@ -199,10 +199,10 @@ class H(BaseHTTPRequestHandler):
   if self.headers.get_content_type()!='application/json':self.err(415,'JSON required');return
   size=int(self.headers.get('Content-Length',0))
   # Nobody unknown gets to fill memory. Look at the size and the session first.
-  if not 0<size<=(SMALL_BODY if action in ('login','register','logout') else 2_000_000):self.refuse(413,'Invalid request size');return
+  if not 0<size<=(SMALL_BODY if action in ('login','register','logout','invitation') else 2_000_000):self.refuse(413,'Invalid request size');return
   if action=='ingest':
    if not self.headers.get('Authorization','').startswith('Bearer '):self.refuse(401,'Device token required');return
-  elif action not in ('login','register','logout'):
+  elif action not in ('login','register','logout','invitation'):
    with db() as c:known=self.user(c)
    if not known:self.refuse(401,'Sign in required');return
   data=json.loads(self.rfile.read(size))
@@ -215,6 +215,13 @@ class H(BaseHTTPRequestHandler):
    if not u:self.err(401,'Sign in required');return
    if action=='weather':self.send(*weather.handle(sys.modules[__name__],u,data));return
    self.send(*ai.handle(sys.modules[__name__],u,action,data));return
+  if action=='invitation':
+   # The page behind an invitation link, before there is an account. The token is as long as a password hash, so this cannot be guessed.
+   if not rate('invitation:'+(self.headers.get('X-Real-IP') or '')[:64],60 if not self.headers.get('X-Real-IP') else 30,300):self.err(429,'Too many attempts. Try again in a few minutes.');return
+   with db() as c:
+    try:self.send(200,adventures.invitation(c,data.get('invite')))
+    except adventures.Refused as e:self.err(e.status,str(e))
+   return
   with db() as c:
    u=self.user(c)
    if action in ('login','register'):

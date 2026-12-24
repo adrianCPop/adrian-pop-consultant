@@ -241,3 +241,23 @@ After the trip got its own pages, photos could only be added under the form in M
 **Date** 2026-12-21
 
 EMODnet's prettiest tiles carry no figures, its colourful ones hide the coast, and its lines turn into a white band below zoom 7. Only drawing the candidates over the real base map in several places and zooms showed that relief multiplied into it, with lines on top, was the useful one. Write down what the data leaves out as well: its first line is at 50 m, exactly where a skipper starts to care. And a new control must be optional for the script, because during a release the new script can meet the previous page.
+
+### FINDING-32: One limit per address is not a limit per person
+**Date** 2026-12-24
+
+Behind nginx every visitor can look like one address, and a shared address can hold a whole crew. Count failed sign-ins per account as well as per visitor, take the visitor from a header that only the proxy can set, and answer the same for an account that does not exist.
+
+### FINDING-33: A rule written in two languages drifts
+**Date** 2026-12-24
+
+The browser and the service both decide which GPS miles are plausible. They disagreed, so the same voyage had two lengths. Test both against the same tracks, and store the version of the rule beside a stored measurement so that it is worked out again when the rule changes.
+
+### FINDING-34: What exists only on the server is lost at the next rebuild
+**Date** 2026-12-24
+
+The Deckfin route lived only in the running nginx container. A rebuild of the website would have removed it. Production configuration belongs in the repository, and a backup on the same machine as the data is not a backup.
+
+### FINDING-35: Style after structure, and look at every page
+**Date** 2026-12-24
+
+The redesign is one layer, `look.css`, after the old stylesheet, and `build.py` joins the two. That kept every feature and its tests. Tests passed while empty round buttons, an oval ring and a label the colour of its background were on the screen: jsdom draws nothing. Capture each page, dialog and role in light, dark, phone and desktop, and look. Ask one question once, where it arises (the day of undated photos, your name in the expenses), instead of leaving a repair for later.

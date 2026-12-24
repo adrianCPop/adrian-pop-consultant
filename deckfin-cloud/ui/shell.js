@@ -1,7 +1,7 @@
 'use strict';
 // Where you are: the list of trips, one trip, one leg, the logbook, the passport or the settings.
 const Shell=(()=>{
-  let section='journey',leg='charts',settings=false,opened=null,restoring=false,last='';
+  let section='journey',leg='analysis',settings=false,opened=null,restoring=false,last='';
   const day=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
   // Someone's whole account and the offline archive have no shared room: a map and a list of legs instead.
   const plain=()=>!!archive||!!viewing&&!viewing.adventure;
@@ -16,8 +16,9 @@ const Shell=(()=>{
     for(const [id,on] of [['overviewTab',['trips','trip','leg']],['logbookTab',['logbook']],['passportTab',['passport']],['accountTab',['settings']]])$(id).setAttribute('aria-pressed',String(on.includes(now)));
     const group=now==='leg'&&current&&!viewing?Passage.groupOf(current):null;
     $('goBack').hidden=!(now==='leg'||now==='trip'&&(!viewing?.adventure||!!user));
-    $('goBack').textContent='‹ '+(now==='leg'?viewing?.adventure?viewing.name:group?.name||'Trips':'Trips');
-    if(now==='leg')legTabs();
+    const up=now==='leg'?viewing?.adventure?viewing.name:group?.name||'Trips':'Trips';
+    $('goBack').replaceChildren(Icon.of('back'),el('span',up));$('goBack').title='Back to '+up;
+    if(now==='leg'){legTabs();chips()}
     const state={page:now,trip:now==='trip'?tripId():null,leg:now==='leg'&&current?[current.source,current.trip]:null},key=JSON.stringify(state);
     if(quiet||key===last)return;
     if(last)BigMap.close(false); // Another page: its map goes with it.
@@ -63,6 +64,13 @@ const Shell=(()=>{
     }catch(err){msg(err)}finally{restoring=false}
   });
 
+  // The other legs of the same trip, one tap away.
+  function chips(){
+    const id=viewing?.adventure||(current&&Passage.groupOf(current)?.id),legs=id?trips.filter(t=>viewing?.adventure||Passage.groupOf(t)?.id===id).sort((a,b)=>a.latest-b.latest):[];
+    $('legChips').hidden=!legs.length;
+    $('legChips').replaceChildren(...legs.map((t,i)=>{const b=button('Leg '+(i+1),()=>voyage(t)),on=!!same(t,current);b.setAttribute('aria-pressed',String(on));b.title=label(t).title;return b}),...(legs.length?[button('Whole trip',back)]:[]));
+  }
+
   // Trip page -------------------------------------------------------------------
   function show(name){
     section=name;$('overview').dataset.section=name;
@@ -80,7 +88,8 @@ const Shell=(()=>{
     if(ahead&&section==='memories')section='prepare';
     show(section);Route.load(r);Expenses.row(r);
     const w=ahead?Planner.when({start:r.planned.start,end:r.planned.end}):null;
-    $('roomWhen').hidden=!w;if(w){$('roomWhen').textContent=w.text;$('roomWhen').dataset.state=w.state}
+    $('roomWhen').hidden=!w;if(w)Planner.badge($('roomWhen'),w);
+    if($('roomScene').dataset.of!==r.name){$('roomScene').dataset.of=r.name;$('roomScene').replaceChildren(Scene.of(r.name))}
     people(r);Prepare.hub(r,$('prepareHub'));
     const acts=Planner.acts(r.id)||Adventures.acts.get(r.id);
     for(const [id,act] of [['moreGpx','gpx'],['moreEdit','edit'],['moreCopy','copy']]){$(id).hidden=!acts?.[act];$(id).onclick=()=>Promise.resolve(acts[act]()).catch(msg)}
@@ -107,33 +116,52 @@ const Shell=(()=>{
 
   // Trips -----------------------------------------------------------------------
   const art=new Map();
+  const picture=r=>{
+    const img=el('img','');img.alt='';img.loading='lazy';img.src='api/photo?'+new URLSearchParams({id:r.cover,size:'full'});
+    if(r.coverPosition)img.style.objectPosition=r.coverPosition.map(v=>v+'%').join(' ');return img;
+  };
+  // The photo the crew chose takes the place of the drawing.
+  const cover=(box,r)=>{if(r.cover)box.querySelector('.scene_')?.replaceWith(picture(r))};
   // The shape of the route, for a trip without a cover photo.
   function sketch(legs){
     const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),paths=legs.map(l=>l.points.filter((_,i,a)=>i%Math.ceil(a.length/60)===0||i===a.length-1).map(p=>proj(p.lat,p.lon)));
     const all=paths.flat(),x=all.map(p=>p[0]),y=all.map(p=>p[1]),l=Math.min(...x),t=Math.min(...y),size=Math.max(Math.max(...x)-l,(Math.max(...y)-t)*2,1e-7);
-    svg.setAttribute('viewBox','-8 -8 116 66');svg.setAttribute('aria-hidden','true');
+    svg.setAttribute('viewBox','-8 -8 116 66');svg.setAttribute('class','sketch');svg.setAttribute('aria-hidden','true');
     const dx=(size-(Math.max(...x)-l))/2,dy=(size/2-(Math.max(...y)-t))/2;
-    paths.forEach((p,i)=>{
+    paths.forEach(p=>{
       const n=document.createElementNS(ns,'polyline');
       n.setAttribute('points',p.map(([a,b])=>((a-l+dx)/size*100).toFixed(1)+','+((b-t+dy)/size*100).toFixed(1)).join(' '));
-      n.setAttribute('stroke',routeColor(i));svg.append(n);
+      svg.append(n);
     });
     return svg;
   }
-  async function dress(id,tile,facts){
-    if(!art.has(id))art.set(id,api('adventure?'+new URLSearchParams({id})).catch(()=>{art.delete(id);return null}));
-    const r=await art.get(id);if(!r||!tile.isConnected)return;
-    if(r.cover){
-      const img=el('img','');img.alt='';img.loading='lazy';img.src='api/photo?'+new URLSearchParams({id:r.cover,size:'full'});
-      if(r.coverPosition)img.style.objectPosition=r.coverPosition.map(v=>v+'%').join(' ');
-      tile.querySelector('.tileArt').replaceChildren(img);
-    }
-    facts(r);
+  function read(id,owner=null){
+    const key=owner?owner+' '+id:id;
+    if(!art.has(key))art.set(key,api('adventure?'+new URLSearchParams({...(owner?{owner}:{}),id})).catch(()=>{art.delete(key);return null}));
+    return art.get(key);
+  }
+  async function dress(id,tile,facts,owner=null){
+    const r=await read(id,owner);if(!r||!tile.isConnected)return;
+    cover(tile.querySelector('.tileArt'),r);facts(r);
   }
   const plural=(n,one)=>n+' '+one+(n===1?'':'s');
   function tile(name,when,info,open){
     const b=button('',open);b.className='tripTile';
-    b.append(el('span','','tileArt'),el('strong',name),el('span',when,'tileWhen'),el('small',info));return b;
+    const top=el('span','','tileArt');top.append(Scene.of(name));
+    b.append(top,el('strong',name),el('span',when,'tileWhen'),el('small',info));return b;
+  }
+  // A trip someone shared: the same card as your own, with who shared it.
+  function sharedTile(a){
+    const dates=a.start?a.end&&a.end!==a.start?day.formatRange(Date.parse(a.start),Date.parse(a.end)):day.format(Date.parse(a.start)):'';
+    const t=tile(a.name,dates,'',()=>{location.assign(location.pathname+'?view='+encodeURIComponent(Together.viewKey(a)))}),by=el('span','Shared by '+a.ownerName+(a.access==='guest'?' · you can look':''),'tileBy');
+    if(!dates)t.querySelector('.tileWhen').remove();t.querySelector('small').replaceChildren(by);
+    if(a.planned){const badge=el('span','','planWhen');Planner.badge(badge,Planner.when({start:a.start,end:a.end}));t.querySelector('.tileArt').append(badge)}
+    dress(a.id,t,r=>{
+      const legs=r.legs.length+r.manual.length;
+      if(legs)t.querySelector('small').append(' · '+plural(legs,'leg'));
+      if(a.planned&&r.prepare?.length)t.append(Planner.ready(r.prepare,el('span','','readyLine')));
+    },a.owner).catch(()=>{});
+    return t;
   }
   function list(rows){
     if(!$('tripGrid')||page()!=='trips')return;
@@ -146,28 +174,28 @@ const Shell=(()=>{
     const sorted=[...groups].map(([id,legs])=>[id,legs.sort((a,b)=>a.points[0].ts-b.points[0].ts)]).sort((a,b)=>b[1][0].points[0].ts-a[1][0].points[0].ts);
     $('tripGrid').replaceChildren(...sorted.map(([id,legs])=>{
       const a=legs[0].points[0].ts,b=Math.max(...legs.map(l=>l.points.at(-1).ts)),gps=legs.reduce((s,l)=>s+l.miles,0),boat=legs[0].log.boat;
-      const text=(n,miles)=>[plural(n,'leg'),miles.toFixed(0)+' NM',boat].filter(Boolean).join(' · ');
-      const t=tile(legs[0].log.sailingTrip.name,date(a)===date(b)?day.format(a):day.formatRange(a,b),text(legs.length,gps),()=>trip(id));
+      const text=n=>[plural(n,'leg'),boat].filter(Boolean).join(' · '),total=el('span','','tileMiles'),miles=n=>total.replaceChildren(el('b',n.toFixed(0)),'NM');
+      const t=tile(legs[0].log.sailingTrip.name,date(a)===date(b)?day.format(a):day.formatRange(a,b),text(legs.length),()=>trip(id));miles(gps);t.append(total);
       t.dataset.trip=id;t.querySelector('.tileArt').append(sketch(legs));
-      if(!plain())dress(id,t,r=>{t.querySelector('small').textContent=text(r.legs.length+r.manual.length,gps+r.manual.reduce((s,l)=>s+l.miles,0))}).catch(()=>{});
+      if(!plain())dress(id,t,r=>{t.querySelector('small').textContent=text(r.legs.length+r.manual.length);miles(gps+r.manual.reduce((s,l)=>s+l.miles,0))}).catch(()=>{});
       return t;
     }));
     $('sailedHead').hidden=!sorted.length;
     const shared=viewing||archive?[]:user?.adventures||[];
-    $('sharedTrips').hidden=!shared.length;
-    $('sharedGrid').replaceChildren(...shared.map(a=>{
-      const t=tile(a.name,'Shared by '+a.ownerName,a.access==='guest'?'You can look':'You are in the crew',()=>{location.assign(location.pathname+'?view='+encodeURIComponent(Together.viewKey(a)))});
-      t.querySelector('.tileArt').append(Icon.of('boat'));return t;
-    }));
+    const cards=shared.map(a=>({a,node:sharedTile(a)})),put=(want,box)=>{
+      const list=cards.filter(x=>!!x.a.planned===want).sort((x,y)=>want?(x.a.start||'9').localeCompare(y.a.start||'9'):(y.a.start||'').localeCompare(x.a.start||''));
+      $(box).replaceChildren(...list.map(x=>x.node));return list.length;
+    };
+    $('sharedPlans').hidden=!put(true,'sharedAhead');$('sharedTrips').hidden=!put(false,'sharedGrid');
     // Samples and simulations never count, but they can still be opened.
     const samples=[...trips.filter(t=>!['GPX','Device'].includes(label(t).kind)),...(localRecord?[localRecord]:[])];
     $('singleTrips').hidden=!single.length&&!samples.length;
     $('singleList').replaceChildren(...single.sort((a,b)=>b.points[0].ts-a.points[0].ts).map(l=>{
       const b=button('',()=>voyage(l.trip));b.className='singleRow';
-      b.append(el('strong',label(l.trip).title),el('small',day.format(l.points[0].ts)+' · '+l.miles.toFixed(2)+' NM'),el('span','›'));return b;
+      b.append(el('strong',label(l.trip).title),el('small',day.format(l.points[0].ts)+' · '+l.miles.toFixed(2)+' NM'),Icon.of('next'));return b;
     }),...samples.map(t=>{
       const b=button('',()=>voyage(t));b.className='singleRow';
-      b.append(el('strong',label(t).title),el('small',t===localRecord?'Only on this device, until you close the page':label(t).kind+' · not counted'),el('span','›'));return b;
+      b.append(el('strong',label(t).title),el('small',t===localRecord?'Only on this device, until you close the page':label(t).kind+' · not counted'),Icon.of('next'));return b;
     }));
     $('firstTrip').hidden=!!(sorted.length||shared.length||single.length||samples.length||viewing||archive||Planner.acts());
     $('paperTrips').hidden=plain();
@@ -185,7 +213,7 @@ const Shell=(()=>{
   function legTabs(){
     const has={moments:!$('debrief').hidden||!$('legPhotos').hidden,details:!document.querySelector('[data-panel="seaLog"]').hidden};
     for(const b of $('legTabs').children)b.hidden=has[b.dataset.leg]===false;
-    if(has[leg]===false)legTab('charts');
+    if(has[leg]===false)legTab('analysis');
   }
 
   // Add -------------------------------------------------------------------------
@@ -233,5 +261,5 @@ const Shell=(()=>{
     $('replayView').dataset.leg=leg;$('overview').dataset.section=section;
     document.addEventListener('click',e=>{for(const m of document.querySelectorAll('details.menu[open]'))if(!m.contains(e.target)||e.target.closest('.menu>div button'))m.open=false});
   }
-  return {mount,account,sync,settle,room,list,show,trip,home,voyage,leave,page,forget:id=>art.delete(id)};
+  return {mount,account,sync,settle,room,list,show,trip,home,voyage,leave,page,forget:id=>art.delete(id),cover};
 })();

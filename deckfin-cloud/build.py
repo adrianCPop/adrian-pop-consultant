@@ -11,11 +11,13 @@ def bundle(out):
     (out/'DeployDeckfinActivity.command').chmod(0o755)
     src=base/'ui'
     page=(src/'cloud.html').read_text()
-    modules=['icons.js','theme.js','activity.js','atlas.js','gpx.js','sailing.js','events.js','metrics.js','weather.js','card.js','log.js','passage.js','adventures.js','planner.js','exif.js','gallery.js','crew.js','debrief.js','cinema.js','prepare.js','expenses.js','route.js','ai.js','bigmap.js','shell.js','itinerary.js','pastlog.js','passport.js','logbook.js']
+    modules=['icons.js','theme.js','scene.js','activity.js','atlas.js','gpx.js','sailing.js','events.js','metrics.js','weather.js','card.js','log.js','passage.js','adventures.js','planner.js','exif.js','gallery.js','crew.js','debrief.js','cinema.js','prepare.js','expenses.js','route.js','ai.js','bigmap.js','shell.js','itinerary.js','pastlog.js','passport.js','logbook.js']
     for name in modules:
         page=page.replace(f'<script src="{name}"></script>','')
+    page=page.replace('<link rel="stylesheet" href="look.css">','')
     (ui/'cloud.html').write_text(page)
-    copyfile(src/'cloud.css',ui/'cloud.css')
+    # The design layer comes after the structure, in one file for the browser.
+    (ui/'cloud.css').write_text((src/'cloud.css').read_text()+'\n'+(src/'look.css').read_text())
     (ui/'cloud.js').write_text('\n;\n'.join((src/name).read_text() for name in modules+['cloud.js']))
     files=[out/n for n in ('patch.py','expected.sha','activity.sha','publish.sh','rollback.sh','ui/cloud.html','ui/cloud.css','ui/cloud.js')]
     (out/'SHA256SUMS').write_text(''.join(f'{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.relative_to(out)}\n' for f in files))

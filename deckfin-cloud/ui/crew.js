@@ -60,9 +60,11 @@ const Together=(()=>{
     const form=$('memoryForm');
     form.elements.body.value=m?.body||'';form.elements.leg.value=m?.leg||'';
     $('saveMemory').textContent=m?'Save changes':'Share memory';
-    $('cancelMemory').hidden=!m;$('roomMsg').textContent='';
+    $('roomMsg').textContent='';writing(!!m);
     if(m)form.elements.body.focus();
   }
+  // The form stays folded until someone has something to say.
+  function writing(on){$('memoryForm').toggleAttribute('data-open',on);$('newMemory').setAttribute('aria-expanded',String(on));$('newMemory').hidden=on||$('memoryForm').hidden}
   function draw(){
     const section=$('room');
     if(!room){Debrief.draw();Itinerary.draw();Passport.offer()}
@@ -76,26 +78,25 @@ const Together=(()=>{
     const guest=room.access==='guest',select=$('memoryForm').elements.leg,picked=select.value;
     $('roomTitle').textContent=room.name;
     $('roomMeta').textContent=room.access==='owner'
-      ?(room.members.length?room.members.filter(m=>m.status==='active').length+' with access · '+room.members.filter(m=>m.status!=='active').length+' pending':'Only you can see this trip. Invite the people who sailed it.')
+      ?(room.members.length?room.members.filter(m=>m.status==='active').length+' with access'+(room.members.some(m=>m.status!=='active')?' · '+room.members.filter(m=>m.status!=='active').length+' pending':''):'Only you can see this trip.')
       :'Shared by '+room.ownerName+(guest?' · View only':'');
     $('roomAccess').hidden=room.access!=='owner';
     // A plan has no voyage yet to remember. Memories and photos open once it is sailed.
     const ahead=!!room.planned&&!room.legs.length&&!room.manual.length;
-    $('memoryForm').hidden=$('heroPhotos').hidden=guest||ahead;
+    $('memoryForm').hidden=$('heroPhotos').hidden=$('addPhotos').hidden=guest||ahead;$('newMemory').hidden=guest||ahead||$('memoryForm').hasAttribute('data-open');
     select.replaceChildren(new Option('The whole trip',''),...room.legs.map(l=>new Option(label(l).title,l.leg)));
     select.value=[...select.options].some(o=>o.value===picked)?picked:'';
     $('memoryList').replaceChildren(...Gallery.timeline(room,memory));
     if(!room.memories.length&&!room.photos.length)$('memoryList').append(el('p',ahead?'Memories and photos open once you sail. Until then, get ready together in Prepare.':guest?'Nothing shared yet.':'Be the first to share a memory or a photo.','hint'));
     const first=room.legs[0],last=room.legs.at(-1),a=first?.start,b=last?.end;
     $('roomDates').textContent=a?(date(a)===date(b)?day.format(a):day.formatRange(a,b)):'';
-    const mine=(atlasData&&rowsOf(room))||[],total=Activity.overview(mine);
-    $('roomFacts').textContent=[room.boat,room.legs.length+room.manual.length+(room.legs.length+room.manual.length===1?' leg':' legs'),mine.length?Itinerary.totals().text+' · '+duration(total.elapsed)+(room.manual.length?' recorded':' at sea'):''].filter(Boolean).join(' · ');
+    $('roomFacts').textContent=[room.boat,room.legs.length+room.manual.length+(room.legs.length+room.manual.length===1?' leg':' legs')].filter(Boolean).join(' · ');
     // Still being planned: the dates and route of the plan, and nothing to replay yet.
     const plan=room.planned;
     $('relive').hidden=!!plan&&!room.legs.length&&!room.manual.length;
     if(plan&&!room.legs.length){
-      $('roomDates').textContent='Planned'+(plan.start?' · '+[plan.start,plan.end].filter(Boolean).map(d=>day.format(Date.parse(d))).join(' – '):'');
-      $('roomFacts').textContent=[room.boat,[plan.from,plan.to].filter(Boolean).join(' → ')].filter(Boolean).join(' · ');
+      $('roomDates').textContent=plan.start?plan.end&&plan.end!==plan.start?day.formatRange(Date.parse(plan.start),Date.parse(plan.end)):day.format(Date.parse(plan.start)):'Dates open';
+      $('roomFacts').textContent=[room.boat,[plan.from,plan.to].filter(Boolean).join(' to ')].filter(Boolean).join(' · ');
     }
     Gallery.cover();drawAtlas();Gallery.strip();Debrief.draw();Itinerary.draw();Passport.offer();
     if(views.hidden&&points.length){drawChart();drawMap()}
@@ -116,7 +117,7 @@ const Together=(()=>{
     const body=$('memoryForm').elements.body;
     if(room?.id!==next?.id){
       if(room&&!draft)drafts.set(room.id,body.value);
-      compose(null);body.value=drafts.get(next?.id)||'';
+      compose(null);body.value=drafts.get(next?.id)||'';if(body.value)writing(true);
     }
     room=next;shown='';
     if(!next)Gallery.clear();
@@ -210,7 +211,8 @@ const Together=(()=>{
       const group=el('optgroup','');group.label='From your other trips';
       managing.others.forEach((p,i)=>group.append(new Option(p.name+(p.email?' · '+p.email:''),'o'+i)));who.add(group);
     }
-    if(managing.named)$('accessForm').elements.ownerName.value=managing.ownerName;
+    // Asked once. After that everyone knows the owner by this name.
+    $('ownerNameLabel').hidden=!!managing.named;if(managing.named)$('accessForm').elements.ownerName.value=managing.ownerName;
     pick();
   }
   const picked=()=>{const v=$('accessForm').elements.who.value;return v===''?null:v[0]==='o'?managing.others[+v.slice(1)]:managing.people[+v]};
@@ -238,18 +240,18 @@ const Together=(()=>{
     const field=el('input','');field.readOnly=true;field.value=link;field.setAttribute('aria-label','Invitation link for '+details.name);
     const copy=el('button','Copy link');copy.type='button';copy.className='primary';
     copy.onclick=async()=>{
-      try{await navigator.clipboard.writeText(link);copy.textContent='Copied'}
+      try{await navigator.clipboard.writeText(link);Icon.on(copy,'check','Copied')}
       catch{field.select();copy.textContent='Copy the selected link'}
     };
     const actions=el('div','','actions');actions.append(copy);
     if(navigator.share){
-      const share=el('button','Send…');share.type='button';
+      const share=el('button','Share');share.type='button';
       share.onclick=()=>navigator.share({title:'Deckfin · '+managing.name,text:'Join our trip “'+managing.name+'” on Deckfin.',url:link}).catch(()=>{});
       actions.append(share);
     }
     out.replaceChildren(el('strong','Link for '+details.name),field,actions,
       el('p',user.role==='admin'?'Works once, for 24 hours. They can create an account or use the one they have.':'Works once, for 24 hours. They need an existing Deckfin account.','hint'));
-    out.scrollIntoView({block:'nearest'});
+    $('accessDialog').scrollTo?.({top:0,behavior:'smooth'});copy.focus({preventScroll:true});
   }
   async function submit(e){
     e.preventDefault();
@@ -301,7 +303,7 @@ const Together=(()=>{
   function restoreDraft(){
     try{
       const [email,text]=JSON.parse(sessionStorage.getItem(DRAFT)||'[]');sessionStorage.removeItem(DRAFT);
-      if(email===user.email&&!$('memoryForm').elements.body.value)$('memoryForm').elements.body.value=text;
+      if(email===user.email&&!$('memoryForm').elements.body.value){$('memoryForm').elements.body.value=text;writing(true)}
     }catch{}
   }
   async function memories(){
@@ -313,7 +315,7 @@ const Together=(()=>{
   }
   function mount(){
     $('memoriesTab').onclick=()=>memories().catch(msg);
-    $('memoryForm').onsubmit=save;$('cancelMemory').onclick=()=>compose(null);
+    $('memoryForm').onsubmit=save;$('cancelMemory').onclick=()=>compose(null);$('newMemory').onclick=()=>{writing(true);$('memoryForm').elements.body.focus()};
     $('relive').onclick=()=>Cinema.open(room).catch(msg);
     $('roomAccess').onclick=()=>manage(room.id).catch(msg);
     $('accessForm').onsubmit=submit;$('accessForm').elements.who.onchange=pick;

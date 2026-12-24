@@ -32,22 +32,43 @@ const BigMap=(()=>{
       let tools=f.querySelector('.tools');if(!tools){tools=el('div','','tools');f.append(tools)}
       const b=el('button','','bigMap');b.type='button';Icon.on(b,'full');b.setAttribute('aria-label','Show the map full size');b.setAttribute('aria-pressed','false');
       b.onclick=()=>{if(open)close();else show(f)};tools.append(b);
+      // One button for what lies on the map. The choices stay out of the way until then.
+      const box=f.querySelector('.basemap');if(!box)continue;
+      const l=el('button','','layersButton');l.type='button';Icon.on(l,'layers');l.setAttribute('aria-label','Layers of the map');l.title='Layers';l.setAttribute('aria-expanded','false');
+      const layers=on=>{f.classList.toggle('layersOpen',on);l.setAttribute('aria-expanded',String(on))};
+      l.onclick=()=>layers(!f.classList.contains('layersOpen'));tools.prepend(l);
+      document.addEventListener('pointerdown',e=>{if(!box.contains(e.target)&&!l.contains(e.target))layers(false)});
+      f.addEventListener('keydown',e=>{if(e.key==='Escape'&&f.classList.contains('layersOpen')){e.stopPropagation();layers(false);l.focus()}});
     }
     document.addEventListener('keydown',e=>{if(e.key==='Escape'&&open&&!document.querySelector('dialog[open]')){e.preventDefault();close()}});
   }
-  // One finger or the mouse moves a map, two fingers zoom it in steps.
-  function hands(canvas,{pan,zoom,when=()=>true,up}){
-    const at=new Map();let spread=0;
+  // On a page one finger scrolls past the map and two move it. Full size, one finger is enough. A mouse always moves it.
+  const full=canvas=>!!open&&open.contains(canvas);
+  function share(canvas,holds=()=>false){
+    const stop=e=>{if(e.cancelable&&(e.touches.length>1||holds()))e.preventDefault()};
+    canvas.addEventListener('touchstart',stop,{passive:false});canvas.addEventListener('touchmove',stop,{passive:false});
+  }
+  const alone=(canvas,e)=>e.pointerType==='touch'&&!full(canvas);
+  function hint(canvas){
+    const f=canvas.parentElement;let n=f.querySelector('.twoFingers');
+    if(!n){n=el('div','Use two fingers to move the map','twoFingers');n.setAttribute('aria-hidden','true');f.append(n)}
+    n.classList.add('on');clearTimeout(n.timer);n.timer=setTimeout(()=>n.classList.remove('on'),1500);
+  }
+  function hands(canvas,{pan,zoom,up}){
+    const at=new Map();let spread=0,across=0;
     const wide=()=>{const [a,b]=[...at.values()];return Math.hypot(a[0]-b[0],a[1]-b[1])};
-    canvas.onpointerdown=e=>{if(e.button||!when())return;at.set(e.pointerId,[e.clientX,e.clientY]);canvas.setPointerCapture?.(e.pointerId);if(at.size===2)spread=wide()};
+    share(canvas);
+    canvas.onpointerdown=e=>{if(e.button)return;at.set(e.pointerId,[e.clientX,e.clientY]);across=0;canvas.setPointerCapture?.(e.pointerId);if(at.size===2)spread=wide()};
     canvas.onpointermove=e=>{
       const was=at.get(e.pointerId);if(!was)return;
       at.set(e.pointerId,[e.clientX,e.clientY]);
-      if(at.size===1)return pan(e.clientX-was[0],e.clientY-was[1]);
+      const dx=e.clientX-was[0],dy=e.clientY-was[1];
+      if(at.size===1){if(!alone(canvas,e))return pan(dx,dy);across+=dx;if(Math.abs(across)>16)hint(canvas);return}
       if(at.size>2)return;
+      pan(dx/2,dy/2);
       const now=wide();if(now>spread*1.45){spread=now;zoom(1)}else if(now<spread/1.45){spread=now;zoom(-1)}
     };
     canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{if(at.delete(e.pointerId)&&!at.size)up?.()};
   }
-  return {mount,close,stepped,hands,isOpen:id=>!!open&&(!id||open.id===id)};
+  return {mount,close,stepped,hands,share,alone,hint,isOpen:id=>!!open&&(!id||open.id===id)};
 })();

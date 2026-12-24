@@ -67,6 +67,7 @@ const {until,open,tiny,assert}=require('./ui_harness.cjs');
     // A friend registers through the link and sees only this adventure.
     const ana=await page({},'#'+link.split('#')[1]);
     await until('join form',()=>/Join the trip/.test(ana.text('authTitle')));
+    await until('who invites',()=>/Adrian invites you to Winter in the Canaries/.test(ana.$('auth').textContent));
     assert.equal(ana.$('authSwitch').hidden,false);
     await ana.auth('ana');
     await until('shared adventure',()=>ana.text('workspaceTitle')==='Winter in the Canaries'&&!ana.$('room').hidden&&ana.$('routes').querySelectorAll('.legLink').length===2);
@@ -96,7 +97,15 @@ const {until,open,tiny,assert}=require('./ui_harness.cjs');
     assert.match(ana.text('roomMsg'),/2 photos added/);assert.equal(ana.$('memoryList').querySelectorAll('.photoCard').length,2);
     await pick(photo(1));assert.match(ana.text('roomMsg'),/0 photos added. 1 already here/);
     assert.match(ana.text('memoryList'),/Date unknown/);
-    ana.$('memoryList').querySelector('.photoOpen').click();assert.equal(ana.$('photoView').open,true);
+    // The day is asked once, before sending. It gives a day, never an hour or a place.
+    ana.$('photoFiles').onchange({target:ana.$('photoFiles'),...Object.defineProperty(ana.$('photoFiles'),'files',{value:[photo(3)],configurable:true})&&{}});
+    await until('day asked',()=>ana.$('photoDialog').open&&!ana.$('whenLabel').hidden&&!ana.$('sendPhotos').disabled);
+    const when=ana.$('photoPick').elements.when;assert.deepEqual([...when.options].map(o=>o.value),['','2026-12-05','2026-12-06']);assert.match(when.options[1].text,/5 Dec · Morning Sail/);
+    when.value='2026-12-06';ana.$('photoPick').requestSubmit();await until('third sent',()=>ana.$('memoryList').querySelectorAll('.photoCard').length===3);
+    assert.match(ana.text('memoryList'),/Sunday, 6 December 2026Ana Test/);assert.doesNotMatch(ana.text('memoryList'),/12:00/);
+    ana.$('memoryList').querySelector('.photoCard').querySelector('.photoOpen').click();
+    assert.match(ana.text('viewMeta'),/day chosen by hand/);assert.doesNotMatch(ana.text('viewMeta'),/from the track|12:00/);ana.$('photoView').close();ana.$('photoView').open=false;
+    [...ana.$('memoryList').querySelectorAll('.photoOpen')].at(-1).click();assert.equal(ana.$('photoView').open,true);
     const edit=ana.$('photoForm').elements;
     edit.taken.value='2026-12-05T09:30:00';edit.caption.value='Dolphins';ana.$('photoForm').requestSubmit();
     await until('photo placed',()=>/from the track/.test(ana.text('viewMeta')));
@@ -108,7 +117,7 @@ const {until,open,tiny,assert}=require('./ui_harness.cjs');
     ana.$('showOnTrack').click();
     await until('replay at the photo',()=>!ana.$('replayView').hidden&&!ana.$('legPhotos').hidden&&/2026-12-05 · 09:30/.test(ana.text('timestamp')));
     assert.equal(ana.$('photoView').open,false);assert.equal(ana.$('legPhotos').children.length,1,'The undated photo has no place on the track');
-    ana.$('overviewTab').click();await until('overview again',()=>ana.$('routes').querySelectorAll('.legLink').length===2);
+    ana.$('dashboard').ownerDocument.defaultView.eval('showOverview(true)');await until('overview again',()=>ana.$('routes').querySelectorAll('.legLink').length===2);
     ana.$('routes').querySelector('.legLink').click();
     await until('replay',()=>!ana.$('replayView').hidden&&!ana.$('gpx').disabled);
 
@@ -187,7 +196,7 @@ const {until,open,tiny,assert}=require('./ui_harness.cjs');
     w.confirm=()=>false;open(false);await new Promise(r=>setTimeout(r,100));
     assert.equal(owner.$('logForm').elements.notes.value,'Unsaved','Another voyage does not replace unsaved details unasked');assert.equal(owner.$('logbookPage').hidden,false);
     w.confirm=()=>true;open(true);await until('own voyage opens in the logbook',()=>!owner.$('replayView').hidden&&!owner.$('seaLog').hidden&&owner.$('passport').hidden);
-    ana.$('overviewTab').click();guest.$('overviewTab').click();owner.$('overviewTab').click();
+    ana.$('dashboard').ownerDocument.defaultView.eval('showOverview(true)');guest.$('dashboard').ownerDocument.defaultView.eval('showOverview(true)');owner.$('overviewTab').click();
     await until('overviews',()=>[ana,guest,owner].every(p=>!p.$('overview').hidden&&p.$('passport').hidden&&!p.$('room').hidden));
 
     // Moderation and revocation.

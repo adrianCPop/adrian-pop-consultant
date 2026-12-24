@@ -30,14 +30,16 @@ const Route=(()=>{
 
   let room=null,points=[],speed=5,version=0,dirty=false,saving=false,home=null,level=5,middle=[.5,.4],grabbed=-1,fitted=false;
   let sky=null;const drafts=new Map(),fingers=new Map();
-  const canEdit=()=>room?.access==='owner';
+  // A saved route is only looked at until the owner asks to change it. An empty or unsaved one is open for it.
+  let editing=false;
+  const canEdit=()=>room?.access==='owner'&&(editing||dirty);
   const ahead=r=>!!r?.planned&&!r.legs.length&&!r.manual.length;
   const visible=()=>!!room&&ahead(room)&&!views.hidden&&views.dataset.section==='journey';
   const say=t=>{$('routeMsg').textContent=t instanceof Error?t.message:t};
   // The list of trips knows where the person last sailed: a better first view than the whole world.
   function near(rows){const l=rows.filter(r=>r.points.length).sort((a,b)=>b.points.at(-1).ts-a.points.at(-1).ts)[0];if(l)home=l.points.at(-1)}
   const shape=()=>JSON.stringify([points.map(p=>[p.lat,p.lon]),speed]);
-  function take(r){const kept=drafts.get(r.id),was=shape();points=(kept?.points||r.route?.points||[]).map(p=>({...p}));speed=kept?.speed||r.route?.speed||5;version=kept?kept.version:r.routeVersion||0;dirty=!!kept;if(was!==shape())stale()}
+  function take(r){const kept=drafts.get(r.id),was=shape();points=(kept?.points||r.route?.points||[]).map(p=>({...p}));speed=kept?.speed||r.route?.speed||5;version=kept?kept.version:r.routeVersion||0;dirty=!!kept;editing=room?.access==='owner'&&!points.length;if(was!==shape())stale()}
   function load(r){
     const fresh=room?.id!==r?.id;room=r;
     if(!r){sky=null;$('routeTable').replaceChildren();points=[];dirty=false;fingers.clear();grabbed=-1;$('routeDraft').hidden=true;$('routeList').replaceChildren();return}
@@ -46,14 +48,14 @@ const Route=(()=>{
     $('routeDraft').hidden=ahead(r)||!dirty;
     if(!ahead(r))return;
     if(fresh){sky=null;$('routeTable').replaceChildren();$('routeSky').textContent='';const d=r.planned.start;$('routeLeave').value=(d&&d>=new Date().toISOString().slice(0,10)?d:new Date(Date.now()+86400000).toISOString().slice(0,10))+'T08:00'}
-    const none=!canEdit()&&!points.length;
+    const none=r.access!=='owner'&&!points.length;
     $('routeEmpty').hidden=!none;$('routeEmpty').textContent=none?'The skipper has not planned a route yet.':'';
-    $('routeBody').hidden=none;$('routeHelp').hidden=$('routeAdd').hidden=!canEdit();
-    $('routeSpeed').disabled=!canEdit();
-    if(fresh)fitted=false;
+    $('routeBody').hidden=none;
+    if(fresh)fitted=false;modes();
     // An unsaved route is already on screen. Drawing it again would take the cursor from a name being typed.
     if(fresh||!dirty)render();
   }
+  function modes(){$('routeHelp').hidden=$('routeAdd').hidden=$('routeSpeed').disabled=!canEdit();$('routeEdit').hidden=room?.access!=='owner'||canEdit();$('routeMap').style.cursor=canEdit()?'crosshair':'grab'}
   // Longitudes that keep going, so a route over the date line is one line.
   function flat(list=points){let lon=list[0]?.lon;return list.map(p=>{lon+=activity.wrap(p.lon-lon);return proj(p.lat,lon)})}
   function fit(){
@@ -115,7 +117,7 @@ const Route=(()=>{
     const l=legs(points,speed),miles=l.reduce((s,x)=>s+x.miles,0);
     $('routeTotal').textContent=l.length?miles.toFixed(1)+' NM · about '+time(miles/speed):points.length?'One point. Add the next one.':'No points yet';
     [...$('routeList').children].forEach((li,i)=>{li.querySelector('.routeAt').textContent=show(points[i]);li.querySelector('.routeLeg').textContent=i?l[i-1].miles.toFixed(1)+' NM · '+String(Math.round(l[i-1].bearing)%360).padStart(3,'0')+'° true · '+time(l[i-1].hours):'Start'});
-    $('routeSave').hidden=$('routeDiscard').hidden=!dirty;
+    $('routeSave').hidden=$('routeDiscard').hidden=!dirty;modes();
   }
   function render(){
     if(document.activeElement!==$('routeSpeed'))$('routeSpeed').value=speed;
@@ -139,7 +141,7 @@ const Route=(()=>{
   function add(p,at=points.length){
     if(!p)return;
     if(points.length>=100)return say('Up to 100 points fit in a route.');
-    points.splice(at,0,{name:'',...p});touched();
+    points.splice(at,0,{name:'',...p});editing=true;touched();
   }
   // A tap on the line puts the point into that leg. Anywhere else it becomes the next one.
   function tapped(x,y){
@@ -150,12 +152,13 @@ const Route=(()=>{
     }
     add(where(x,y),to);
   }
+  function edit(){editing=true;say('');render();($('routeList').querySelector('input')||$('routeWhere')).focus({preventScroll:true})}
   async function save(){
     if(saving||!room)return;
     const id=room.id;saving=true;$('routeSection').inert=$('routeDraft').inert=true;
     try{
       const r=await api('route-save',{account:user.email,id,version,route:points.length?{points:points.map(p=>({name:p.name.trim(),lat:p.lat,lon:p.lon})),speed}:null});
-      drafts.delete(id);if(room?.id===id){dirty=false;load({...room,route:r.route,routeVersion:r.routeVersion});say('Route saved.')}
+      drafts.delete(id);if(room?.id===id){dirty=editing=false;load({...room,route:r.route,routeVersion:r.routeVersion});say('Route saved.')}
       // The page keeps the saved route even if reading the trip again fails.
       const held=Together.room();if(held?.id===id)Object.assign(held,{route:r.route,routeVersion:r.routeVersion});
       Planner.forget();Together.refresh(true).catch(msg);
@@ -166,7 +169,7 @@ const Route=(()=>{
     const id=room.id;$('routeSection').inert=$('routeDraft').inert=true;
     try{
       const r=await api('adventure?'+new URLSearchParams({id}));
-      drafts.delete(id);if(room?.id===id){dirty=false;load({...room,route:r.route,routeVersion:r.routeVersion});fit();draw();drawAtlas();say('')}
+      drafts.delete(id);if(room?.id===id){dirty=editing=false;load({...room,route:r.route,routeVersion:r.routeVersion});fit();draw();drawAtlas();say('')}
     }finally{$('routeSection').inert=$('routeDraft').inert=false}
   }
   const zoom=d=>{level=Math.max(1,Math.min(18,level+d));draw()};
@@ -188,12 +191,13 @@ const Route=(()=>{
     };
     c.onpointermove=e=>{
       if(!fingers.has(e.pointerId)||!start)return;
-      const p=spot(e);fingers.set(e.pointerId,p);
+      const p=spot(e),was=fingers.get(e.pointerId);fingers.set(e.pointerId,p);
       if(fingers.size>2)return;
-      if(fingers.size===2){const now=wide();if(now>spread*1.5){spread=now;zoom(1)}else if(now<spread/1.5){spread=now;zoom(-1)}return}
+      if(fingers.size===2){const {scale}=frame();middle=[middle[0]-(p[0]-was[0])/2/scale,Math.max(0,Math.min(1,middle[1]-(p[1]-was[1])/2/scale))];draw();const now=wide();if(now>spread*1.5){spread=now;zoom(1)}else if(now<spread/1.5){spread=now;zoom(-1)}return}
       if(!moved&&Math.hypot(p[0]-start.p[0],p[1]-start.p[1])<6)return;
       moved=true;
       if(grabbed>=0){Object.assign(points[grabbed],where(...p));facts();draw();return}
+      if(BigMap.alone(c,e)){if(Math.abs(p[0]-start.p[0])>16)BigMap.hint(c);return}
       const {scale}=frame();middle=[start.middle[0]-(p[0]-start.p[0])/scale,Math.max(0,Math.min(1,start.middle[1]-(p[1]-start.p[1])/scale))];draw();
     };
     const end=e=>{
@@ -203,6 +207,7 @@ const Route=(()=>{
       if(held>=0){if(moved)touched();else draw()}
       else if(!moved&&e.type==='pointerup'&&canEdit())tapped(...spot(e));
     };
+    BigMap.share(c,()=>grabbed>=0);$('routeEdit').onclick=edit;
     c.onpointerup=c.onpointercancel=c.onlostpointercapture=end;
     $('draftSave').onclick=()=>save().catch(msg);$('draftDiscard').onclick=()=>discard().catch(msg);
     $('routePlus').onclick=()=>zoom(1);$('routeMinus').onclick=()=>zoom(-1);$('routeFit').onclick=()=>{fit();draw()};

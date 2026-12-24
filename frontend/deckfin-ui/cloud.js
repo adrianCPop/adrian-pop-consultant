@@ -13,6 +13,8 @@ const Icon=(()=>{
     boat:'M3 17h18l-2.5 3.5h-13zM11 3v11H4.5zM13.5 6l5 8h-5z',heart:'M12 20S3.5 14.8 3.5 9A4.6 4.6 0 0 1 12 6.6 4.6 4.6 0 0 1 20.5 9c0 5.8-8.5 11-8.5 11',
     laugh:'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17M8.5 9v1M15.5 9v1M7.5 13.5h9a4.5 4.5 0 0 1-9 0',
     whale:'M3 11c0 5 3.5 8 8.5 8 5.5 0 8-3.5 8-9M19.5 10c-2 0-3.3-1.2-3.5-3.2 2 0 3 .8 3.5 1.8.5-1 1.5-1.8 3-1.8 0 2-1 3.2-3 3.2M3 11h7c2 0 3.5 1.5 6 1.5M7 14v.6M7 8V6M7 6L5 4.5M7 6l2-1.5',
+    layers:'M12 4l8.5 4.5L12 13 3.5 8.5zM4 12.5l8 4.2 8-4.2M4 16.3l8 4.2 8-4.2',dots:'!M4.500 12a1.600 1.600 0 1 0 3.200 0a1.600 1.600 0 1 0-3.200 0M10.400 12a1.600 1.600 0 1 0 3.200 0a1.600 1.600 0 1 0-3.200 0M16.300 12a1.600 1.600 0 1 0 3.200 0a1.600 1.600 0 1 0-3.200 0',
+    plus:'M12 5v14M5 12h14',back:'M14.5 5.5L8 12l6.5 6.5',next:'M9.5 5.5L16 12l-6.500 6.500',edit:'M4.500 19.500l1-4.200L16.300 4.500l3.200 3.200L8.700 18.500zM14 6.800l3.200 3.200',share:'M12 15V4M8 7.500L12 3.500l4 4M5 12v7.500h14V12',copy:'M9 9h11v11H9zM15 9V4H4v11h5',lock:'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3',route:'M6 6.500a2 2 0 1 0 0 .01M18 17.500a2 2 0 1 0 0 .01M8 7h7a3.500 3.500 0 0 1 0 7H9a3.500 3.500 0 0 0 0 4h7',
     bravo:'M7 10.5l4-7a2 2 0 0 1 2 2V9h5a1.8 1.8 0 0 1 1.8 2.1l-1.2 7A2 2 0 0 1 16.6 20H7M3.5 10.5H7V20H3.5z'
   };
   function of(name){
@@ -66,6 +68,40 @@ const Theme=(()=>{
   return {light,contrast,ink,pick,mount};
 })();
 if(typeof module!=='undefined')module.exports=Theme;
+
+;
+'use strict';
+// A drawn seascape for a trip that has no cover photo yet. The same trip always gets the same picture.
+const Scene=(()=>{
+  const SKIES=[['#79b4cf','#d8e8e6','#5f8d79','#3d6d57','#3f8aa0','#15485c'],['#3f6f93','#f6c9a0','#8197a6','#4e6675','#6f9bb0','#1d4a61'],['#2f79a8','#bfe0ec','#7d9b86','#4c7263','#2f86ae','#0f4c6c'],['#5a5f86','#f3a987','#6d6a84','#44506b','#7a7f9a','#1c3350']];
+  const seed=text=>{let h=2166136261;for(const c of String(text))h=Math.imul(h^c.codePointAt(0),16777619);h=Math.imul(h^h>>>15,2246822519);return (h^h>>>13)>>>0};
+  // Where the hills stand, from 0 to 1 across and down. Pure, so it can be tested.
+  function plan(text){
+    let s=seed(text);const next=()=>{s=Math.imul(s^s>>>15,1|s)>>>0;s=(s+0x6d2b79f5)>>>0;return ((s^s>>>14)>>>0)/4294967296};
+    const peak=.3+next()*.35,top=.2+next()*.1,far=[[0,.56],[peak-.24,.5],[peak-.07,top+.05],[peak,top],[peak+.06,top+.04],[peak+.28,.47],[1,.54]],near=[[0,.6],[.25+next()*.15,.53+next()*.03],[.6,.57],[1,.51+next()*.04]];
+    const boat=peak<.46?.7+next()*.12:.2+next()*.1;
+    return {colors:SKIES[Math.floor(next()*SKIES.length)],far,near,boat,size:.15+next()*.04};
+  }
+  if(typeof document==='undefined')return {plan};
+  let count=0;
+  function of(text){
+    const ns='http://www.w3.org/2000/svg',p=plan(text),W=400,H=200,id='scene'+(++count),svg=document.createElementNS(ns,'svg'),c=p.colors;
+    const add=(tag,attrs,to=svg)=>{const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);to.append(n);return n};
+    svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.setAttribute('preserveAspectRatio','xMidYMax slice');svg.setAttribute('class','scene_');svg.setAttribute('aria-hidden','true');
+    const fade=(name,a,b)=>{const g=add('linearGradient',{id:id+name,x1:0,y1:0,x2:0,y2:1});add('stop',{offset:0,'stop-color':a},g);add('stop',{offset:1,'stop-color':b},g);return 'url(#'+id+name+')'};
+    const hill=(points,fill)=>{let d='M0 '+H;points.forEach(([x,y],i)=>{const [px,py]=points[i-1]||[0,y];d+=i?' Q'+(px*W+(x-px)*W*.55).toFixed(1)+' '+(py*H+(y-py)*H*(y<py?.25:.75)).toFixed(1)+' '+(x*W).toFixed(1)+' '+(y*H).toFixed(1):' L0 '+(y*H).toFixed(1)});add('path',{d:d+' L'+W+' '+H+'z',fill})};
+    add('rect',{width:W,height:H,fill:fade('sky',c[0],c[1])});
+    hill(p.far,c[2]);hill(p.near,c[3]);
+    add('rect',{y:H*.6,width:W,height:H*.4,fill:fade('sea',c[4],c[5])});
+    let waves='';for(let i=0;i<34;i++){const x=(i*.618)%1*W,f=(i*.381)%1,y=H*(.62+.37*f),l=6+26*f;waves+='M'+x.toFixed(1)+' '+y.toFixed(1)+'q'+(l/2).toFixed(1)+' -1.6 '+l.toFixed(1)+' 0'}
+    add('path',{d:waves,fill:'none',stroke:'#ffffff','stroke-opacity':.22});
+    const b=add('g',{transform:'translate('+(p.boat*W).toFixed(1)+' '+H*.75+') scale('+(p.size*H/100).toFixed(3)+')'});
+    add('path',{d:'M2 -100Q56 -40 50 -10H2z',fill:'#ffffff'},b);add('path',{d:'M-5 -90L-40 -10H-5z',fill:'#f4f7f6'},b);add('path',{d:'M-50 -5H60L42 12H-38z',fill:'#13303f'},b);
+    return svg;
+  }
+  return {of,plan};
+})();
+if(typeof module!=='undefined')module.exports=Scene;
 
 ;
 'use strict';
@@ -1167,6 +1203,7 @@ const Passage=(()=>{
     };
     if($('boatCrew'))$('boatCrew').onclick=()=>{
       document.querySelector('[data-panel="seaLog"]').click();
+      if(!viewing)editing(true);
       if(!$('tripEditor').hidden)$('tripEditor').open=true;
       $('seaLog').scrollIntoView({block:'start'});
     };
@@ -1409,9 +1446,20 @@ const Passage=(()=>{
     $('syncLog').hidden=!n;$('syncLog').textContent='Sync local entries ('+n+')';
     $('logScope').textContent=viewing?'Read only · Shared passage log, including private notes and crew.':isLocal()?'Local review · Entries stay in this browser.':'Saved with this voyage in your account. Account viewers can read the entire entry, including crew and notes.';
     $('logMsg').textContent=viewing?(row?'Saved entry':'No entry saved for this voyage.'):recorded?(row?'Saved entry':'Review GPS mileage and enter eligible days manually.'):'Practice entry. Only GPX and device voyages can count toward your targets.';
-    showProgress();
+    showProgress();editing(!row&&!viewing);
+  }
+  // What is saved for this voyage, to read. Edit opens the form.
+  function editing(on){$('logForm').toggleAttribute('data-open',on);$('editLog').hidden=on||!!viewing}
+  function logView(){
+    const r=book.get(logKey()),box=$('logView');box.replaceChildren();
+    if(!r){if(viewing)box.append(el('p','No entry saved for this voyage.','hint'));return}
+    const facts=[['Boat',[r.boat,r.boatModel,r.boatLength?r.boatLength+' m':'',r.registration].filter(Boolean).join(' · ')],['Crew',r.crew.map(m=>m.name+(m.role&&m.role!=='Crew'?' ('+m.role.toLowerCase()+')':'')).join(', ')],['My role',r.role],['Route',[r.from,r.to].filter(Boolean).join(' to ')],['Date',r.date],
+      ['Logged',r.miles+' NM'+(r.planned?' · '+r.planned+' NM planned':'')],['Sea days',String(r.days)],['Counts as',[r.confirmed?'Yachtmaster Sail':'',r.tidal?'tidal':'',r.overnight?'overnight':'',r.small?'under 24 m':''].filter(Boolean).join(' · ')||'Not counted yet'],['Moment',[r.crewMood,r.crewMoment].filter(Boolean).join(' · ')],['Notes',r.notes]];
+    const list=el('dl','','facts');for(const [k,v] of facts)if(v){const row=el('div','');row.append(el('dt',k),el('dd',v));list.append(row)}
+    box.append(list);
   }
   function showProgress(){
+    logView();
     const saved=book.get(logKey());
     $('aboard').hidden=!saved?.boat;
     $('aboard').textContent=saved?[saved.sailingTrip?.name,saved.boat,saved.boatModel,saved.boatLength?saved.boatLength+' m':'',saved.crew.length?saved.crew.length+' crew':''].filter(Boolean).join(' · '):'';
@@ -1479,9 +1527,10 @@ const Passage=(()=>{
           e.target.inert=true;
           try{await saveLegs(key,row)}finally{e.target.inert=false}
         }
-        showProgress();
+        showProgress();if(!e.target.dataset.dirty)editing(false);
       }catch(err){$('logMsg').textContent=err.message}
     };
+    $('editLog').onclick=()=>{editing(true);$('logForm').elements.boat.focus({preventScroll:true})};
     $('backupLog').onclick=()=>download('deckfin-log.json','application/json',serialize());
     async function merge(incoming){
       if(viewing||writing)return;
@@ -1504,7 +1553,7 @@ const Passage=(()=>{
       }catch(err){$('logMsg').textContent=err.message}finally{e.target.value=''}
     };
   }
-  return {sky:()=>sky,windFor,mount,repaint:drawPolar,open,tick,sync,groupOf,logOf,updateInvites,store,tripKey,boatFields,applyBoat,loadLog,showProgress};
+  return {sky:()=>sky,marks:()=>events.filter(e=>e.type!=='stop').map(e=>e.index),windFor,mount,repaint:drawPolar,open,tick,sync,groupOf,logOf,updateInvites,store,tripKey,boatFields,applyBoat,loadLog,showProgress};
 })();
 
 ;
@@ -1688,18 +1737,26 @@ const Planner=(()=>{
     if(today<=b)return {text:'Under way',state:'now'};
     return {text:'Ended · add the voyage',state:'past'};
   }
+  // "191 days to go" on the picture of a trip.
+  function badge(node,w){
+    const n=/^In (\d+) days$/.exec(w.text);node.dataset.state=w.state;
+    node.replaceChildren(...(n?[el('b',n[1]),' days to go']:[w.text]));return node;
+  }
+  function readyLine(items,box){
+    const done=items.filter(x=>x.done).length,bar=el('span','','readyBar'),fill=el('i','');
+    fill.style.width=Math.round(done/items.length*100)+'%';bar.append(fill);
+    box.replaceChildren(bar,el('span',done+' of '+items.length+' ready'));return box;
+  }
   const ready=new Map();
-  async function readiness(plan,box){
+  async function readiness(plan,box,art){
     const key=plan.id+':'+plan.version;
-    if(!ready.has(key))ready.set(key,api('adventure?'+new URLSearchParams({id:plan.id})).then(a=>a.prepare||[]).catch(()=>{ready.delete(key);return null}));
-    const items=await ready.get(key);
-    if(!items){if(box.isConnected)box.replaceChildren();return}
+    if(!ready.has(key))ready.set(key,api('adventure?'+new URLSearchParams({id:plan.id})).catch(()=>{ready.delete(key);return null}));
+    const r=await ready.get(key),items=r?.prepare||[];
     if(!box.isConnected)return;
-    const done=items.filter(x=>x.done).length;
-    box.replaceChildren();
+    if(!r){box.replaceChildren();return}
+    Shell.cover(art,r);box.replaceChildren();
     if(!items.length){box.append(el('span','Nothing to prepare yet'));return}
-    const bar=el('div','','readyBar'),fill=el('i','');fill.style.width=Math.round(done/items.length*100)+'%';bar.append(fill);
-    box.append(bar,el('span',done+' of '+items.length+' ready'));
+    readyLine(items,box);
   }
   let drawn='';
   function render(force=false){
@@ -1713,9 +1770,9 @@ const Planner=(()=>{
       const r=plan.row,card=el('article','','planCard'),w=when(r);
       card.dataset.state=w.state;
       const dates=!r.start&&r.end?'Until '+fmt.format(Date.parse(r.end)):r.start&&r.end?(r.start===r.end?fmt.format(Date.parse(r.start)):fmt.formatRange(Date.parse(r.start),Date.parse(r.end))):r.start?fmt.format(Date.parse(r.start)):'';
-      const meta=[r.boat,r.crew.length?r.crew.length+' aboard':''].filter(Boolean).join(' · ');
-      const top=el('div','','planTop');top.append(el('span',w.text,'planWhen'),el('small',dates));
-      const route=[r.from,r.to].filter(Boolean).join(' → ');
+      const names=r.crew.map(m=>m.name),meta=[r.boat,names.length>3?names.slice(0,2).join(', ')+' and '+(names.length-2)+' more':names.join(', ')].filter(Boolean).join(' · ');
+      const top=button('',()=>Shell.trip(plan.id));top.className='planArt';top.tabIndex=-1;top.setAttribute('aria-hidden','true');top.append(Scene.of(r.name),badge(el('span','','planWhen'),w));
+      const route=[r.from,r.to].filter(Boolean).join(' to ');
       const status=el('div','','planReady');status.append(el('span','…'));
       const main=el('div','','actions planMain');
       const prep=button('Prepare',()=>Shell.trip(plan.id,'prepare'));prep.className='preparePlan primary';
@@ -1728,9 +1785,11 @@ const Planner=(()=>{
       list.append(add,edit,copy);
       if(w.state==='past'||w.state==='now')main.append(add);
       const name=button(r.name,()=>Shell.trip(plan.id));name.className='planOpen';const title=el('h3','');title.append(name);
-      card.append(top,title,route?el('p',route,'planRoute'):'',el('p',meta,'hint'),status,main,more);
+      const lines=el('div','','planLines'),body=el('div','','planBody');
+      for(const t of [[dates,route].filter(Boolean).join(' · '),meta])if(t)lines.append(el('p',t));
+      body.append(title,lines,status,main,more);card.append(top,body);
       $('planList').append(card);
-      readiness(plan,status);
+      readiness(plan,status,top);
     }
   }
   function accept(snapshot){
@@ -1874,7 +1933,7 @@ const Planner=(()=>{
     };
     form().onsubmit=submit;
   }
-  return {mount,open,acts,list:()=>enabled?plans:[],invites,accept,available:()=>enabled,render:()=>{if($('planDialog')&&enabled)render()},forget:()=>{ready.clear();if($('planDialog')&&enabled)render(true)},when};
+  return {mount,open,acts,badge,ready:readyLine,list:()=>enabled?plans:[],invites,accept,available:()=>enabled,render:()=>{if($('planDialog')&&enabled)render()},forget:()=>{ready.clear();if($('planDialog')&&enabled)render(true)},when};
 })();
 if(typeof module!=='undefined')module.exports=Planner;
 
@@ -1976,7 +2035,9 @@ const Gallery=(()=>{
   const src=(p,size='full')=>'api/photo?'+new URLSearchParams({id:p.id,size});
   const canWrite=()=>room.access!=='guest';
   const legOf=id=>room.legs.find(l=>l.leg===id);
-  const photoTime=p=>p.taken!==null?date(p.taken)+' · '+utc(p.taken).slice(0,5)+' UTC':p.trackTs!==null?'Date unknown, placed on the track by GPS':'Date unknown';
+  // A photo whose day someone chose has no hour. It is kept at noon and shown without a time.
+  const dayOnly=p=>p.taken!==null&&p.place==='none'&&p.taken%86400000===43200000;
+  const photoTime=p=>dayOnly(p)?date(p.taken)+' · day chosen by hand':p.taken!==null?date(p.taken)+' · '+utc(p.taken).slice(0,5)+' UTC':p.trackTs!==null?'Date unknown, placed on the track by GPS':'Date unknown';
   const find=id=>room?.photos.find(p=>p.id===id)||room?.memories.find(m=>m.id===id);
 
   // Timeline --------------------------------------------------------------------
@@ -2003,7 +2064,7 @@ const Gallery=(()=>{
     show.append(img);
     if(p.private)show.append(el('span','Only you','badge'));
     const text=el('div','','photoText');
-    text.append(el('strong',Together.nameOf(p)),el('small',[p.taken!==null?utc(p.taken).slice(0,5)+' UTC':p.trackTs!==null?'Placed by GPS':'',legOf(p.leg)?label(legOf(p.leg)).title:Itinerary.legOf(p)?Itinerary.name(Itinerary.legOf(p)):''].filter(Boolean).join(' · ')));
+    text.append(el('strong',Together.nameOf(p)),el('small',[dayOnly(p)?'':p.taken!==null?utc(p.taken).slice(0,5)+' UTC':p.trackTs!==null?'Placed by GPS':'',legOf(p.leg)?label(legOf(p.leg)).title:Itinerary.legOf(p)?Itinerary.name(Itinerary.legOf(p)):''].filter(Boolean).join(' · ')));
     if(p.caption)text.append(el('p',p.caption));
     text.append(social(p));item.append(show,text);return item;
   }
@@ -2258,6 +2319,13 @@ const Gallery=(()=>{
     const head=new TextEncoder().encode(JSON.stringify(data));
     return new Blob([size(head.length),head,size(thumb.size),thumb,full]);
   }
+  function tripDays(){
+    const short=new Intl.DateTimeFormat('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'}),days=new Map(),add=(d,name)=>{if(!days.has(d))days.set(d,new Set());if(name)days.get(d).add(name)};
+    const each=(a,b,name)=>{for(let t=Date.parse(a),n=0;t<=Date.parse(b)&&n<62;t+=86400000,n++)add(date(t),name)};
+    for(const l of room.legs)each(date(l.start),date(l.end??l.start),label(l).title);
+    for(const l of room.manual)each(l.date,l.end||l.date,Itinerary.name(l));
+    return [...days].sort((a,b)=>a[0].localeCompare(b[0])).map(([d,names])=>[d,short.format(Date.parse(d))+(names.size?' · '+[...names].join(', '):'')]);
+  }
   async function choose(files){
     pending=[];
     $('photoStatus').textContent='Reading photo details…';$('sendPhotos').disabled=true;
@@ -2277,10 +2345,16 @@ const Gallery=(()=>{
       for(let m=-720;m<=840;m+=60)list.add(m);
       f.zone.replaceChildren(...[...list].sort((a,b)=>a-b).map(m=>new Option(PhotoMeta.zoneName(m),m)));f.zone.value=best;
     }
+    // Asked once, here, instead of photo by photo afterwards.
+    $('whenLabel').hidden=!undated.length;
+    if(undated.length){
+      f.when.replaceChildren(new Option('I do not know',''),...tripDays().map(([d,text])=>new Option(text,d)));
+      $('whenNote').textContent=(undated.length===1?'For the photo':'For the '+undated.length+' photos')+' without a date. They get this day, without an hour or a place.';
+    }
     $('gpsLabel').hidden=!pending.some(p=>p.meta.lat!==null);
     $('photoStatus').textContent=[pending.length+(pending.length===1?' photo selected.':' photos selected.'),
       floating.length?floating.length+' without a time zone: check the camera clock below.':'',
-      undated.length?undated.length+' without a date: set it after uploading.':''].filter(Boolean).join(' ');
+      undated.length?undated.length+' without a date.':''].filter(Boolean).join(' ');
     $('sendPhotos').disabled=false;
   }
   // Shared with private logbook pages.
@@ -2303,7 +2377,7 @@ const Gallery=(()=>{
     e.preventDefault();
     if(sending||!pending.length)return;
     sending=true;
-    const f=$('photoPick').elements,zone=+f.zone.value||0,gps=f.gps.checked,onlyMe=f.private.checked,where=Together.target(),total=pending.length,failed=[];
+    const f=$('photoPick').elements,zone=+f.zone.value||0,gps=f.gps.checked,onlyMe=f.private.checked,chosen=f.when.value,where=Together.target(),total=pending.length,failed=[];
     $('photoPick').inert=true;
     let added=0,known=0;
     for(const item of pending){
@@ -2311,8 +2385,8 @@ const Gallery=(()=>{
       $('photoStatus').textContent='Adding photo '+(added+known+failed.length+1)+' of '+total+'…';
       try{
         const image=await prepare(file);
-        const at=meta.utc??(meta.local===null?null:meta.local-zone*60000),taken=at>=946684800000&&at<=4102444800000?at:null,set=gps&&meta.lat!==null;
-        if(!await post('photo-upload',{...where,digest:image.digest,photo:{taken,place:set?'set':'track',lat:set?meta.lat:null,lon:set?meta.lon:null,caption:'',private:onlyMe}},image)){known++;continue}
+        const at=meta.utc??(meta.local===null?null:meta.local-zone*60000),byHand=at===null&&!!chosen,taken=byHand?Date.parse(chosen)+43200000:at>=946684800000&&at<=4102444800000?at:null,set=gps&&meta.lat!==null;
+        if(!await post('photo-upload',{...where,digest:image.digest,photo:{taken,place:set?'set':byHand?'none':'track',lat:set?meta.lat:null,lon:set?meta.lon:null,caption:'',private:onlyMe}},image)){known++;continue}
         added++;
       }catch(err){failed.push({item,text:file.name+': '+err.message})}
     }
@@ -2342,6 +2416,8 @@ const Gallery=(()=>{
     };
     $('photoForm').onsubmit=guarded($('photoForm'),saveDetails);
     $('photoForm').elements.place.onchange=placeFields;
+    // With a real time the track knows where a photo was, so the choice moves there, in sight.
+    $('photoForm').elements.taken.onchange=()=>{const p=room.photos.find(p=>p.id===open);if(p&&dayOnly(p)&&$('photoForm').elements.place.value==='none'){$('photoForm').elements.place.value='track';placeFields()}};
     $('commentForm').onsubmit=guarded($('commentForm'),async f=>{
       await Together.act('comment-save',{target:open,body:f.body.value});f.body.value='';
     });
@@ -2428,9 +2504,11 @@ const Together=(()=>{
     const form=$('memoryForm');
     form.elements.body.value=m?.body||'';form.elements.leg.value=m?.leg||'';
     $('saveMemory').textContent=m?'Save changes':'Share memory';
-    $('cancelMemory').hidden=!m;$('roomMsg').textContent='';
+    $('roomMsg').textContent='';writing(!!m);
     if(m)form.elements.body.focus();
   }
+  // The form stays folded until someone has something to say.
+  function writing(on){$('memoryForm').toggleAttribute('data-open',on);$('newMemory').setAttribute('aria-expanded',String(on));$('newMemory').hidden=on||$('memoryForm').hidden}
   function draw(){
     const section=$('room');
     if(!room){Debrief.draw();Itinerary.draw();Passport.offer()}
@@ -2444,26 +2522,25 @@ const Together=(()=>{
     const guest=room.access==='guest',select=$('memoryForm').elements.leg,picked=select.value;
     $('roomTitle').textContent=room.name;
     $('roomMeta').textContent=room.access==='owner'
-      ?(room.members.length?room.members.filter(m=>m.status==='active').length+' with access · '+room.members.filter(m=>m.status!=='active').length+' pending':'Only you can see this trip. Invite the people who sailed it.')
+      ?(room.members.length?room.members.filter(m=>m.status==='active').length+' with access'+(room.members.some(m=>m.status!=='active')?' · '+room.members.filter(m=>m.status!=='active').length+' pending':''):'Only you can see this trip.')
       :'Shared by '+room.ownerName+(guest?' · View only':'');
     $('roomAccess').hidden=room.access!=='owner';
     // A plan has no voyage yet to remember. Memories and photos open once it is sailed.
     const ahead=!!room.planned&&!room.legs.length&&!room.manual.length;
-    $('memoryForm').hidden=$('heroPhotos').hidden=guest||ahead;
+    $('memoryForm').hidden=$('heroPhotos').hidden=$('addPhotos').hidden=guest||ahead;$('newMemory').hidden=guest||ahead||$('memoryForm').hasAttribute('data-open');
     select.replaceChildren(new Option('The whole trip',''),...room.legs.map(l=>new Option(label(l).title,l.leg)));
     select.value=[...select.options].some(o=>o.value===picked)?picked:'';
     $('memoryList').replaceChildren(...Gallery.timeline(room,memory));
     if(!room.memories.length&&!room.photos.length)$('memoryList').append(el('p',ahead?'Memories and photos open once you sail. Until then, get ready together in Prepare.':guest?'Nothing shared yet.':'Be the first to share a memory or a photo.','hint'));
     const first=room.legs[0],last=room.legs.at(-1),a=first?.start,b=last?.end;
     $('roomDates').textContent=a?(date(a)===date(b)?day.format(a):day.formatRange(a,b)):'';
-    const mine=(atlasData&&rowsOf(room))||[],total=Activity.overview(mine);
-    $('roomFacts').textContent=[room.boat,room.legs.length+room.manual.length+(room.legs.length+room.manual.length===1?' leg':' legs'),mine.length?Itinerary.totals().text+' · '+duration(total.elapsed)+(room.manual.length?' recorded':' at sea'):''].filter(Boolean).join(' · ');
+    $('roomFacts').textContent=[room.boat,room.legs.length+room.manual.length+(room.legs.length+room.manual.length===1?' leg':' legs')].filter(Boolean).join(' · ');
     // Still being planned: the dates and route of the plan, and nothing to replay yet.
     const plan=room.planned;
     $('relive').hidden=!!plan&&!room.legs.length&&!room.manual.length;
     if(plan&&!room.legs.length){
-      $('roomDates').textContent='Planned'+(plan.start?' · '+[plan.start,plan.end].filter(Boolean).map(d=>day.format(Date.parse(d))).join(' – '):'');
-      $('roomFacts').textContent=[room.boat,[plan.from,plan.to].filter(Boolean).join(' → ')].filter(Boolean).join(' · ');
+      $('roomDates').textContent=plan.start?plan.end&&plan.end!==plan.start?day.formatRange(Date.parse(plan.start),Date.parse(plan.end)):day.format(Date.parse(plan.start)):'Dates open';
+      $('roomFacts').textContent=[room.boat,[plan.from,plan.to].filter(Boolean).join(' to ')].filter(Boolean).join(' · ');
     }
     Gallery.cover();drawAtlas();Gallery.strip();Debrief.draw();Itinerary.draw();Passport.offer();
     if(views.hidden&&points.length){drawChart();drawMap()}
@@ -2484,7 +2561,7 @@ const Together=(()=>{
     const body=$('memoryForm').elements.body;
     if(room?.id!==next?.id){
       if(room&&!draft)drafts.set(room.id,body.value);
-      compose(null);body.value=drafts.get(next?.id)||'';
+      compose(null);body.value=drafts.get(next?.id)||'';if(body.value)writing(true);
     }
     room=next;shown='';
     if(!next)Gallery.clear();
@@ -2578,7 +2655,8 @@ const Together=(()=>{
       const group=el('optgroup','');group.label='From your other trips';
       managing.others.forEach((p,i)=>group.append(new Option(p.name+(p.email?' · '+p.email:''),'o'+i)));who.add(group);
     }
-    if(managing.named)$('accessForm').elements.ownerName.value=managing.ownerName;
+    // Asked once. After that everyone knows the owner by this name.
+    $('ownerNameLabel').hidden=!!managing.named;if(managing.named)$('accessForm').elements.ownerName.value=managing.ownerName;
     pick();
   }
   const picked=()=>{const v=$('accessForm').elements.who.value;return v===''?null:v[0]==='o'?managing.others[+v.slice(1)]:managing.people[+v]};
@@ -2606,18 +2684,18 @@ const Together=(()=>{
     const field=el('input','');field.readOnly=true;field.value=link;field.setAttribute('aria-label','Invitation link for '+details.name);
     const copy=el('button','Copy link');copy.type='button';copy.className='primary';
     copy.onclick=async()=>{
-      try{await navigator.clipboard.writeText(link);copy.textContent='Copied'}
+      try{await navigator.clipboard.writeText(link);Icon.on(copy,'check','Copied')}
       catch{field.select();copy.textContent='Copy the selected link'}
     };
     const actions=el('div','','actions');actions.append(copy);
     if(navigator.share){
-      const share=el('button','Send…');share.type='button';
+      const share=el('button','Share');share.type='button';
       share.onclick=()=>navigator.share({title:'Deckfin · '+managing.name,text:'Join our trip “'+managing.name+'” on Deckfin.',url:link}).catch(()=>{});
       actions.append(share);
     }
     out.replaceChildren(el('strong','Link for '+details.name),field,actions,
       el('p',user.role==='admin'?'Works once, for 24 hours. They can create an account or use the one they have.':'Works once, for 24 hours. They need an existing Deckfin account.','hint'));
-    out.scrollIntoView({block:'nearest'});
+    $('accessDialog').scrollTo?.({top:0,behavior:'smooth'});copy.focus({preventScroll:true});
   }
   async function submit(e){
     e.preventDefault();
@@ -2669,7 +2747,7 @@ const Together=(()=>{
   function restoreDraft(){
     try{
       const [email,text]=JSON.parse(sessionStorage.getItem(DRAFT)||'[]');sessionStorage.removeItem(DRAFT);
-      if(email===user.email&&!$('memoryForm').elements.body.value)$('memoryForm').elements.body.value=text;
+      if(email===user.email&&!$('memoryForm').elements.body.value){$('memoryForm').elements.body.value=text;writing(true)}
     }catch{}
   }
   async function memories(){
@@ -2681,7 +2759,7 @@ const Together=(()=>{
   }
   function mount(){
     $('memoriesTab').onclick=()=>memories().catch(msg);
-    $('memoryForm').onsubmit=save;$('cancelMemory').onclick=()=>compose(null);
+    $('memoryForm').onsubmit=save;$('cancelMemory').onclick=()=>compose(null);$('newMemory').onclick=()=>{writing(true);$('memoryForm').elements.body.focus()};
     $('relive').onclick=()=>Cinema.open(room).catch(msg);
     $('roomAccess').onclick=()=>manage(room.id).catch(msg);
     $('accessForm').onsubmit=submit;$('accessForm').elements.who.onchange=pick;
@@ -2978,6 +3056,27 @@ const Prepare=(()=>{
   const GROUPS=[['Do and pack',['tasks','provisions','equipment']],['Boat and safety',['inspection','safety','contacts']],['Crew plan',['days','watches']]];
   const ROWS={tasks:['Tasks','Who books, buys or checks what'],provisions:['Provisions','The shared shopping list'],equipment:['Personal kit','What everyone brings'],inspection:['Boat check','Go through it before leaving the dock'],safety:['Safety briefing','Tell the crew before the first leg'],
     contacts:['Emergency contacts','Who to call ashore, seen only by the owner'],days:['Who can sail when','Everyone marks their own days'],watches:['Watches','Who is on deck, hour by hour']};
+  // From 0 to 1, for the ring beside each line.
+  function share(r,k){
+    const mine=(r.prepare||[]).filter(x=>x.list===k);
+    if(k==='days'){const all=r.availability.filter(p=>p.sailing);return all.length?all.filter(p=>Object.keys(p.days).length).length/all.length:0}
+    if(k==='watches'||k==='contacts')return progress(r,k)[1]?1:0;
+    return mine.length?mine.filter(x=>x.done).length/mine.length:0;
+  }
+  // What waits for the person looking, before everything else.
+  function waiting(r){
+    if(r.access==='guest')return null;
+    const me=r.availability?.find(p=>p.mine),mine=me?(r.prepare||[]).filter(x=>!x.done&&x.who&&x.who===me.name):[],box=el('section','','waiting');
+    const lines=mine.slice(0,4).map(x=>{
+      const l=el('label',''),tick=el('input','');tick.type='checkbox';
+      tick.onchange=()=>{tick.disabled=true;api('prepare-save',{account:user.email,...(r.access==='owner'?{}:{host:r.owner}),id:r.id,item:{id:x.id,version:x.version,text:x.text,who:x.who,done:true}}).catch(msg).finally(()=>{Planner.forget();Together.refresh(true).catch(msg)})};
+      l.append(tick,el('span',x.text));return l;
+    });
+    if(mine.length>4)lines.push(el('p','And '+(mine.length-4)+' more in the lists below.','hint'));
+    if(r.planned&&me?.sailing&&!Object.keys(me.days).length&&span(r).length)lines.push(button('Mark the days you can sail',()=>open(r,'days')));
+    if(!lines.length)return null;
+    box.append(el('h3','Waiting for you'),...lines);return box;
+  }
   function progress(r,k){
     const mine=(r.prepare||[]).filter(x=>x.list===k),done=mine.filter(x=>x.done).length;
     if(k==='days'){const all=r.availability.filter(p=>p.sailing),n=all.filter(p=>Object.keys(p.days).length).length;return [n+' of '+all.length+' answered',n===all.length]}
@@ -2992,17 +3091,17 @@ const Prepare=(()=>{
   }
   function hub(r,box){
     const at=box.contains(document.activeElement)?document.activeElement.dataset.list:null;
-    box.replaceChildren(...GROUPS.map(([title,keys])=>{
-      const part=el('section','','hubGroup');part.append(el('h3',title));
+    const first=waiting(r);
+    box.replaceChildren(...(first?[first]:[]),...GROUPS.flatMap(([title,keys])=>{
+      const part=el('section','','hubGroup');part.setAttribute('aria-label',title);
       for(const k of keys){
-        const [text,ok]=progress(r,k),row=button('',()=>open(r,k)),name=el('span','');row.className='hubRow';row.dataset.list=k;
-        name.append(el('strong',ROWS[k][0]),el('small',ROWS[k][1]));row.append(name,el('span',text,ok?'hubState ok':'hubState'),el('i','›'));part.append(row);
+        const [text,ok]=progress(r,k),row=button('',()=>open(r,k)),name=el('span',''),ring=el('span','','ring');ring.style.setProperty('--f',share(r,k));row.className='hubRow';row.dataset.list=k;
+        name.append(el('strong',ROWS[k][0]),el('small',ROWS[k][1]));row.append(name,el('span',text,ok?'hubState ok':'hubState'),Icon.of('next'));row.prepend(ring);part.append(row);
       }
-      return part;
+      return [el('h3',title,'hubTitle'),part];
     }));
     if(at)box.querySelector('[data-list="'+at+'"]')?.focus({preventScroll:true});
   }
-  const SIGN={yes:'check',maybe:'',no:'close'},sign=(n,s)=>SIGN[s]?Icon.on(n,SIGN[s]):Object.assign(n,{textContent:s==='maybe'?'?':n.tagName==='BUTTON'?'·':''}),NEXT={'':'yes',yes:'maybe',maybe:'no',no:''};
   let room=null,list='tasks';
   const send=(name,data)=>api(name,{account:user.email,...(room.access==='owner'?{}:{host:room.owner}),id:room.id,...data});
   const can=()=>room&&room.access!=='guest';
@@ -3044,24 +3143,21 @@ const Prepare=(()=>{
   function days(box){
     const all=span(room);
     if(!all.length){box.append(el('p',room.access==='owner'?'Give the plan its dates first, then everyone can mark the days they can sail.':'The dates are not set yet.','hint'));return}
-    const table=el('table','','prepareGrid'),head=table.createTHead().insertRow();
-    head.append(el('th',''));for(const d of all){const th=el('th',fmt.format(Date.parse(d+'T00:00Z')));th.scope='col';head.append(th)}
-    const body=table.createTBody();
-    for(const p of room.availability.filter(p=>p.sailing)){
-      const row=body.insertRow(),th=el('th',p.name+(p.mine?' (you)':''));th.scope='row';row.append(th);
-      for(const d of all){
-        const state=p.days[d]||'',cell=row.insertCell();cell.className='day '+state;
-        if(p.mine&&can()){
-          const b=sign(el('button',''),state);b.type='button';b.setAttribute('aria-label',d+': '+(state||'not marked')+'. Change');
-          b.onclick=()=>mark(d,NEXT[state]).catch(msg);cell.append(b);
-        }else{sign(cell,state);cell.setAttribute('aria-label',state||'not marked')}
+    const people=room.availability.filter(p=>p.sailing),me=can()&&people.find(p=>p.mine),fill=state=>send('prepare-days',{days:Object.fromEntries(all.map(d=>[d,state]))}).then(r=>{room=r;draw()});
+    if(me){const quick=el('div','','actions');quick.append(button('All days',()=>fill('yes')),button('None',()=>fill('no')));box.append(el('p','Mark the days you can sail.','hint'),quick)}
+    const list_=el('div','','dayList');
+    for(const d of all){
+      const row=el('div','','dayRow'),mine=me?.days[d]||'',said=s=>people.filter(p=>p.days[d]===s).map(p=>p.mine?'you':p.name),yes=said('yes'),maybe=said('maybe'),no=said('no');
+      row.append(el('strong',fmt.format(Date.parse(d+'T00:00Z'))));
+      if(me){
+        const pick=el('div','','dayPick');pick.setAttribute('role','group');pick.setAttribute('aria-label',fmt.format(Date.parse(d+'T00:00Z')));
+        for(const [state,text] of [['yes','Yes'],['maybe','Maybe'],['no','No']]){const b=button(text,()=>mark(d,mine===state?'':state));b.type='button';b.className=state;b.setAttribute('aria-pressed',String(mine===state));pick.append(b)}
+        row.append(pick);
       }
+      const line=[yes.length?'Can sail: '+yes.join(', '):'',maybe.length?'Maybe: '+maybe.join(', '):'',no.length?'Cannot: '+no.join(', '):''].filter(Boolean).join(' · ');
+      if(line)row.append(el('span',line,'dayWho'));list_.append(row);
     }
-    const sum=body.insertRow(),th=el('th','Can sail');th.scope='row';sum.append(th);
-    for(const d of all)sum.insertCell().textContent=String(room.availability.filter(p=>p.sailing&&p.days[d]==='yes').length);
-    const wrap=el('div','','prepareScroll');wrap.append(table);
-    const key=el('p',can()?'Tap your days: ':'','hint');if(can())key.append(Icon.of('check'),' yes, ? maybe, ',Icon.of('close'),' no.');
-    box.append(wrap,key);
+    box.append(list_);
   }
   async function mark(d,state){room=await send('prepare-days',{days:{[d]:state||null}});draw()}
 
@@ -3239,8 +3335,12 @@ const Expenses=(()=>{
     const s=room.expenses.self,box=$('expenseSelf');box.hidden=!s?.choices.length;box.classList.toggle('ask',!!s?.ask);
     if(box.hidden)return;
     const pick=$('expenseMe');
-    pick.replaceChildren(...(s.ask?[new Option('Choose…','?')]:[]),...s.choices.map(c=>new Option(c.name,c.id)),new Option('I am not on the list',''));
-    pick.value=s.ask?'?':s.chosen;
+    pick.replaceChildren(...(s.ask?[new Option('Choose your name…','?')]:[]),...s.choices.map(c=>new Option(c.name,c.id)),new Option('I am not on the list',''));
+    // The trip often knows the name already. Then one tap confirms it.
+    const known=(room.availability?.find(p=>p.mine)?.name||(room.access==='owner'?room.ownerName:'')||'').trim().toLowerCase(),guess=s.ask&&s.choices.find(c=>c.name.trim().toLowerCase()===known);
+    pick.value=s.ask?guess?guess.id:'?':s.chosen;
+    $('expenseAsk').textContent=!s.ask?'You are':guess?'Is this you?':'Choose your name to start';
+    $('expenseSelfSave').hidden=!guess;$('expenseSelfSave').onclick=()=>pick.onchange();
     pick.onchange=()=>{if(pick.value!=='?')write('expense-self',{person:pick.value},'Saved.')};
   }
   function draw(){
@@ -3378,14 +3478,16 @@ const Route=(()=>{
 
   let room=null,points=[],speed=5,version=0,dirty=false,saving=false,home=null,level=5,middle=[.5,.4],grabbed=-1,fitted=false;
   let sky=null;const drafts=new Map(),fingers=new Map();
-  const canEdit=()=>room?.access==='owner';
+  // A saved route is only looked at until the owner asks to change it. An empty or unsaved one is open for it.
+  let editing=false;
+  const canEdit=()=>room?.access==='owner'&&(editing||dirty);
   const ahead=r=>!!r?.planned&&!r.legs.length&&!r.manual.length;
   const visible=()=>!!room&&ahead(room)&&!views.hidden&&views.dataset.section==='journey';
   const say=t=>{$('routeMsg').textContent=t instanceof Error?t.message:t};
   // The list of trips knows where the person last sailed: a better first view than the whole world.
   function near(rows){const l=rows.filter(r=>r.points.length).sort((a,b)=>b.points.at(-1).ts-a.points.at(-1).ts)[0];if(l)home=l.points.at(-1)}
   const shape=()=>JSON.stringify([points.map(p=>[p.lat,p.lon]),speed]);
-  function take(r){const kept=drafts.get(r.id),was=shape();points=(kept?.points||r.route?.points||[]).map(p=>({...p}));speed=kept?.speed||r.route?.speed||5;version=kept?kept.version:r.routeVersion||0;dirty=!!kept;if(was!==shape())stale()}
+  function take(r){const kept=drafts.get(r.id),was=shape();points=(kept?.points||r.route?.points||[]).map(p=>({...p}));speed=kept?.speed||r.route?.speed||5;version=kept?kept.version:r.routeVersion||0;dirty=!!kept;editing=room?.access==='owner'&&!points.length;if(was!==shape())stale()}
   function load(r){
     const fresh=room?.id!==r?.id;room=r;
     if(!r){sky=null;$('routeTable').replaceChildren();points=[];dirty=false;fingers.clear();grabbed=-1;$('routeDraft').hidden=true;$('routeList').replaceChildren();return}
@@ -3394,14 +3496,14 @@ const Route=(()=>{
     $('routeDraft').hidden=ahead(r)||!dirty;
     if(!ahead(r))return;
     if(fresh){sky=null;$('routeTable').replaceChildren();$('routeSky').textContent='';const d=r.planned.start;$('routeLeave').value=(d&&d>=new Date().toISOString().slice(0,10)?d:new Date(Date.now()+86400000).toISOString().slice(0,10))+'T08:00'}
-    const none=!canEdit()&&!points.length;
+    const none=r.access!=='owner'&&!points.length;
     $('routeEmpty').hidden=!none;$('routeEmpty').textContent=none?'The skipper has not planned a route yet.':'';
-    $('routeBody').hidden=none;$('routeHelp').hidden=$('routeAdd').hidden=!canEdit();
-    $('routeSpeed').disabled=!canEdit();
-    if(fresh)fitted=false;
+    $('routeBody').hidden=none;
+    if(fresh)fitted=false;modes();
     // An unsaved route is already on screen. Drawing it again would take the cursor from a name being typed.
     if(fresh||!dirty)render();
   }
+  function modes(){$('routeHelp').hidden=$('routeAdd').hidden=$('routeSpeed').disabled=!canEdit();$('routeEdit').hidden=room?.access!=='owner'||canEdit();$('routeMap').style.cursor=canEdit()?'crosshair':'grab'}
   // Longitudes that keep going, so a route over the date line is one line.
   function flat(list=points){let lon=list[0]?.lon;return list.map(p=>{lon+=activity.wrap(p.lon-lon);return proj(p.lat,lon)})}
   function fit(){
@@ -3463,7 +3565,7 @@ const Route=(()=>{
     const l=legs(points,speed),miles=l.reduce((s,x)=>s+x.miles,0);
     $('routeTotal').textContent=l.length?miles.toFixed(1)+' NM · about '+time(miles/speed):points.length?'One point. Add the next one.':'No points yet';
     [...$('routeList').children].forEach((li,i)=>{li.querySelector('.routeAt').textContent=show(points[i]);li.querySelector('.routeLeg').textContent=i?l[i-1].miles.toFixed(1)+' NM · '+String(Math.round(l[i-1].bearing)%360).padStart(3,'0')+'° true · '+time(l[i-1].hours):'Start'});
-    $('routeSave').hidden=$('routeDiscard').hidden=!dirty;
+    $('routeSave').hidden=$('routeDiscard').hidden=!dirty;modes();
   }
   function render(){
     if(document.activeElement!==$('routeSpeed'))$('routeSpeed').value=speed;
@@ -3487,7 +3589,7 @@ const Route=(()=>{
   function add(p,at=points.length){
     if(!p)return;
     if(points.length>=100)return say('Up to 100 points fit in a route.');
-    points.splice(at,0,{name:'',...p});touched();
+    points.splice(at,0,{name:'',...p});editing=true;touched();
   }
   // A tap on the line puts the point into that leg. Anywhere else it becomes the next one.
   function tapped(x,y){
@@ -3498,12 +3600,13 @@ const Route=(()=>{
     }
     add(where(x,y),to);
   }
+  function edit(){editing=true;say('');render();($('routeList').querySelector('input')||$('routeWhere')).focus({preventScroll:true})}
   async function save(){
     if(saving||!room)return;
     const id=room.id;saving=true;$('routeSection').inert=$('routeDraft').inert=true;
     try{
       const r=await api('route-save',{account:user.email,id,version,route:points.length?{points:points.map(p=>({name:p.name.trim(),lat:p.lat,lon:p.lon})),speed}:null});
-      drafts.delete(id);if(room?.id===id){dirty=false;load({...room,route:r.route,routeVersion:r.routeVersion});say('Route saved.')}
+      drafts.delete(id);if(room?.id===id){dirty=editing=false;load({...room,route:r.route,routeVersion:r.routeVersion});say('Route saved.')}
       // The page keeps the saved route even if reading the trip again fails.
       const held=Together.room();if(held?.id===id)Object.assign(held,{route:r.route,routeVersion:r.routeVersion});
       Planner.forget();Together.refresh(true).catch(msg);
@@ -3514,7 +3617,7 @@ const Route=(()=>{
     const id=room.id;$('routeSection').inert=$('routeDraft').inert=true;
     try{
       const r=await api('adventure?'+new URLSearchParams({id}));
-      drafts.delete(id);if(room?.id===id){dirty=false;load({...room,route:r.route,routeVersion:r.routeVersion});fit();draw();drawAtlas();say('')}
+      drafts.delete(id);if(room?.id===id){dirty=editing=false;load({...room,route:r.route,routeVersion:r.routeVersion});fit();draw();drawAtlas();say('')}
     }finally{$('routeSection').inert=$('routeDraft').inert=false}
   }
   const zoom=d=>{level=Math.max(1,Math.min(18,level+d));draw()};
@@ -3536,12 +3639,13 @@ const Route=(()=>{
     };
     c.onpointermove=e=>{
       if(!fingers.has(e.pointerId)||!start)return;
-      const p=spot(e);fingers.set(e.pointerId,p);
+      const p=spot(e),was=fingers.get(e.pointerId);fingers.set(e.pointerId,p);
       if(fingers.size>2)return;
-      if(fingers.size===2){const now=wide();if(now>spread*1.5){spread=now;zoom(1)}else if(now<spread/1.5){spread=now;zoom(-1)}return}
+      if(fingers.size===2){const {scale}=frame();middle=[middle[0]-(p[0]-was[0])/2/scale,Math.max(0,Math.min(1,middle[1]-(p[1]-was[1])/2/scale))];draw();const now=wide();if(now>spread*1.5){spread=now;zoom(1)}else if(now<spread/1.5){spread=now;zoom(-1)}return}
       if(!moved&&Math.hypot(p[0]-start.p[0],p[1]-start.p[1])<6)return;
       moved=true;
       if(grabbed>=0){Object.assign(points[grabbed],where(...p));facts();draw();return}
+      if(BigMap.alone(c,e)){if(Math.abs(p[0]-start.p[0])>16)BigMap.hint(c);return}
       const {scale}=frame();middle=[start.middle[0]-(p[0]-start.p[0])/scale,Math.max(0,Math.min(1,start.middle[1]-(p[1]-start.p[1])/scale))];draw();
     };
     const end=e=>{
@@ -3551,6 +3655,7 @@ const Route=(()=>{
       if(held>=0){if(moved)touched();else draw()}
       else if(!moved&&e.type==='pointerup'&&canEdit())tapped(...spot(e));
     };
+    BigMap.share(c,()=>grabbed>=0);$('routeEdit').onclick=edit;
     c.onpointerup=c.onpointercancel=c.onlostpointercapture=end;
     $('draftSave').onclick=()=>save().catch(msg);$('draftDiscard').onclick=()=>discard().catch(msg);
     $('routePlus').onclick=()=>zoom(1);$('routeMinus').onclick=()=>zoom(-1);$('routeFit').onclick=()=>{fit();draw()};
@@ -3838,31 +3943,52 @@ const BigMap=(()=>{
       let tools=f.querySelector('.tools');if(!tools){tools=el('div','','tools');f.append(tools)}
       const b=el('button','','bigMap');b.type='button';Icon.on(b,'full');b.setAttribute('aria-label','Show the map full size');b.setAttribute('aria-pressed','false');
       b.onclick=()=>{if(open)close();else show(f)};tools.append(b);
+      // One button for what lies on the map. The choices stay out of the way until then.
+      const box=f.querySelector('.basemap');if(!box)continue;
+      const l=el('button','','layersButton');l.type='button';Icon.on(l,'layers');l.setAttribute('aria-label','Layers of the map');l.title='Layers';l.setAttribute('aria-expanded','false');
+      const layers=on=>{f.classList.toggle('layersOpen',on);l.setAttribute('aria-expanded',String(on))};
+      l.onclick=()=>layers(!f.classList.contains('layersOpen'));tools.prepend(l);
+      document.addEventListener('pointerdown',e=>{if(!box.contains(e.target)&&!l.contains(e.target))layers(false)});
+      f.addEventListener('keydown',e=>{if(e.key==='Escape'&&f.classList.contains('layersOpen')){e.stopPropagation();layers(false);l.focus()}});
     }
     document.addEventListener('keydown',e=>{if(e.key==='Escape'&&open&&!document.querySelector('dialog[open]')){e.preventDefault();close()}});
   }
-  // One finger or the mouse moves a map, two fingers zoom it in steps.
-  function hands(canvas,{pan,zoom,when=()=>true,up}){
-    const at=new Map();let spread=0;
+  // On a page one finger scrolls past the map and two move it. Full size, one finger is enough. A mouse always moves it.
+  const full=canvas=>!!open&&open.contains(canvas);
+  function share(canvas,holds=()=>false){
+    const stop=e=>{if(e.cancelable&&(e.touches.length>1||holds()))e.preventDefault()};
+    canvas.addEventListener('touchstart',stop,{passive:false});canvas.addEventListener('touchmove',stop,{passive:false});
+  }
+  const alone=(canvas,e)=>e.pointerType==='touch'&&!full(canvas);
+  function hint(canvas){
+    const f=canvas.parentElement;let n=f.querySelector('.twoFingers');
+    if(!n){n=el('div','Use two fingers to move the map','twoFingers');n.setAttribute('aria-hidden','true');f.append(n)}
+    n.classList.add('on');clearTimeout(n.timer);n.timer=setTimeout(()=>n.classList.remove('on'),1500);
+  }
+  function hands(canvas,{pan,zoom,up}){
+    const at=new Map();let spread=0,across=0;
     const wide=()=>{const [a,b]=[...at.values()];return Math.hypot(a[0]-b[0],a[1]-b[1])};
-    canvas.onpointerdown=e=>{if(e.button||!when())return;at.set(e.pointerId,[e.clientX,e.clientY]);canvas.setPointerCapture?.(e.pointerId);if(at.size===2)spread=wide()};
+    share(canvas);
+    canvas.onpointerdown=e=>{if(e.button)return;at.set(e.pointerId,[e.clientX,e.clientY]);across=0;canvas.setPointerCapture?.(e.pointerId);if(at.size===2)spread=wide()};
     canvas.onpointermove=e=>{
       const was=at.get(e.pointerId);if(!was)return;
       at.set(e.pointerId,[e.clientX,e.clientY]);
-      if(at.size===1)return pan(e.clientX-was[0],e.clientY-was[1]);
+      const dx=e.clientX-was[0],dy=e.clientY-was[1];
+      if(at.size===1){if(!alone(canvas,e))return pan(dx,dy);across+=dx;if(Math.abs(across)>16)hint(canvas);return}
       if(at.size>2)return;
+      pan(dx/2,dy/2);
       const now=wide();if(now>spread*1.45){spread=now;zoom(1)}else if(now<spread/1.45){spread=now;zoom(-1)}
     };
     canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{if(at.delete(e.pointerId)&&!at.size)up?.()};
   }
-  return {mount,close,stepped,hands,isOpen:id=>!!open&&(!id||open.id===id)};
+  return {mount,close,stepped,hands,share,alone,hint,isOpen:id=>!!open&&(!id||open.id===id)};
 })();
 
 ;
 'use strict';
 // Where you are: the list of trips, one trip, one leg, the logbook, the passport or the settings.
 const Shell=(()=>{
-  let section='journey',leg='charts',settings=false,opened=null,restoring=false,last='';
+  let section='journey',leg='analysis',settings=false,opened=null,restoring=false,last='';
   const day=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
   // Someone's whole account and the offline archive have no shared room: a map and a list of legs instead.
   const plain=()=>!!archive||!!viewing&&!viewing.adventure;
@@ -3877,8 +4003,9 @@ const Shell=(()=>{
     for(const [id,on] of [['overviewTab',['trips','trip','leg']],['logbookTab',['logbook']],['passportTab',['passport']],['accountTab',['settings']]])$(id).setAttribute('aria-pressed',String(on.includes(now)));
     const group=now==='leg'&&current&&!viewing?Passage.groupOf(current):null;
     $('goBack').hidden=!(now==='leg'||now==='trip'&&(!viewing?.adventure||!!user));
-    $('goBack').textContent='‹ '+(now==='leg'?viewing?.adventure?viewing.name:group?.name||'Trips':'Trips');
-    if(now==='leg')legTabs();
+    const up=now==='leg'?viewing?.adventure?viewing.name:group?.name||'Trips':'Trips';
+    $('goBack').replaceChildren(Icon.of('back'),el('span',up));$('goBack').title='Back to '+up;
+    if(now==='leg'){legTabs();chips()}
     const state={page:now,trip:now==='trip'?tripId():null,leg:now==='leg'&&current?[current.source,current.trip]:null},key=JSON.stringify(state);
     if(quiet||key===last)return;
     if(last)BigMap.close(false); // Another page: its map goes with it.
@@ -3924,6 +4051,13 @@ const Shell=(()=>{
     }catch(err){msg(err)}finally{restoring=false}
   });
 
+  // The other legs of the same trip, one tap away.
+  function chips(){
+    const id=viewing?.adventure||(current&&Passage.groupOf(current)?.id),legs=id?trips.filter(t=>viewing?.adventure||Passage.groupOf(t)?.id===id).sort((a,b)=>a.latest-b.latest):[];
+    $('legChips').hidden=!legs.length;
+    $('legChips').replaceChildren(...legs.map((t,i)=>{const b=button('Leg '+(i+1),()=>voyage(t)),on=!!same(t,current);b.setAttribute('aria-pressed',String(on));b.title=label(t).title;return b}),...(legs.length?[button('Whole trip',back)]:[]));
+  }
+
   // Trip page -------------------------------------------------------------------
   function show(name){
     section=name;$('overview').dataset.section=name;
@@ -3941,7 +4075,8 @@ const Shell=(()=>{
     if(ahead&&section==='memories')section='prepare';
     show(section);Route.load(r);Expenses.row(r);
     const w=ahead?Planner.when({start:r.planned.start,end:r.planned.end}):null;
-    $('roomWhen').hidden=!w;if(w){$('roomWhen').textContent=w.text;$('roomWhen').dataset.state=w.state}
+    $('roomWhen').hidden=!w;if(w)Planner.badge($('roomWhen'),w);
+    if($('roomScene').dataset.of!==r.name){$('roomScene').dataset.of=r.name;$('roomScene').replaceChildren(Scene.of(r.name))}
     people(r);Prepare.hub(r,$('prepareHub'));
     const acts=Planner.acts(r.id)||Adventures.acts.get(r.id);
     for(const [id,act] of [['moreGpx','gpx'],['moreEdit','edit'],['moreCopy','copy']]){$(id).hidden=!acts?.[act];$(id).onclick=()=>Promise.resolve(acts[act]()).catch(msg)}
@@ -3968,33 +4103,52 @@ const Shell=(()=>{
 
   // Trips -----------------------------------------------------------------------
   const art=new Map();
+  const picture=r=>{
+    const img=el('img','');img.alt='';img.loading='lazy';img.src='api/photo?'+new URLSearchParams({id:r.cover,size:'full'});
+    if(r.coverPosition)img.style.objectPosition=r.coverPosition.map(v=>v+'%').join(' ');return img;
+  };
+  // The photo the crew chose takes the place of the drawing.
+  const cover=(box,r)=>{if(r.cover)box.querySelector('.scene_')?.replaceWith(picture(r))};
   // The shape of the route, for a trip without a cover photo.
   function sketch(legs){
     const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),paths=legs.map(l=>l.points.filter((_,i,a)=>i%Math.ceil(a.length/60)===0||i===a.length-1).map(p=>proj(p.lat,p.lon)));
     const all=paths.flat(),x=all.map(p=>p[0]),y=all.map(p=>p[1]),l=Math.min(...x),t=Math.min(...y),size=Math.max(Math.max(...x)-l,(Math.max(...y)-t)*2,1e-7);
-    svg.setAttribute('viewBox','-8 -8 116 66');svg.setAttribute('aria-hidden','true');
+    svg.setAttribute('viewBox','-8 -8 116 66');svg.setAttribute('class','sketch');svg.setAttribute('aria-hidden','true');
     const dx=(size-(Math.max(...x)-l))/2,dy=(size/2-(Math.max(...y)-t))/2;
-    paths.forEach((p,i)=>{
+    paths.forEach(p=>{
       const n=document.createElementNS(ns,'polyline');
       n.setAttribute('points',p.map(([a,b])=>((a-l+dx)/size*100).toFixed(1)+','+((b-t+dy)/size*100).toFixed(1)).join(' '));
-      n.setAttribute('stroke',routeColor(i));svg.append(n);
+      svg.append(n);
     });
     return svg;
   }
-  async function dress(id,tile,facts){
-    if(!art.has(id))art.set(id,api('adventure?'+new URLSearchParams({id})).catch(()=>{art.delete(id);return null}));
-    const r=await art.get(id);if(!r||!tile.isConnected)return;
-    if(r.cover){
-      const img=el('img','');img.alt='';img.loading='lazy';img.src='api/photo?'+new URLSearchParams({id:r.cover,size:'full'});
-      if(r.coverPosition)img.style.objectPosition=r.coverPosition.map(v=>v+'%').join(' ');
-      tile.querySelector('.tileArt').replaceChildren(img);
-    }
-    facts(r);
+  function read(id,owner=null){
+    const key=owner?owner+' '+id:id;
+    if(!art.has(key))art.set(key,api('adventure?'+new URLSearchParams({...(owner?{owner}:{}),id})).catch(()=>{art.delete(key);return null}));
+    return art.get(key);
+  }
+  async function dress(id,tile,facts,owner=null){
+    const r=await read(id,owner);if(!r||!tile.isConnected)return;
+    cover(tile.querySelector('.tileArt'),r);facts(r);
   }
   const plural=(n,one)=>n+' '+one+(n===1?'':'s');
   function tile(name,when,info,open){
     const b=button('',open);b.className='tripTile';
-    b.append(el('span','','tileArt'),el('strong',name),el('span',when,'tileWhen'),el('small',info));return b;
+    const top=el('span','','tileArt');top.append(Scene.of(name));
+    b.append(top,el('strong',name),el('span',when,'tileWhen'),el('small',info));return b;
+  }
+  // A trip someone shared: the same card as your own, with who shared it.
+  function sharedTile(a){
+    const dates=a.start?a.end&&a.end!==a.start?day.formatRange(Date.parse(a.start),Date.parse(a.end)):day.format(Date.parse(a.start)):'';
+    const t=tile(a.name,dates,'',()=>{location.assign(location.pathname+'?view='+encodeURIComponent(Together.viewKey(a)))}),by=el('span','Shared by '+a.ownerName+(a.access==='guest'?' · you can look':''),'tileBy');
+    if(!dates)t.querySelector('.tileWhen').remove();t.querySelector('small').replaceChildren(by);
+    if(a.planned){const badge=el('span','','planWhen');Planner.badge(badge,Planner.when({start:a.start,end:a.end}));t.querySelector('.tileArt').append(badge)}
+    dress(a.id,t,r=>{
+      const legs=r.legs.length+r.manual.length;
+      if(legs)t.querySelector('small').append(' · '+plural(legs,'leg'));
+      if(a.planned&&r.prepare?.length)t.append(Planner.ready(r.prepare,el('span','','readyLine')));
+    },a.owner).catch(()=>{});
+    return t;
   }
   function list(rows){
     if(!$('tripGrid')||page()!=='trips')return;
@@ -4007,28 +4161,28 @@ const Shell=(()=>{
     const sorted=[...groups].map(([id,legs])=>[id,legs.sort((a,b)=>a.points[0].ts-b.points[0].ts)]).sort((a,b)=>b[1][0].points[0].ts-a[1][0].points[0].ts);
     $('tripGrid').replaceChildren(...sorted.map(([id,legs])=>{
       const a=legs[0].points[0].ts,b=Math.max(...legs.map(l=>l.points.at(-1).ts)),gps=legs.reduce((s,l)=>s+l.miles,0),boat=legs[0].log.boat;
-      const text=(n,miles)=>[plural(n,'leg'),miles.toFixed(0)+' NM',boat].filter(Boolean).join(' · ');
-      const t=tile(legs[0].log.sailingTrip.name,date(a)===date(b)?day.format(a):day.formatRange(a,b),text(legs.length,gps),()=>trip(id));
+      const text=n=>[plural(n,'leg'),boat].filter(Boolean).join(' · '),total=el('span','','tileMiles'),miles=n=>total.replaceChildren(el('b',n.toFixed(0)),'NM');
+      const t=tile(legs[0].log.sailingTrip.name,date(a)===date(b)?day.format(a):day.formatRange(a,b),text(legs.length),()=>trip(id));miles(gps);t.append(total);
       t.dataset.trip=id;t.querySelector('.tileArt').append(sketch(legs));
-      if(!plain())dress(id,t,r=>{t.querySelector('small').textContent=text(r.legs.length+r.manual.length,gps+r.manual.reduce((s,l)=>s+l.miles,0))}).catch(()=>{});
+      if(!plain())dress(id,t,r=>{t.querySelector('small').textContent=text(r.legs.length+r.manual.length);miles(gps+r.manual.reduce((s,l)=>s+l.miles,0))}).catch(()=>{});
       return t;
     }));
     $('sailedHead').hidden=!sorted.length;
     const shared=viewing||archive?[]:user?.adventures||[];
-    $('sharedTrips').hidden=!shared.length;
-    $('sharedGrid').replaceChildren(...shared.map(a=>{
-      const t=tile(a.name,'Shared by '+a.ownerName,a.access==='guest'?'You can look':'You are in the crew',()=>{location.assign(location.pathname+'?view='+encodeURIComponent(Together.viewKey(a)))});
-      t.querySelector('.tileArt').append(Icon.of('boat'));return t;
-    }));
+    const cards=shared.map(a=>({a,node:sharedTile(a)})),put=(want,box)=>{
+      const list=cards.filter(x=>!!x.a.planned===want).sort((x,y)=>want?(x.a.start||'9').localeCompare(y.a.start||'9'):(y.a.start||'').localeCompare(x.a.start||''));
+      $(box).replaceChildren(...list.map(x=>x.node));return list.length;
+    };
+    $('sharedPlans').hidden=!put(true,'sharedAhead');$('sharedTrips').hidden=!put(false,'sharedGrid');
     // Samples and simulations never count, but they can still be opened.
     const samples=[...trips.filter(t=>!['GPX','Device'].includes(label(t).kind)),...(localRecord?[localRecord]:[])];
     $('singleTrips').hidden=!single.length&&!samples.length;
     $('singleList').replaceChildren(...single.sort((a,b)=>b.points[0].ts-a.points[0].ts).map(l=>{
       const b=button('',()=>voyage(l.trip));b.className='singleRow';
-      b.append(el('strong',label(l.trip).title),el('small',day.format(l.points[0].ts)+' · '+l.miles.toFixed(2)+' NM'),el('span','›'));return b;
+      b.append(el('strong',label(l.trip).title),el('small',day.format(l.points[0].ts)+' · '+l.miles.toFixed(2)+' NM'),Icon.of('next'));return b;
     }),...samples.map(t=>{
       const b=button('',()=>voyage(t));b.className='singleRow';
-      b.append(el('strong',label(t).title),el('small',t===localRecord?'Only on this device, until you close the page':label(t).kind+' · not counted'),el('span','›'));return b;
+      b.append(el('strong',label(t).title),el('small',t===localRecord?'Only on this device, until you close the page':label(t).kind+' · not counted'),Icon.of('next'));return b;
     }));
     $('firstTrip').hidden=!!(sorted.length||shared.length||single.length||samples.length||viewing||archive||Planner.acts());
     $('paperTrips').hidden=plain();
@@ -4046,7 +4200,7 @@ const Shell=(()=>{
   function legTabs(){
     const has={moments:!$('debrief').hidden||!$('legPhotos').hidden,details:!document.querySelector('[data-panel="seaLog"]').hidden};
     for(const b of $('legTabs').children)b.hidden=has[b.dataset.leg]===false;
-    if(has[leg]===false)legTab('charts');
+    if(has[leg]===false)legTab('analysis');
   }
 
   // Add -------------------------------------------------------------------------
@@ -4094,7 +4248,7 @@ const Shell=(()=>{
     $('replayView').dataset.leg=leg;$('overview').dataset.section=section;
     document.addEventListener('click',e=>{for(const m of document.querySelectorAll('details.menu[open]'))if(!m.contains(e.target)||e.target.closest('.menu>div button'))m.open=false});
   }
-  return {mount,account,sync,settle,room,list,show,trip,home,voyage,leave,page,forget:id=>art.delete(id)};
+  return {mount,account,sync,settle,room,list,show,trip,home,voyage,leave,page,forget:id=>art.delete(id),cover};
 })();
 
 ;
@@ -4136,26 +4290,38 @@ const Itinerary=(()=>{
     const owner=r.access==='owner';
     $('addManual').hidden=!owner;$('itineraryTotal').textContent=totals().text;
     const rows=[...r.legs.map(l=>({at:l.start,l})),...r.manual.map(l=>({at:Date.parse(l.date),l,typed:true}))].sort((a,b)=>date(a.at)===date(b.at)?(a.typed?1:0)-(b.typed?1:0)||a.at-b.at:a.at-b.at);
-    $('itineraryList').replaceChildren(...rows.map(({l,typed})=>{
-      const row=el('article','',typed?'itineraryRow typed':'itineraryRow'),text=el('div',''),actions=el('div','','actions');
+    numbers.clear();
+    $('itineraryList').replaceChildren(...rows.map(({l,typed},i)=>{
+      const row=el('article','',typed?'itineraryRow typed':'itineraryRow'),miles=typed?l.miles:gpsMiles(l),no=el('span',String(i+1),'legNo'),words=el('span','','legWords'),far=el('span','','legMiles');
       const when=typed?[day.format(Date.parse(l.date)),l.end!==l.date?day.format(Date.parse(l.end)):''].filter(Boolean).join(' – '):day.format(l.start);
-      const miles=typed?l.miles:gpsMiles(l);
-      text.append(el('strong',typed?l.from+' – '+l.to:label(l).title),el('small',[when,miles===null?'':Number(miles.toFixed(2))+' NM',typed&&l.hours!==null?l.hours+' h':'',typed&&l.night?l.night+' h at night':''].filter(Boolean).join(' · ')),
-        el('span',typed?'From logbook · no GPS':'GPS','origin'));
-      const photos=typed?r.photos.filter(p=>legOf(p)===l):[];
+      no.setAttribute('aria-hidden','true');
+      if(miles!==null)far.append(el('b',String(Number(miles.toFixed(miles<100?1:0)))),'\u202fNM');
+      if(!typed){const at=lastRows.indexOf(rowOf(l));if(at>=0){numbers.set(at,i+1);no.style.background=routeColor(at)}}
+      const facts=typed?[when,l.hours!==null?l.hours+' h':'',l.night?l.night+' h at night':'','From logbook · no GPS']:[when,took(l),photosOn(r,l)];
+      words.append(el('strong',typed?l.from+' – '+l.to:label(l).title),el('small',facts.filter(Boolean).join(' · ')));
+      if(!typed){
+        const go=button('',async()=>{const t=trips.find(t=>t.trip===l.trip&&t.source===l.source);if(t){showOverview(false);if(!same(current,t))await select(t)}});
+        go.className='legGo';go.title='Replay';go.append(no,words,far,Icon.of('next'));row.append(go);return row;
+      }
+      const line=el('div','','legPaper'),actions=el('div','','actions');line.append(no,words,far);row.append(line);
+      const photos=r.photos.filter(p=>legOf(p)===l);
       if(photos.length){
         const strip=el('div','','legShots');
         strip.append(...photos.map(p=>{const b=button('',()=>Gallery.view(p.id)),img=el('img','');img.src='api/photo?'+new URLSearchParams({id:p.id,size:'thumb'});img.alt='';img.loading='lazy';b.setAttribute('aria-label','Open photo of '+name(l));b.append(img);return b}));
-        text.append(strip);
+        row.append(strip);
       }
-      if(typed&&l.note)text.append(el('p',l.note));
-      if(typed){
-        if(r.access!=='guest'){const b=button('Add to my logbook',()=>Passport.log(l.id));if(Passport.logged(l.id))Icon.on(b,'check','In my logbook');actions.append(b)}
-        if(owner)actions.append(button('Edit',()=>open(l)));
-      }else actions.append(button('Replay',async()=>{const t=trips.find(t=>t.trip===l.trip&&t.source===l.source);if(t){showOverview(false);if(!same(current,t))await select(t)}}));
-      row.append(text,actions);return row;
+      if(l.note)row.append(el('p',l.note));
+      if(r.access!=='guest'){const b=button('Add to my logbook',()=>Passport.log(l.id));if(Passport.logged(l.id))Icon.on(b,'check','In my logbook');actions.append(b)}
+      if(owner){const b=button('Edit',()=>open(l));b.className='plain';actions.append(b)}
+      if(actions.children.length)row.append(actions);
+      return row;
     }));
+    drawAtlas();
   }
+  // The number of a leg in the list, also written on its line on the map.
+  const numbers=new Map();
+  const took=l=>{const p=rowOf(l)?.points;if(!p||p.length<2)return '';const m=Math.round((p.at(-1).ts-p[0].ts)/60000);return Math.floor(m/60)+' h '+String(m%60).padStart(2,'0')};
+  const photosOn=(r,l)=>{const n=r.photos.filter(p=>p.leg===l.leg).length;return n?n+(n===1?' photo':' photos'):''};
   function open(l=null){
     editing=l;const f=$('manualForm').elements,names=['from','to','date','end','miles','hours','night','note'];
     $('manualForm').reset();$('manualMsg').textContent='';$('manualTitle').textContent=l?'Edit leg without GPS':'Leg without GPS';
@@ -4184,7 +4350,7 @@ const Itinerary=(()=>{
     };
     $('removeManual').onclick=()=>{if(confirm('Remove this leg for everyone? Confirmed entries of the crew stay in their own logbooks.'))act(()=>Together.own('manual-remove',{leg:editing.id,recorded:null}))};
   }
-  return {mount,draw,totals,legOf,name,busy:()=>$('manualDialog').open};
+  return {mount,draw,number:i=>numbers.get(i),totals,legOf,name,busy:()=>$('manualDialog').open};
 })();
 
 ;
@@ -4416,7 +4582,7 @@ const Passport=(()=>{
     if(!data||$('passportPage').hidden)return;
     const legs=data.legs,t=totals(legs),ports=stops(legs,data.places),named=ports.filter(p=>p.place);
     $('passportName').textContent=data.name||'Your sailing story';
-    Logbook.tiles($('passportTotals'));
+    Logbook.line($('passportTotals'));
     const trips_=Logbook.trips(legs).filter(t=>t.miles>0).slice(0,10).map(t=>({name:t.title,start:Date.parse(t.start),end:Date.parse(t.end),miles:t.miles}));
     $('stamps').replaceChildren(...trips_.map(stamp));$('stamps').hidden=!trips_.length;
     const r=records(legs),items=[['Longest passage',r.longest,l=>nm(passageNM(l))],['Longest time at sea',r.time,l=>time(l.elapsed)],['Highest GPS speed',r.fastest,l=>l.peak.toFixed(1)+' kn'],['Longest night',r.night,l=>time(l.nightMs)]];
@@ -4444,7 +4610,7 @@ const Passport=(()=>{
       row.append(text,edit);return row;
     }));
     const rowsForGoals=logRows(legs),progress=DeckLog.progress(rowsForGoals);
-    Logbook.ymTable($('ymMileage'),progress);
+    Logbook.ymTable($('ymMileage'));
     const held=DeckLog.tidalReview(legs.filter(l=>l.past&&!only(l)&&l.aboard&&!l.counts&&l.log?.tidal)
       .map(l=>({...l.log,date:l.date,confirmed:true}))).declared;
     if($('confirmLengths'))$('confirmLengths').hidden=!unknownLengths().length;
@@ -4460,7 +4626,8 @@ const Passport=(()=>{
     if($('passportTides'))$('passportTides').textContent=DeckLog.explain(rowsForGoals)+(held?' · Another '+Number(held.toFixed(2))+' tidal NM held for overlapping dates. Review the matching voyages below.':'');
     $('passportGoals').replaceChildren(...DeckLog.goals.map(([name,key,max])=>{
       const cell=el('div',''),bar=el('progress','');bar.max=max;bar.value=progress[key];bar.setAttribute('aria-label',name);
-      cell.append(el('small',name),el('b',Number(progress[key].toFixed(2))+' / '+max),bar);return cell;
+      const n=el('b',String(Number(progress[key].toFixed(2)))),left=Number((max-progress[key]).toFixed(key==='miles'||key==='tidal'?0:2));n.append(el('em',' / '+max));
+      cell.append(el('small',name),n,bar,el('span',left>0?left.toLocaleString('en-US')+' to go':'Done','toGo'));return cell;
     }));
     if(!fitted&&legs.some(l=>l.line.length)){fitMap();fitted=true}
     map();paper(t,progress);
@@ -4864,19 +5031,29 @@ const Logbook=(()=>{
   const short=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',timeZone:'UTC'}),data=()=>Passport.data();
   const range=t=>t.start===t.end?short.format(Date.parse(t.start)):short.formatRange(Date.parse(t.start),Date.parse(t.end));
   const plural=(n,one)=>n+' '+one+(n===1?'':'s');
+  const cell=(name,value_,unit='')=>{const n=el('div','');n.append(el('small',name),el('b',value_));if(unit)n.append(el('em',' '+unit));return n};
+  // Every mile once, large, with how much of it each source holds.
   function tiles(target){
-    const h=headline(data().legs),night=Math.round(h.night);
-    const tile=(name,value_,note)=>{const n=el('div','');n.append(el('small',name),el('b',value_),el('span',note));return n};
-    target.replaceChildren(
-      tile('All miles',whole(h.total),'NM · '+whole(h.logged)+' from logbook + '+whole(h.recorded)+' by GPS'),
-      tile('Trips',String(h.trips),'on '+plural(P.boats(data().legs).length,'boat')),
-      tile('Sailing days',String(h.days),h.skipperDays+' as skipper'),tile('Night hours',String(night),'logged or estimated from GPS'));
+    const h=headline(data().legs),total=el('div','','odometer'),sum=el('p','','odoTotal'),split=el('div','','split'),figures=el('div','','figs3');
+    sum.append(el('b',whole(h.total)),el('em','NM'));
+    for(const v of [h.logged,h.recorded]){const i=el('i','');i.style.flex=String(Math.max(v,.0001));split.append(i)}
+    total.append(el('small','All miles, each counted once'),sum,split,el('small',whole(h.logged)+' from logbook + '+whole(h.recorded)+' by GPS'));
+    figures.append(cell('Trips',String(h.trips)),cell('Sea days',String(h.days)),cell('As skipper',String(h.skipperDays),'days'),cell('At night',String(Math.round(h.night)),'h'));
+    target.replaceChildren(total,figures);
   }
+  // The same total in one line, for the Passport.
+  function line(target){
+    const h=headline(data().legs),first=data().legs.filter(l=>l.counts&&l.aboard).map(l=>l.date).sort()[0];
+    target.replaceChildren(el('b',whole(h.total)+' NM'),' on '+plural(P.boats(data().legs).length,'boat')+(first?' since '+first.slice(0,4):''));
+  }
+  // Typed legs that wait for the person's own yes before they count.
+  const waits=t=>t.items.filter(l=>l.aboard&&l.manual&&!l.log&&!l.past&&!l.kept).reduce((s,l)=>s+l.typed.miles,0);
   function trip(t){
     const card=el('details','','tripCard'),head=el('summary',''),text=el('div','','tripText'),side=el('div','','tripMiles');
     card.dataset.trip=t.id;
     text.append(el('small',range(t)),el('strong',t.title),el('span',[t.boat,t.boatModel].filter(Boolean).join(' · ')));
     if(t.people.length)text.append(el('span',t.people.map(p=>p.name+(p.role&&p.role!=='Crew'?' ('+p.role.toLowerCase()+')':'')).join(', '),'tripPeople'));
+    const open_=waits(t);if(open_)text.append(el('span',whole(open_)+' NM not confirmed yet · Review','notYet'));
     side.append(el('b',whole(t.miles)+' NM'),el('span',[t.role==='Skipper'?'Skipper':t.role,t.days?plural(t.days,'day'):''].filter(Boolean).join(' · ')),
       el('span',t.recorded&&t.logged?'GPS + logbook':t.recorded?'GPS':t.adventure?'Logbook leg':'Logbook','origin'));
     head.append(text,side);card.append(head);
@@ -4902,7 +5079,7 @@ const Logbook=(()=>{
     const boats=Passport.lengths();
     if(boats.length)items.push(note('Boat length is missing on '+plural(boats.length,'trip')+', so tidal miles and skipper days under 24 m are not counted there.',[button('All under 24 m',Passport.confirmLengths),button('Enter a length',()=>Passport.openPast(boats[0]))]));
     if(r.noPeople.length)items.push(note(plural(r.noPeople.length,'trip')+' without people aboard.',[button('Add people',()=>openPeople(r.noPeople[0]))]));
-    $('reviewList').replaceChildren(...items);$('logbookReview').hidden=!items.length;$('reviewCount').textContent=' · '+items.length;
+    $('reviewList').replaceChildren(...items);$('logbookReview').hidden=!items.length;$('reviewCount').textContent=String(items.length);
   }
   function draw(){
     if(!data()||$('logbookPage').hidden)return;
@@ -4962,16 +5139,17 @@ const Logbook=(()=>{
     $('addPerson').onclick=()=>addPerson($('peopleRows'))?.focus();
     $('pastPerson').onclick=()=>addPerson($('pastCrew'))?.focus();
   }
-  // counted: what the targets below accept, so both say the same is left to sail.
-  function ymTable(target,counted){
+  // counted: what the targets accept, for the printed CV where they do not stand beside it.
+  function ymTable(target,counted=null){
     const m=mileage(data().legs),t=el('table',''),line=(cells,tag='td')=>{const r=el('tr','');r.append(...cells.map(c=>el(tag,String(c))));return r},nm=v=>whole(v)+' NM';
     t.append(line(['Year','Boat','Miles','Tidal'],'th'),...m.rows.map(r=>line([r.year,r.boat,whole(r.miles),r.mark==='Partly'?'Partly · '+whole(r.tidal):r.mark])),line(['','Total',whole(m.total),whole(m.tidal)+' tidal'],'th'));
     const sum=el('ul','','ymSum');
-    sum.append(...[['Tidal',nm(m.tidal)],['Non-tidal',nm(m.other)],['Still to sail',counted.miles<2500?nm(2500-counted.miles)+' of 2,500':'Done'],['Tidal still to sail · under 24 m',counted.tidal<1250?nm(1250-counted.tidal)+' of 1,250':'Done']].map(([k,v])=>{const n=el('li','');n.append(el('small',k),el('b',v));return n}));
+    // On the page the targets stand right above, so only the split of these trips is said here.
+    sum.append(...[['Tidal',nm(m.tidal)],['Non-tidal',nm(m.other)],...(counted?[['Still to sail',counted.miles<2500?nm(2500-counted.miles)+' of 2,500':'Done'],['Tidal still to sail · under 24 m',counted.tidal<1250?nm(1250-counted.tidal)+' of 1,250':'Done']]:[])].map(([k,v])=>{const n=el('li','');n.append(el('small',k),el('b',v));return n}));
     target.replaceChildren(sum,t);
     return m;
   }
-  return {...pure,ymTable,mount,draw,tiles,fill,read,known,openPeople,lifetime,busy:()=>$('peopleDialog').open};
+  return {...pure,ymTable,mount,draw,tiles,line,fill,read,known,openPeople,lifetime,busy:()=>$('peopleDialog').open};
 })();
 if(typeof module!=='undefined')module.exports=Logbook;
 
@@ -4981,9 +5159,10 @@ const $=id=>document.getElementById(id);
 let invite=new URLSearchParams(location.hash.slice(1)).get('invite'),joining=new URLSearchParams(location.hash.slice(1)).get('join'),newAccount=true, user, trips=[],points=[],current=null,seq=0;
 if(invite){history.replaceState(null,'',location.pathname);$('authTitle').textContent='Accept your invitation.';$('authCopy').textContent='Choose your account email and password (at least 12 characters).';$('authButton').textContent='Create account';$('password').autocomplete='new-password'}
 if(joining){
+  let asked='';
   history.replaceState(null,'',location.pathname);
   const mode=()=>{
-    $('authTitle').textContent='Join the trip.';
+    $('authTitle').textContent=asked||'Join the trip.';
     $('authCopy').textContent=newAccount?'Choose your account email and password (at least 12 characters).':'Sign in to add this trip to your account.';
     $('authButton').textContent=newAccount?'Create account & join':'Sign in & join';
     $('password').autocomplete=newAccount?'new-password':'current-password';
@@ -4991,6 +5170,12 @@ if(joining){
     $('authError').textContent='';
   };
   $('authSwitch').hidden=false;$('authSwitch').onclick=()=>{newAccount=!newAccount;mode()};mode();
+  // Say who invites, and to which trip, before asking for an account.
+  setTimeout(()=>api('invitation',{invite:joining}).then(i=>{
+    if(!i?.trip||$('auth').hidden)return;
+    asked=i.owner+' invites you to '+i.trip+'.';$('authTitle').textContent=asked;$('authEyebrow').textContent='Join the trip';
+    $('doorArt')?.replaceChildren(Scene.of(i.trip));
+  }).catch(e=>{if(!$('auth').hidden&&/invite/.test(e.message))$('authError').textContent='This invitation has expired or was already used. Ask for a new link.'}));
 }
 let viewing=null;
 function scoped(name,params={}){
@@ -5004,7 +5189,17 @@ function leaveView(){
   location.replace(location.pathname+'?view=mine');
 }
 async function api(name,data){const r=await fetch('api/'+name,data===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json','X-Deckfin':'1'},body:JSON.stringify(data)});if(!r.ok){const e=await r.json().catch(()=>({}));if(viewing&&([401,403].includes(r.status)&&data===undefined||viewing.adventure&&e.error==='Adventure not found')){leaveView();return new Promise(()=>{})}throw Error(e.error||'Request failed')}return r.json()}
-function msg(e){$('message').textContent=e instanceof Error?e.message:e}
+// What just happened, at the foot of the screen for a while. A problem stays longer.
+function msg(e){
+  const n=$('message');n.textContent=e instanceof Error?e.message:e;clearTimeout(msg.timer);n.toggleAttribute('data-on',!!n.textContent);
+  if(n.textContent)msg.timer=setTimeout(()=>n.removeAttribute('data-on'),e instanceof Error?14000:7000);
+}
+$('message').onclick=()=>$('message').removeAttribute('data-on');
+$('doorArt')?.replaceChildren(Scene.of('Deckfin 7'));
+if($('showPassword'))$('showPassword').onclick=()=>{
+  const p=$('password'),on=p.type==='password';p.type=on?'text':'password';
+  $('showPassword').textContent=on?'Hide password':'Show password';$('showPassword').setAttribute('aria-pressed',String(on));p.focus();
+};
 function el(tag,text,cls){let n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n}
 function button(text,fn){let n=el('button',text);n.onclick=()=>Promise.resolve(fn()).catch(msg);return n}
 $('authForm').onsubmit=async e=>{e.preventDefault();$('authError').textContent='';$('authButton').disabled=true;try{const signup=invite||(joining&&newAccount);await api(signup?'register':'login',{email:$('email').value,password:$('password').value,invite:signup?invite||joining:null});$('password').value='';const token=joining;invite=joining=null;if(token&&!signup){user=await api('me');try{await Together.join(token);return}catch(err){await start();msg(err);return}}await start(signup&&!!token)}catch(e){$('authError').textContent=e.message}finally{$('authButton').disabled=false}};
@@ -5209,7 +5404,7 @@ async function select(t,preserve=false){
   current=t;points=result;profile=analyse(points);
   const {kind,title}=label(t);
   $('tripTitle').textContent=title;
-  $('source').textContent=kind+'  /  '+date(points[0].ts)+'  ·  '+utc(points[0].ts).slice(0,5)+' UTC';
+  $('source').textContent=(kind==='GPX'?'':kind+' · ')+new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(points[0].ts)+' · '+utc(points[0].ts).slice(0,5)+' to '+utc(points.at(-1).ts).slice(0,5)+' UTC';
   const hints=[];
   if(t.count>points.length)hints.push('Showing the last '+points.length.toLocaleString('en-US')+' of '+t.count.toLocaleString('en-US')+' samples. All totals and exports cover this window only.');
   if(profile.gaps)hints.push('Gaps over five minutes are excluded from distance. Average speed is unavailable.');
@@ -5308,7 +5503,7 @@ function setupCharts(){
   $('limits').textContent=def[0]+'  ·  '+(metric==='link'?s.count+' samples':'Min '+number(s.min,metric)+'   /   Max '+number(s.max,metric)+' '+def[1]);
   $('reading').style.color=Theme.ink(def[3]);
   $('details').hidden=current.source!=='local';
-  drawChart();render();
+  drawChart();drawStrip();render();
 }
 function render(){
   if(!points.length)return;
@@ -5317,6 +5512,12 @@ function render(){
   $('timestamp').textContent=date(p.ts)+' · '+utc(p.ts)+' UTC';
   $('fix').textContent=number(p.lat,'lat')+'° / '+number(p.lon,'lon')+'°';
   $('clock').textContent=duration(profile.time[i])+' · '+profile.miles[i].toFixed(2)+' NM';
+  if($('nowSpeed')){
+    const b=Activity.bearing(p.cog)?.text.split(' ');
+    $('nowSpeed').textContent=number(p.sog,'sog');$('nowCourse').textContent=b?b[0]:'—';$('nowPoint').textContent=b?.[1]||'course';
+    $('nowTime').textContent=utc(p.ts).slice(0,5);$('nowMiles').textContent=profile.miles[i].toFixed(1);
+    $('stripAt').style.left=(profile.elapsed?profile.time[i]/profile.elapsed*100:0)+'%';
+  }
   $('scrub').setAttribute('aria-valuetext',$('timestamp').textContent+' · '+$('clock').textContent);
   document.querySelectorAll('.metric').forEach(n=>{
     const k=n.dataset.field;value(n.lastElementChild,number(p[k],k),fields[k][1]);
@@ -5328,6 +5529,25 @@ function render(){
     const {type,entry,processor,alerts,ais,rf,bursts}=p;
     $('frame').textContent=JSON.stringify({type,entry,processor,alerts,ais,rf,bursts},null,2);
   }
+}
+// Speed over the whole voyage is also the bar to move through it.
+function drawStrip(){
+  const strip=$('speedStrip');if(!strip||!points.length)return;
+  const {pen:g,w,h}=surface(strip);if(!w||!h)return;
+  const top=profile.stats.sog?.max||1,foot=h-1,x=i=>profile.elapsed?profile.time[i]/profile.elapsed*w:0,y=v=>foot-(foot-13)*v/top,color=Theme.pick('#7fd6cf','#0d6a6f');
+  g.lineJoin='round';
+  for(const ids of segments(profile,'sog')){
+    g.beginPath();for(const i of ids)g.lineTo(x(i),y(points[i].sog));
+    g.strokeStyle=color;g.lineWidth=1.6;g.stroke();
+    g.lineTo(x(ids.at(-1)),foot);g.lineTo(x(ids[0]),foot);g.closePath();g.fillStyle=color+'26';g.fill();
+  }
+  for(const e of $('passage')&&Passage.marks?.()||[]){g.beginPath();const at=x(e);g.moveTo(at-4,0);g.lineTo(at+4,0);g.lineTo(at,6);g.fillStyle=Theme.pick('#9ab3bd','#4d6673');g.fill()}
+}
+if($('speedStrip')){
+  const strip=$('speedStrip').parentElement,go=e=>{const r=strip.getBoundingClientRect();if(points.length)seek(nearest(profile.time,Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*profile.elapsed))};
+  strip.onpointerdown=e=>{if(e.button)return;strip.setPointerCapture?.(e.pointerId);go(e);$('scrub').focus({preventScroll:true})};
+  strip.onpointermove=e=>{if(strip.hasPointerCapture?.(e.pointerId))go(e)};
+  new ResizeObserver(drawStrip).observe($('speedStrip'));
 }
 $('details').ontoggle=render;
 function stop(){clearInterval(timer);timer=null;Icon.on($('play'),'play','Play')}
@@ -5489,8 +5709,8 @@ for(const id of ['tiles','atlasTiles','passportTiles','routeTiles']){
   $(id).addEventListener('change',()=>layersOn(id));
 }
 function basemap(g,w,h,ox,oy,level=zoom,enabled=$('tiles').checked,over=[]){
-  g.fillStyle=Theme.pick('#0c2431','#dceaec');g.fillRect(0,0,w,h);
-  g.strokeStyle=Theme.pick('#1b3a47','#c6d9dd');g.lineWidth=1;g.beginPath();
+  g.fillStyle=Theme.pick('#0d2431','#dcecf3');g.fillRect(0,0,w,h);
+  g.strokeStyle=Theme.pick('#1b3a47','#c5dce6');g.lineWidth=1;g.beginPath();
   for(let x=-(ox%48);x<w;x+=48){g.moveTo(x,0);g.lineTo(x,h)}
   for(let y=-(oy%48);y<h;y+=48){g.moveTo(0,y);g.lineTo(w,y)}
   g.stroke();
@@ -5517,6 +5737,8 @@ function basemap(g,w,h,ox,oy,level=zoom,enabled=$('tiles').checked,over=[]){
       }
     }
   }
+  // A white chart is too bright in the dark.
+  if(!Theme.pick('',true)){g.globalCompositeOperation='multiply';g.fillStyle='#8ba4b2';g.fillRect(0,0,w,h);g.globalCompositeOperation='source-over'}
 }
 // The Deckfin sailboat, always upright: raked bow and small jib in front, big mainsail and flat stern behind, wake after it.
 // It faces east or west; the pointer outside shows the exact course.
@@ -5669,7 +5891,7 @@ function drawAtlas(){
   if(!atlasCanvas||views.hidden)return;
   const {pen:g,w,h}=surface(atlasCanvas);if(!w||!h)return;
   const a=atlasData;
-  if(!a){g.fillStyle=Theme.pick('#0c2431','#dceaec');g.fillRect(0,0,w,h);return}
+  if(!a){g.fillStyle=Theme.pick('#0d2431','#dcecf3');g.fillRect(0,0,w,h);return}
   const scale=Math.min((w-68)/Math.max(a.right-a.left,1e-6),(h-110)/Math.max(a.bottom-a.top,1e-6));
   // Fitted to the routes until someone zooms or moves it. A new set of routes starts fitted again.
   if(atlasView.of!==a)atlasView={of:a,zoom:0,center:null};
@@ -5684,14 +5906,21 @@ function drawAtlas(){
     g.globalAlpha=highlight<0||highlight===i?1:.2;
     g.beginPath();
     for(const path of paths)path.forEach(([x,y],j)=>{if(j)g.lineTo(x*units-ox,y*units-oy);else g.moveTo(x*units-ox,y*units-oy)});
-    g.lineWidth=6;g.strokeStyle=casing();g.stroke();
-    g.lineWidth=highlight===i?4:2.7;g.strokeStyle=color;g.stroke();
+    g.lineWidth=7.5;g.strokeStyle=casing();g.stroke();
+    g.lineWidth=highlight===i?5:3.8;g.strokeStyle=color;g.stroke();
     for(const [x,y] of [paths[0][0],paths.at(-1).at(-1)]){
       g.beginPath();g.arc(x*units-ox,y*units-oy,4,0,Math.PI*2);g.fillStyle=color;g.fill();
       g.lineWidth=1.5;g.strokeStyle='#081921';g.stroke();
     }
   });
   g.globalAlpha=1;
+  // The number of each leg halfway along it, as in the list.
+  if($('room')&&views.hasAttribute('data-solo'))a.lines.forEach((paths,i)=>{
+    const n=Itinerary.number(i);if(!n)return;
+    const line=paths.reduce((m,p)=>p.length>m.length?p:m),[x,y]=line[Math.floor(line.length/2)];
+    g.beginPath();g.arc(x*units-ox,y*units-oy,12,0,Math.PI*2);g.fillStyle=routeColor(i);g.fill();g.lineWidth=2.5;g.strokeStyle=casing();g.stroke();
+    g.font='700 13px system-ui';g.textAlign='center';g.textBaseline='middle';g.fillStyle=Theme.pick('#0a1720','#ffffff');g.fillText(String(n),x*units-ox,y*units-oy+.5);
+  });
   if(!$('room'))return;
   const at=(lat,lon)=>{
     let [x,y]=proj(lat,lon);const middle=(a.left+a.right)/2;
@@ -5700,7 +5929,8 @@ function drawAtlas(){
   Route.over(g,at);Gallery.markers(g,at,w,h);
 }
 if(views){
-  $('overviewTab').onclick=()=>(viewing?.adventure?showOverview(true):Shell.home()).catch(msg);
+  // From a shared trip, Trips is the list of trips too.
+  $('overviewTab').onclick=()=>{if(viewing?.adventure&&user)location.assign(location.pathname+'?view=mine');else Shell.home().catch(msg)};
   $('logbookTab').onclick=()=>{
     if(archive||viewing&&!viewing.adventure)openDetails();else Passport.show('logbook').catch(err=>{$('passportMsg').textContent=err.message});
   };
@@ -5708,8 +5938,7 @@ if(views){
   new ResizeObserver(drawAtlas).observe(atlasCanvas);
   const turn=d=>{if(!atlasData)return;const to=Math.max(0,Math.min(18,atlasView.level+d));atlasView.zoom=to-atlasView.base;atlasView.center??=atlasView.at;drawAtlas()};
   $('atlasPlus').onclick=()=>turn(1);$('atlasMinus').onclick=()=>turn(-1);$('atlasFit').onclick=()=>{atlasView={};drawAtlas()};
-  // On the page one finger scrolls past the map. Full size, it moves the map.
-  BigMap.hands(atlasCanvas,{when:()=>BigMap.isOpen('atlasMap'),zoom:turn,pan(dx,dy){if(atlasData){const [x,y]=atlasView.at;atlasView.center=[x-dx/atlasView.units,Math.max(0,Math.min(1,y-dy/atlasView.units))];drawAtlas()}}});
+  BigMap.hands(atlasCanvas,{zoom:turn,pan(dx,dy){if(atlasData){const [x,y]=atlasView.at;atlasView.center=[x-dx/atlasView.units,Math.max(0,Math.min(1,y-dy/atlasView.units))];drawAtlas()}}});
 }
 
 const palette=['#87a5ed','#51c3e8','#65e1b4','#ffd07c','#ff7352'];
