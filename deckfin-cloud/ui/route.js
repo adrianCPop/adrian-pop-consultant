@@ -39,11 +39,12 @@ const Route=(()=>{
   // The list of trips knows where the person last sailed: a better first view than the whole world.
   function near(rows){const l=rows.filter(r=>r.points.length).sort((a,b)=>b.points.at(-1).ts-a.points.at(-1).ts)[0];if(l)home=l.points.at(-1)}
   const shape=()=>JSON.stringify([points.map(p=>[p.lat,p.lon]),speed]);
-  function take(r){const kept=drafts.get(r.id),was=shape();points=(kept?.points||r.route?.points||[]).map(p=>({...p}));speed=kept?.speed||r.route?.speed||5;version=kept?kept.version:r.routeVersion||0;dirty=!!kept;editing=room?.access==='owner'&&!points.length;if(was!==shape())stale()}
+  function take(r){const kept=drafts.get(r.id),was=shape();points=(kept?.points||r.route?.points||[]).map(p=>({...p}));speed=kept?.speed||r.route?.speed||5;version=kept?kept.version:r.routeVersion||0;dirty=!!kept;if(was!==shape())stale()}
   function load(r){
     const fresh=room?.id!==r?.id;room=r;
     if(!r){sky=null;$('routeTable').replaceChildren();points=[];dirty=false;fingers.clear();grabbed=-1;$('routeDraft').hidden=true;$('routeList').replaceChildren();return}
-    if(fresh){say('');take(r)}else if(!dirty)take(r);
+    const before=shape();if(fresh){say('');editing=false;take(r)}else if(!dirty)take(r);
+    if(!points.length&&r.access==='owner')editing=true;
     // The voyage was added before the route was saved: the choice stays, on the trip's own map.
     $('routeDraft').hidden=ahead(r)||!dirty;
     if(!ahead(r))return;
@@ -53,9 +54,9 @@ const Route=(()=>{
     $('routeBody').hidden=none;
     if(fresh)fitted=false;modes();
     // An unsaved route is already on screen. Drawing it again would take the cursor from a name being typed.
-    if(fresh||!dirty)render();
+    if(fresh||!dirty&&!(editing&&before===shape()))render();
   }
-  function modes(){$('routeHelp').hidden=$('routeAdd').hidden=$('routeSpeed').disabled=!canEdit();$('routeEdit').hidden=room?.access!=='owner'||canEdit();$('routeMap').style.cursor=canEdit()?'crosshair':'grab'}
+  function modes(){$('routeHelp').hidden=$('routeAdd').hidden=$('routeSpeed').disabled=!canEdit();$('routeEdit').hidden=room?.access!=='owner'||dirty||!points.length;$('routeEdit').textContent=editing?'Done':'Edit route';$('routeMap').style.cursor=canEdit()?'crosshair':'grab'}
   // Longitudes that keep going, so a route over the date line is one line.
   function flat(list=points){let lon=list[0]?.lon;return list.map(p=>{lon+=activity.wrap(p.lon-lon);return proj(p.lat,lon)})}
   function fit(){
@@ -152,7 +153,9 @@ const Route=(()=>{
     }
     add(where(x,y),to);
   }
-  function edit(){editing=true;say('');render();($('routeList').querySelector('input')||$('routeWhere')).focus({preventScroll:true})}
+  function edit(){
+    if(editing){editing=false;say('');render();$('routeEdit').focus({preventScroll:true});return}
+    editing=true;say('');render();($('routeList').querySelector('input')||$('routeWhere')).focus({preventScroll:true})}
   async function save(){
     if(saving||!room)return;
     const id=room.id;saving=true;$('routeSection').inert=$('routeDraft').inert=true;

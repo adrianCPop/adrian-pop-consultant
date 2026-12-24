@@ -8,11 +8,12 @@ const Adventures=(()=>{
     node.onmouseleave=node.onblur=()=>focusRoute(-1);
   }
   async function replay(trip,edit=false){
+    if(stays(trip))return;
     focusRoute(-1);showOverview(false);
     if(!same(current,trip))await select(trip);
     if(!same(current,trip))return;
     if(edit){
-      document.querySelector('[data-panel="seaLog"]').click();
+      document.querySelector('[data-panel="seaLog"]').click();Passage.edit();
       $('momentEditor').scrollIntoView({block:'center'});
       $('logForm').elements.crewMoment.focus({preventScroll:true});
     }else $('tripTitle').scrollIntoView({block:'start'});

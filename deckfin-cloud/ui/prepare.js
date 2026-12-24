@@ -40,7 +40,7 @@ const Prepare=(()=>{
     const me=r.availability?.find(p=>p.mine),mine=me?(r.prepare||[]).filter(x=>!x.done&&x.who&&x.who===me.name):[],box=el('section','','waiting');
     const lines=mine.slice(0,4).map(x=>{
       const l=el('label',''),tick=el('input','');tick.type='checkbox';
-      tick.onchange=()=>{tick.disabled=true;api('prepare-save',{account:user.email,...(r.access==='owner'?{}:{host:r.owner}),id:r.id,item:{id:x.id,version:x.version,text:x.text,who:x.who,done:true}}).catch(msg).finally(()=>{Planner.forget();Together.refresh(true).catch(msg)})};
+      tick.onchange=()=>{tick.disabled=true;api('prepare-save',{account:user.email,...(r.access==='owner'?{}:{host:r.owner}),id:r.id,item:{id:x.id,version:x.version,text:x.text,who:x.who,done:true}}).catch(msg).finally(async()=>{Planner.forget();await Together.refresh(true).catch(msg);($('prepareHub').querySelector('.waiting input,.waiting button')||$('prepareHub').querySelector('button'))?.focus({preventScroll:true})})};
       l.append(tick,el('span',x.text));return l;
     });
     if(mine.length>4)lines.push(el('p','And '+(mine.length-4)+' more in the lists below.','hint'));
@@ -114,7 +114,11 @@ const Prepare=(()=>{
   function days(box){
     const all=span(room);
     if(!all.length){box.append(el('p',room.access==='owner'?'Give the plan its dates first, then everyone can mark the days they can sail.':'The dates are not set yet.','hint'));return}
-    const people=room.availability.filter(p=>p.sailing),me=can()&&people.find(p=>p.mine),fill=state=>send('prepare-days',{days:Object.fromEntries(all.map(d=>[d,state]))}).then(r=>{room=r;draw()});
+    const people=room.availability.filter(p=>p.sailing),me=can()&&people.find(p=>p.mine),fill=state=>{
+      const changed=all.filter(d=>me.days[d]&&me.days[d]!==state).length;
+      if(changed&&!confirm('This changes '+(changed===1?'an answer':changed+' answers')+' you gave before. Continue?'))return;
+      return send('prepare-days',{days:Object.fromEntries(all.map(d=>[d,state]))}).then(r=>{room=r;draw()});
+    };
     if(me){const quick=el('div','','actions');quick.append(button('All days',()=>fill('yes')),button('None',()=>fill('no')));box.append(el('p','Mark the days you can sail.','hint'),quick)}
     const list_=el('div','','dayList');
     for(const d of all){
@@ -130,7 +134,11 @@ const Prepare=(()=>{
     }
     box.append(list_);
   }
-  async function mark(d,state){room=await send('prepare-days',{days:{[d]:state||null}});draw()}
+  async function mark(d,state){
+    const row=span(room).indexOf(d),at=['yes','maybe','no'].indexOf(document.activeElement?.className);
+    room=await send('prepare-days',{days:{[d]:state||null}});draw();
+    if(at>=0)$('prepareItems').querySelectorAll('.dayPick')[row]?.children[at]?.focus({preventScroll:true});
+  }
 
   // Watches --------------------------------------------------------------------
   function watches(box){

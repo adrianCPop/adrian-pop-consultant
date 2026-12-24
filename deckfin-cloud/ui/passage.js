@@ -541,7 +541,7 @@ const Passage=(()=>{
           e.target.inert=true;
           try{await saveLegs(key,row)}finally{e.target.inert=false}
         }
-        showProgress();if(!e.target.dataset.dirty)editing(false);
+        showProgress();if(!e.target.dataset.dirty){editing(false);if(e.target.contains(document.activeElement)||document.activeElement===document.body)$('editLog').focus({preventScroll:true})}
       }catch(err){$('logMsg').textContent=err.message}
     };
     $('editLog').onclick=()=>{
@@ -572,5 +572,5 @@ const Passage=(()=>{
       }catch(err){$('logMsg').textContent=err.message}finally{e.target.value=''}
     };
   }
-  return {sky:()=>sky,marks:()=>events.filter(e=>e.type!=='stop').map(e=>e.index),windFor,mount,repaint:drawPolar,open,tick,sync,groupOf,logOf,updateInvites,store,tripKey,boatFields,applyBoat,loadLog,showProgress};
+  return {sky:()=>sky,edit:()=>{if(!viewing)editing(true)},marks:()=>events.filter(e=>e.type!=='stop').map(e=>e.index),windFor,mount,repaint:drawPolar,open,tick,sync,groupOf,logOf,updateInvites,store,tripKey,boatFields,applyBoat,loadLog,showProgress};
 })();

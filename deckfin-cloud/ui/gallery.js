@@ -390,7 +390,7 @@ const Gallery=(()=>{
     $('photoForm').onsubmit=guarded($('photoForm'),saveDetails);
     $('photoForm').elements.place.onchange=placeFields;
     // With a real time the track knows where a photo was, so the choice moves there, in sight.
-    $('photoForm').elements.taken.onchange=()=>{const p=room.photos.find(p=>p.id===open);if(p&&dayOnly(p)&&$('photoForm').elements.place.value==='none'){$('photoForm').elements.place.value='track';placeFields()}};
+    $('photoForm').elements.taken.onchange=()=>{const p=room.photos.find(p=>p.id===open);if(p&&dayOnly(p)&&$('photoForm').elements.place.value==='none'&&!/T12:00(:00)?$/.test($('photoForm').elements.taken.value)){$('photoForm').elements.place.value='track';placeFields()}};
     $('commentForm').onsubmit=guarded($('commentForm'),async f=>{
       await Together.act('comment-save',{target:open,body:f.body.value});f.body.value='';
     });

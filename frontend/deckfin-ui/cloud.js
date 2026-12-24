@@ -87,7 +87,7 @@ const Scene=(()=>{
   function of(text){
     const ns='http://www.w3.org/2000/svg',p=plan(text),W=400,H=200,id='scene'+(++count),svg=document.createElementNS(ns,'svg'),c=p.colors;
     const add=(tag,attrs,to=svg)=>{const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);to.append(n);return n};
-    svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.setAttribute('preserveAspectRatio','xMidYMax slice');svg.setAttribute('class','scene_');svg.setAttribute('aria-hidden','true');
+    svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.setAttribute('preserveAspectRatio',p.boat>.5?'xMaxYMax slice':'xMinYMax slice');svg.setAttribute('class','scene_');svg.setAttribute('aria-hidden','true');
     const fade=(name,a,b)=>{const g=add('linearGradient',{id:id+name,x1:0,y1:0,x2:0,y2:1});add('stop',{offset:0,'stop-color':a},g);add('stop',{offset:1,'stop-color':b},g);return 'url(#'+id+name+')'};
     const hill=(points,fill)=>{let d='M0 '+H;points.forEach(([x,y],i)=>{const [px,py]=points[i-1]||[0,y];d+=i?' Q'+(px*W+(x-px)*W*.55).toFixed(1)+' '+(py*H+(y-py)*H*(y<py?.25:.75)).toFixed(1)+' '+(x*W).toFixed(1)+' '+(y*H).toFixed(1):' L0 '+(y*H).toFixed(1)});add('path',{d:d+' L'+W+' '+H+'z',fill})};
     add('rect',{width:W,height:H,fill:fade('sky',c[0],c[1])});
@@ -1527,7 +1527,7 @@ const Passage=(()=>{
           e.target.inert=true;
           try{await saveLegs(key,row)}finally{e.target.inert=false}
         }
-        showProgress();if(!e.target.dataset.dirty)editing(false);
+        showProgress();if(!e.target.dataset.dirty){editing(false);if(e.target.contains(document.activeElement)||document.activeElement===document.body)$('editLog').focus({preventScroll:true})}
       }catch(err){$('logMsg').textContent=err.message}
     };
     $('editLog').onclick=()=>{
@@ -1558,7 +1558,7 @@ const Passage=(()=>{
       }catch(err){$('logMsg').textContent=err.message}finally{e.target.value=''}
     };
   }
-  return {sky:()=>sky,marks:()=>events.filter(e=>e.type!=='stop').map(e=>e.index),windFor,mount,repaint:drawPolar,open,tick,sync,groupOf,logOf,updateInvites,store,tripKey,boatFields,applyBoat,loadLog,showProgress};
+  return {sky:()=>sky,edit:()=>{if(!viewing)editing(true)},marks:()=>events.filter(e=>e.type!=='stop').map(e=>e.index),windFor,mount,repaint:drawPolar,open,tick,sync,groupOf,logOf,updateInvites,store,tripKey,boatFields,applyBoat,loadLog,showProgress};
 })();
 
 ;
@@ -1572,11 +1572,12 @@ const Adventures=(()=>{
     node.onmouseleave=node.onblur=()=>focusRoute(-1);
   }
   async function replay(trip,edit=false){
+    if(stays(trip))return;
     focusRoute(-1);showOverview(false);
     if(!same(current,trip))await select(trip);
     if(!same(current,trip))return;
     if(edit){
-      document.querySelector('[data-panel="seaLog"]').click();
+      document.querySelector('[data-panel="seaLog"]').click();Passage.edit();
       $('momentEditor').scrollIntoView({block:'center'});
       $('logForm').elements.crewMoment.focus({preventScroll:true});
     }else $('tripTitle').scrollIntoView({block:'start'});
@@ -2422,7 +2423,7 @@ const Gallery=(()=>{
     $('photoForm').onsubmit=guarded($('photoForm'),saveDetails);
     $('photoForm').elements.place.onchange=placeFields;
     // With a real time the track knows where a photo was, so the choice moves there, in sight.
-    $('photoForm').elements.taken.onchange=()=>{const p=room.photos.find(p=>p.id===open);if(p&&dayOnly(p)&&$('photoForm').elements.place.value==='none'){$('photoForm').elements.place.value='track';placeFields()}};
+    $('photoForm').elements.taken.onchange=()=>{const p=room.photos.find(p=>p.id===open);if(p&&dayOnly(p)&&$('photoForm').elements.place.value==='none'&&!/T12:00(:00)?$/.test($('photoForm').elements.taken.value)){$('photoForm').elements.place.value='track';placeFields()}};
     $('commentForm').onsubmit=guarded($('commentForm'),async f=>{
       await Together.act('comment-save',{target:open,body:f.body.value});f.body.value='';
     });
@@ -2764,7 +2765,8 @@ const Together=(()=>{
   }
   function mount(){
     $('memoriesTab').onclick=()=>memories().catch(msg);
-    $('memoryForm').onsubmit=save;$('cancelMemory').onclick=()=>compose(null);$('newMemory').onclick=()=>{writing(true);$('memoryForm').elements.body.focus()};
+    $('memoryForm').onsubmit=save;// A new text that was put aside is still there next time.
+    $('cancelMemory').onclick=()=>{if(draft)compose(null);else writing(false);$('newMemory').focus({preventScroll:true})};$('newMemory').onclick=()=>{writing(true);$('memoryForm').elements.body.focus()};
     $('relive').onclick=()=>Cinema.open(room).catch(msg);
     $('roomAccess').onclick=()=>manage(room.id).catch(msg);
     $('accessForm').onsubmit=submit;$('accessForm').elements.who.onchange=pick;
@@ -3074,7 +3076,7 @@ const Prepare=(()=>{
     const me=r.availability?.find(p=>p.mine),mine=me?(r.prepare||[]).filter(x=>!x.done&&x.who&&x.who===me.name):[],box=el('section','','waiting');
     const lines=mine.slice(0,4).map(x=>{
       const l=el('label',''),tick=el('input','');tick.type='checkbox';
-      tick.onchange=()=>{tick.disabled=true;api('prepare-save',{account:user.email,...(r.access==='owner'?{}:{host:r.owner}),id:r.id,item:{id:x.id,version:x.version,text:x.text,who:x.who,done:true}}).catch(msg).finally(()=>{Planner.forget();Together.refresh(true).catch(msg)})};
+      tick.onchange=()=>{tick.disabled=true;api('prepare-save',{account:user.email,...(r.access==='owner'?{}:{host:r.owner}),id:r.id,item:{id:x.id,version:x.version,text:x.text,who:x.who,done:true}}).catch(msg).finally(async()=>{Planner.forget();await Together.refresh(true).catch(msg);($('prepareHub').querySelector('.waiting input,.waiting button')||$('prepareHub').querySelector('button'))?.focus({preventScroll:true})})};
       l.append(tick,el('span',x.text));return l;
     });
     if(mine.length>4)lines.push(el('p','And '+(mine.length-4)+' more in the lists below.','hint'));
@@ -3148,7 +3150,11 @@ const Prepare=(()=>{
   function days(box){
     const all=span(room);
     if(!all.length){box.append(el('p',room.access==='owner'?'Give the plan its dates first, then everyone can mark the days they can sail.':'The dates are not set yet.','hint'));return}
-    const people=room.availability.filter(p=>p.sailing),me=can()&&people.find(p=>p.mine),fill=state=>send('prepare-days',{days:Object.fromEntries(all.map(d=>[d,state]))}).then(r=>{room=r;draw()});
+    const people=room.availability.filter(p=>p.sailing),me=can()&&people.find(p=>p.mine),fill=state=>{
+      const changed=all.filter(d=>me.days[d]&&me.days[d]!==state).length;
+      if(changed&&!confirm('This changes '+(changed===1?'an answer':changed+' answers')+' you gave before. Continue?'))return;
+      return send('prepare-days',{days:Object.fromEntries(all.map(d=>[d,state]))}).then(r=>{room=r;draw()});
+    };
     if(me){const quick=el('div','','actions');quick.append(button('All days',()=>fill('yes')),button('None',()=>fill('no')));box.append(el('p','Mark the days you can sail.','hint'),quick)}
     const list_=el('div','','dayList');
     for(const d of all){
@@ -3164,7 +3170,11 @@ const Prepare=(()=>{
     }
     box.append(list_);
   }
-  async function mark(d,state){room=await send('prepare-days',{days:{[d]:state||null}});draw()}
+  async function mark(d,state){
+    const row=span(room).indexOf(d),at=['yes','maybe','no'].indexOf(document.activeElement?.className);
+    room=await send('prepare-days',{days:{[d]:state||null}});draw();
+    if(at>=0)$('prepareItems').querySelectorAll('.dayPick')[row]?.children[at]?.focus({preventScroll:true});
+  }
 
   // Watches --------------------------------------------------------------------
   function watches(box){
@@ -3492,11 +3502,12 @@ const Route=(()=>{
   // The list of trips knows where the person last sailed: a better first view than the whole world.
   function near(rows){const l=rows.filter(r=>r.points.length).sort((a,b)=>b.points.at(-1).ts-a.points.at(-1).ts)[0];if(l)home=l.points.at(-1)}
   const shape=()=>JSON.stringify([points.map(p=>[p.lat,p.lon]),speed]);
-  function take(r){const kept=drafts.get(r.id),was=shape();points=(kept?.points||r.route?.points||[]).map(p=>({...p}));speed=kept?.speed||r.route?.speed||5;version=kept?kept.version:r.routeVersion||0;dirty=!!kept;editing=room?.access==='owner'&&!points.length;if(was!==shape())stale()}
+  function take(r){const kept=drafts.get(r.id),was=shape();points=(kept?.points||r.route?.points||[]).map(p=>({...p}));speed=kept?.speed||r.route?.speed||5;version=kept?kept.version:r.routeVersion||0;dirty=!!kept;if(was!==shape())stale()}
   function load(r){
     const fresh=room?.id!==r?.id;room=r;
     if(!r){sky=null;$('routeTable').replaceChildren();points=[];dirty=false;fingers.clear();grabbed=-1;$('routeDraft').hidden=true;$('routeList').replaceChildren();return}
-    if(fresh){say('');take(r)}else if(!dirty)take(r);
+    const before=shape();if(fresh){say('');editing=false;take(r)}else if(!dirty)take(r);
+    if(!points.length&&r.access==='owner')editing=true;
     // The voyage was added before the route was saved: the choice stays, on the trip's own map.
     $('routeDraft').hidden=ahead(r)||!dirty;
     if(!ahead(r))return;
@@ -3506,9 +3517,9 @@ const Route=(()=>{
     $('routeBody').hidden=none;
     if(fresh)fitted=false;modes();
     // An unsaved route is already on screen. Drawing it again would take the cursor from a name being typed.
-    if(fresh||!dirty)render();
+    if(fresh||!dirty&&!(editing&&before===shape()))render();
   }
-  function modes(){$('routeHelp').hidden=$('routeAdd').hidden=$('routeSpeed').disabled=!canEdit();$('routeEdit').hidden=room?.access!=='owner'||canEdit();$('routeMap').style.cursor=canEdit()?'crosshair':'grab'}
+  function modes(){$('routeHelp').hidden=$('routeAdd').hidden=$('routeSpeed').disabled=!canEdit();$('routeEdit').hidden=room?.access!=='owner'||dirty||!points.length;$('routeEdit').textContent=editing?'Done':'Edit route';$('routeMap').style.cursor=canEdit()?'crosshair':'grab'}
   // Longitudes that keep going, so a route over the date line is one line.
   function flat(list=points){let lon=list[0]?.lon;return list.map(p=>{lon+=activity.wrap(p.lon-lon);return proj(p.lat,lon)})}
   function fit(){
@@ -3605,7 +3616,9 @@ const Route=(()=>{
     }
     add(where(x,y),to);
   }
-  function edit(){editing=true;say('');render();($('routeList').querySelector('input')||$('routeWhere')).focus({preventScroll:true})}
+  function edit(){
+    if(editing){editing=false;say('');render();$('routeEdit').focus({preventScroll:true});return}
+    editing=true;say('');render();($('routeList').querySelector('input')||$('routeWhere')).focus({preventScroll:true})}
   async function save(){
     if(saving||!room)return;
     const id=room.id;saving=true;$('routeSection').inert=$('routeDraft').inert=true;
@@ -4030,7 +4043,7 @@ const Shell=(()=>{
     leave();if(at){section=at;opened=id}
     wantedTrip=id;await showOverview(true);
   }
-  async function voyage(t){leave();showOverview(false);if(!same(current,t))await select(t);settle()}
+  async function voyage(t){if(stays(t))return false;leave();showOverview(false);if(!same(current,t))await select(t);settle()}
   function back(){
     if(page()==='leg'){
       const id=viewing?.adventure||Passage.groupOf(current)?.id;
@@ -4049,7 +4062,7 @@ const Shell=(()=>{
     try{
       if(to.page==='settings')account();
       else if(to.page==='logbook'||to.page==='passport'){leave();await Passport.show(to.page)}
-      else if(to.page==='leg'&&to.leg){const t=[...trips,...(localRecord?[localRecord]:[])].find(t=>t.source===to.leg[0]&&t.trip===to.leg[1]);if(t)await voyage(t);else await home()}
+      else if(to.page==='leg'&&to.leg){const t=[...trips,...(localRecord?[localRecord]:[])].find(t=>t.source===to.leg[0]&&t.trip===to.leg[1]);if(!t)await home();else if(await voyage(t)===false)history.pushState({deckfin:JSON.parse(last)},'')}
       else if(to.page==='trip'&&!viewing?.adventure)await trip(to.trip);
       else if(viewing?.adventure)await showOverview(true);
       else await home();
@@ -4057,10 +4070,11 @@ const Shell=(()=>{
   });
 
   // The other legs of the same trip, one tap away.
+  let known=null;
   function chips(){
     const id=viewing?.adventure||(current&&Passage.groupOf(current)?.id),legs=id?trips.filter(t=>viewing?.adventure||Passage.groupOf(t)?.id===id).sort((a,b)=>a.latest-b.latest):[];
     $('legChips').hidden=!legs.length;
-    $('legChips').replaceChildren(...legs.map((t,i)=>{const b=button('Leg '+(i+1),()=>voyage(t)),on=!!same(t,current);b.setAttribute('aria-pressed',String(on));b.title=label(t).title;return b}),...(legs.length?[button('Whole trip',back)]:[]));
+    $('legChips').replaceChildren(...legs.map((t,i)=>{const b=button('Leg '+(Itinerary.place(known,t)??i+1),()=>voyage(t)),on=!!same(t,current);b.setAttribute('aria-pressed',String(on));b.title=label(t).title;return b}),...(legs.length?[button('Whole trip',back)]:[]));
   }
 
   // Trip page -------------------------------------------------------------------
@@ -4075,6 +4089,7 @@ const Shell=(()=>{
     $('overview').toggleAttribute('data-planned',ahead);
     $('tripMore').hidden=!r||r.access!=='owner'||!!viewing;
     $('tripTabs').firstElementChild.textContent=ahead?'Route':'Journey';
+    known=r;if(page()==='leg')chips();
     if(!r){Route.load(null);return}
     if(opened!==r.id){opened=r.id;section=ahead?'prepare':'journey'}
     if(ahead&&section==='memories')section='prepare';
@@ -4147,7 +4162,7 @@ const Shell=(()=>{
     const dates=a.start?a.end&&a.end!==a.start?day.formatRange(Date.parse(a.start),Date.parse(a.end)):day.format(Date.parse(a.start)):'';
     const t=tile(a.name,dates,'',()=>{location.assign(location.pathname+'?view='+encodeURIComponent(Together.viewKey(a)))}),by=el('span','Shared by '+a.ownerName+(a.access==='guest'?' · you can look':''),'tileBy');
     if(!dates)t.querySelector('.tileWhen').remove();t.querySelector('small').replaceChildren(by);
-    if(a.planned){const badge=el('span','','planWhen');Planner.badge(badge,Planner.when({start:a.start,end:a.end}));t.querySelector('.tileArt').append(badge)}
+    if(a.planned){const badge=el('span','','planWhen');const w=Planner.when({start:a.start,end:a.end});Planner.badge(badge,w.state==='past'?{...w,text:'Ended'}:w);t.querySelector('.tileArt').append(badge)}
     dress(a.id,t,r=>{
       const legs=r.legs.length+r.manual.length;
       if(legs)t.querySelector('small').append(' · '+plural(legs,'leg'));
@@ -4294,7 +4309,7 @@ const Itinerary=(()=>{
     records();
     const owner=r.access==='owner';
     $('addManual').hidden=!owner;$('itineraryTotal').textContent=totals().text;
-    const rows=[...r.legs.map(l=>({at:l.start,l})),...r.manual.map(l=>({at:Date.parse(l.date),l,typed:true}))].sort((a,b)=>date(a.at)===date(b.at)?(a.typed?1:0)-(b.typed?1:0)||a.at-b.at:a.at-b.at);
+    const rows=order(r);
     numbers.clear();
     $('itineraryList').replaceChildren(...rows.map(({l,typed},i)=>{
       const row=el('article','',typed?'itineraryRow typed':'itineraryRow'),miles=typed?l.miles:gpsMiles(l),no=el('span',String(i+1),'legNo'),words=el('span','','legWords'),far=el('span','','legMiles');
@@ -4305,7 +4320,7 @@ const Itinerary=(()=>{
       const facts=typed?[when,l.hours!==null?l.hours+' h':'',l.night?l.night+' h at night':'','From logbook · no GPS']:[when,took(l),photosOn(r,l)];
       words.append(el('strong',typed?l.from+' – '+l.to:label(l).title),el('small',facts.filter(Boolean).join(' · ')));
       if(!typed){
-        const go=button('',async()=>{const t=trips.find(t=>t.trip===l.trip&&t.source===l.source);if(t){showOverview(false);if(!same(current,t))await select(t)}});
+        const go=button('',async()=>{const t=trips.find(t=>t.trip===l.trip&&t.source===l.source);if(t&&!stays(t)){showOverview(false);if(!same(current,t))await select(t)}});
         go.className='legGo';go.title='Replay';go.append(no,words,far,Icon.of('next'));row.append(go);return row;
       }
       const line=el('div','','legPaper'),actions=el('div','','actions');line.append(no,words,far);row.append(line);
@@ -4325,6 +4340,9 @@ const Itinerary=(()=>{
   }
   // The number of a leg in the list, also written on its line on the map.
   const numbers=new Map();
+  const order=r=>[...r.legs.map(l=>({at:l.start,l})),...r.manual.map(l=>({at:Date.parse(l.date),l,typed:true}))].sort((a,b)=>date(a.at)===date(b.at)?(a.typed?1:0)-(b.typed?1:0)||a.at-b.at:a.at-b.at);
+  // The same number for a recorded leg wherever it is named. Undefined while its trip is not loaded.
+  const place=(r,t)=>{const at=r?order(r).findIndex(x=>!x.typed&&x.l.trip===t.trip&&x.l.source===t.source):-1;return at<0?undefined:at+1};
   const took=l=>{const p=rowOf(l)?.points;if(!p||p.length<2)return '';const m=Math.round((p.at(-1).ts-p[0].ts)/60000);return Math.floor(m/60)+' h '+String(m%60).padStart(2,'0')};
   const photosOn=(r,l)=>{const n=r.photos.filter(p=>p.leg===l.leg).length;return n?n+(n===1?' photo':' photos'):''};
   function open(l=null){
@@ -4355,7 +4373,7 @@ const Itinerary=(()=>{
     };
     $('removeManual').onclick=()=>{if(confirm('Remove this leg for everyone? Confirmed entries of the crew stay in their own logbooks.'))act(()=>Together.own('manual-remove',{leg:editing.id,recorded:null}))};
   }
-  return {mount,draw,number:i=>numbers.get(i),totals,legOf,name,busy:()=>$('manualDialog').open};
+  return {mount,draw,number:i=>numbers.get(i),place,totals,legOf,name,busy:()=>$('manualDialog').open};
 })();
 
 ;
@@ -4631,8 +4649,8 @@ const Passport=(()=>{
     if($('passportTides'))$('passportTides').textContent=DeckLog.explain(rowsForGoals)+(held?' · Another '+Number(held.toFixed(2))+' tidal NM held for overlapping dates. Review the matching voyages below.':'');
     $('passportGoals').replaceChildren(...DeckLog.goals.map(([name,key,max])=>{
       const cell=el('div',''),bar=el('progress','');bar.max=max;bar.value=progress[key];bar.setAttribute('aria-label',name);
-      const n=el('b',String(Number(progress[key].toFixed(2)))),left=Number((max-progress[key]).toFixed(key==='miles'||key==='tidal'?0:2));n.append(el('em',' / '+max));
-      cell.append(el('small',name),n,bar,el('span',left>0?left.toLocaleString('en-US')+' to go':'Done','toGo'));return cell;
+      const n=el('b',String(Number(progress[key].toFixed(2)))),left=Math.max(0,max-progress[key]),up=key==='miles'||key==='tidal'?Math.ceil(left):Number(left.toFixed(2));n.append(el('em',' / '+max));
+      cell.append(el('small',name),n,bar,el('span',left>0?up.toLocaleString('en-US')+' to go':'Done','toGo'));return cell;
     }));
     if(!fitted&&legs.some(l=>l.line.length)){fitMap();fitted=true}
     map();paper(t,progress);
@@ -4672,7 +4690,7 @@ const Passport=(()=>{
     const t=!viewing&&trips.find(x=>x.trip===l.trip&&x.source===l.source);
     if(!t){location.assign(location.pathname+'?view=mine');return}
     if(!same(current,t)){
-      if($('logForm').dataset.dirty&&!confirm('The voyage details you have open are not saved. Leave them and open this voyage?'))return;
+      if(stays(t))return;
       await select(t);
     }
     openDetails();
@@ -5161,6 +5179,13 @@ if(typeof module!=='undefined')module.exports=Logbook;
 ;
 'use strict';
 const $=id=>document.getElementById(id);
+// During a release this script can meet the previous page. What that page lacks gets a hidden stand-in, so all else works.
+{
+  const box=el('div','');box.hidden=true;
+  for(const [id,tag] of Object.entries({newMemory:'button',editLog:'button',logView:'div',routeEdit:'button',roomScene:'div',legChips:'div',sharedPlans:'section',sharedAhead:'div',expenseAsk:'span',expenseSelfSave:'button',whenLabel:'label',whenNote:'p',ownerNameLabel:'label',authEyebrow:'div',passwordForm:'form',passwordNote:'p',signOutOthers:'button',nowSpeed:'b',nowCourse:'b',nowPoint:'small',nowTime:'b',nowMiles:'b',stripAt:'i'}))if(!$(id)){const n=el(tag,'');n.id=id;box.append(n)}
+  if($('photoPick')&&!$('photoPick').elements.when){const when=el('select','');when.name='when';when.setAttribute('form','photoPick');box.append(when)}
+  if(box.children.length){document.body.append(box);setTimeout(()=>msg('Deckfin was updated. Reload the page to get the new version.'))}
+}
 let invite=new URLSearchParams(location.hash.slice(1)).get('invite'),joining=new URLSearchParams(location.hash.slice(1)).get('join'),newAccount=true, user, trips=[],points=[],current=null,seq=0;
 if(invite){history.replaceState(null,'',location.pathname);$('authTitle').textContent='Accept your invitation.';$('authCopy').textContent='Choose your account email and password (at least 12 characters).';$('authButton').textContent='Create account';$('password').autocomplete='new-password'}
 if(joining){
@@ -5195,11 +5220,19 @@ function leaveView(){
 }
 async function api(name,data){const r=await fetch('api/'+name,data===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json','X-Deckfin':'1'},body:JSON.stringify(data)});if(!r.ok){const e=await r.json().catch(()=>({}));if(viewing&&([401,403].includes(r.status)&&data===undefined||viewing.adventure&&e.error==='Adventure not found')){leaveView();return new Promise(()=>{})}throw Error(e.error||'Request failed')}return r.json()}
 // What just happened, at the foot of the screen for a while. A problem stays longer.
+// As a popover it also shows above an open dialog.
 function msg(e){
-  const n=$('message');n.textContent=e instanceof Error?e.message:e;clearTimeout(msg.timer);n.toggleAttribute('data-on',!!n.textContent);
-  if(n.textContent)msg.timer=setTimeout(()=>n.removeAttribute('data-on'),e instanceof Error?14000:7000);
+  const n=$('message'),lift=typeof n.showPopover==='function';
+  if(lift&&n.popover!=='manual')n.popover='manual';
+  const hide=()=>{n.removeAttribute('data-on');if(lift&&n.matches(':popover-open'))n.hidePopover()};
+  clearTimeout(msg.timer);hide();n.onclick=hide;
+  const text=e instanceof Error?e.message:e||'';
+  n.textContent=text;if(!text)return;
+  if(lift)n.showPopover();n.toggleAttribute('data-on',true);
+  msg.timer=setTimeout(hide,e instanceof Error?14000:7000);
 }
-$('message').onclick=()=>$('message').removeAttribute('data-on');
+// True when someone would rather stay with voyage details that are not saved yet.
+function stays(t){return !!$('logForm')?.dataset.dirty&&!same(current,t)&&!confirm('The voyage details you have open are not saved. Leave them and open this voyage?')}
 $('doorArt')?.replaceChildren(Scene.of('Deckfin 7'));
 if($('showPassword'))$('showPassword').onclick=()=>{
   const p=$('password'),on=p.type==='password';p.type=on?'text':'password';
@@ -5383,7 +5416,7 @@ function list(){
     $('choose').add(new Option(title+'  ·  '+date(t.latest)+'  ·  '+kind,i,false,active));
   });
   $('trips').scrollTop=scroll;
-  $('choose').onchange=()=>select(arrange[+$('choose').value]).catch(msg);
+  $('choose').onchange=()=>{const t=arrange[+$('choose').value];if(stays(t)){$('choose').value=String(arrange.findIndex(x=>same(x,current)));return}return select(t).catch(msg)};
 }
 async function loadTrips(){
   const id=++request;
@@ -5409,7 +5442,7 @@ async function select(t,preserve=false){
   current=t;points=result;profile=analyse(points);
   const {kind,title}=label(t);
   $('tripTitle').textContent=title;
-  $('source').textContent=(kind==='GPX'?'':kind+' · ')+new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(points[0].ts)+' · '+utc(points[0].ts).slice(0,5)+' to '+utc(points.at(-1).ts).slice(0,5)+' UTC';
+  $('source').textContent=(kind==='GPX'?'':kind+' · ')+new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(points[0].ts)+' · '+utc(points[0].ts).slice(0,5)+' to '+(date(points[0].ts)===date(points.at(-1).ts)?'':new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',timeZone:'UTC'}).format(points.at(-1).ts)+' ')+utc(points.at(-1).ts).slice(0,5)+' UTC';
   const hints=[];
   if(t.count>points.length)hints.push('Showing the last '+points.length.toLocaleString('en-US')+' of '+t.count.toLocaleString('en-US')+' samples. All totals and exports cover this window only.');
   if(profile.gaps)hints.push('Gaps over five minutes are excluded from distance. Average speed is unavailable.');
@@ -5550,8 +5583,16 @@ function drawStrip(){
 }
 if($('speedStrip')){
   const strip=$('speedStrip').parentElement,go=e=>{const r=strip.getBoundingClientRect();if(points.length)seek(nearest(profile.time,Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*profile.elapsed))};
-  strip.onpointerdown=e=>{if(e.button)return;strip.setPointerCapture?.(e.pointerId);go(e);$('scrub').focus({preventScroll:true})};
-  strip.onpointermove=e=>{if(strip.hasPointerCapture?.(e.pointerId))go(e)};
+  // A finger may be about to scroll the page: the boat moves once it goes sideways, or on a tap.
+  let from=null;
+  const hold=e=>{strip.setPointerCapture?.(e.pointerId);go(e);$('scrub').focus({preventScroll:true})};
+  strip.onmousedown=e=>e.preventDefault();
+  strip.onpointerdown=e=>{if(e.button)return;if(e.pointerType==='touch')from={x:e.clientX,y:e.clientY};else hold(e)};
+  strip.onpointermove=e=>{
+    if(from){if(Math.abs(e.clientX-from.x)<6||Math.abs(e.clientX-from.x)<Math.abs(e.clientY-from.y))return;from=null;hold(e)}
+    else if(strip.hasPointerCapture?.(e.pointerId)&&e.buttons)go(e);
+  };
+  strip.onpointerup=e=>{if(from){from=null;hold(e)}};strip.onpointercancel=()=>{from=null};
   new ResizeObserver(drawStrip).observe($('speedStrip'));
 }
 $('details').ontoggle=render;

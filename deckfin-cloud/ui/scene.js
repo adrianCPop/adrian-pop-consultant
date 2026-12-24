@@ -15,7 +15,7 @@ const Scene=(()=>{
   function of(text){
     const ns='http://www.w3.org/2000/svg',p=plan(text),W=400,H=200,id='scene'+(++count),svg=document.createElementNS(ns,'svg'),c=p.colors;
     const add=(tag,attrs,to=svg)=>{const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);to.append(n);return n};
-    svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.setAttribute('preserveAspectRatio','xMidYMax slice');svg.setAttribute('class','scene_');svg.setAttribute('aria-hidden','true');
+    svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.setAttribute('preserveAspectRatio',p.boat>.5?'xMaxYMax slice':'xMinYMax slice');svg.setAttribute('class','scene_');svg.setAttribute('aria-hidden','true');
     const fade=(name,a,b)=>{const g=add('linearGradient',{id:id+name,x1:0,y1:0,x2:0,y2:1});add('stop',{offset:0,'stop-color':a},g);add('stop',{offset:1,'stop-color':b},g);return 'url(#'+id+name+')'};
     const hill=(points,fill)=>{let d='M0 '+H;points.forEach(([x,y],i)=>{const [px,py]=points[i-1]||[0,y];d+=i?' Q'+(px*W+(x-px)*W*.55).toFixed(1)+' '+(py*H+(y-py)*H*(y<py?.25:.75)).toFixed(1)+' '+(x*W).toFixed(1)+' '+(y*H).toFixed(1):' L0 '+(y*H).toFixed(1)});add('path',{d:d+' L'+W+' '+H+'z',fill})};
     add('rect',{width:W,height:H,fill:fade('sky',c[0],c[1])});

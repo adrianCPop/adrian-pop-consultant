@@ -47,6 +47,11 @@ run('import, mark, share and keep',async({base,page})=>{
   skipper.$('boatCrew').click();assert.equal(skipper.$('replayView').dataset.leg,'details');
   assert.equal(skipper.$('replayView').querySelectorAll('#legChips button').length,4,'Three legs and the whole trip');assert.ok(skipper.$('logForm').hasAttribute('data-open')&&skipper.$('logView').hidden);
   skipper.$('editLog').click();assert.ok(!skipper.$('logForm').hasAttribute('data-open')&&!skipper.$('logView').hidden&&/Edit/.test(skipper.text('editLog')));skipper.$('editLog').click();
+  // Another leg never takes unsaved details without asking.
+  const chip=n=>[...skipper.$('legChips').children].find(b=>b.textContent===n),other=[...skipper.$('legChips').children].find(b=>b.getAttribute('aria-pressed')==='false').textContent,shown=skipper.text('tripTitle');
+  skipper.$('logForm').elements.notes.value='Not saved yet';skipper.$('logForm').dataset.dirty='1';win(skipper).confirm=()=>false;chip(other).click();await new Promise(r=>setTimeout(r,150));
+  assert.equal(skipper.text('tripTitle'),shown);assert.equal(skipper.$('logForm').elements.notes.value,'Not saved yet');win(skipper).confirm=()=>true;skipper.$('editLog').click();
+  assert.equal(skipper.$('logForm').hasAttribute('data-open'),false);skipper.$('editLog').click();
   [...skipper.$('legTabs').children].find(b=>b.dataset.leg==='charts').click();assert.equal(skipper.$('seaLog').hidden,true);
   skipper.$('accountTab').click();assert.equal(at(),'settings');assert.equal(skipper.$('settingsPage').hidden,false);
   back();await until('back to the leg',()=>at()==='leg'&&skipper.$('settingsPage').hidden);
@@ -211,7 +216,8 @@ run('import, mark, share and keep',async({base,page})=>{
   await until('route saved',()=>/Route saved/.test(skipper.text('routeMsg'))&&skipper.$('routeSave').hidden);
   // A saved route is only looked at until the owner asks to change it.
   assert.ok(!skipper.$('routeEdit').hidden&&skipper.$('routeAdd').hidden&&!skipper.$('routeList').querySelector('input,button'));
-  skipper.$('routeEdit').click();assert.ok(skipper.$('routeEdit').hidden&&!skipper.$('routeAdd').hidden&&skipper.$('routeList').querySelector('input'));
+  skipper.$('routeEdit').click();assert.ok(skipper.text('routeEdit')==='Done'&&!skipper.$('routeAdd').hidden&&skipper.$('routeList').querySelector('input'));
+  skipper.$('routeEdit').click();assert.ok(skipper.text('routeEdit')==='Edit route'&&skipper.$('routeAdd').hidden);skipper.$('routeEdit').click();
   skipper.$('routeLeave').value=new Date(Date.now()+2*86400000).toISOString().slice(0,10)+'T08:00';
   // The forecast goes with the route it was asked for.
   point('45, -20');assert.equal(skipper.$('routeTable').children.length,0);skipper.$('routeAsk').click();await until('forecast again',()=>/^Wind .* kn/.test(skipper.text('routeSky')));

@@ -38,7 +38,7 @@ const Shell=(()=>{
     leave();if(at){section=at;opened=id}
     wantedTrip=id;await showOverview(true);
   }
-  async function voyage(t){leave();showOverview(false);if(!same(current,t))await select(t);settle()}
+  async function voyage(t){if(stays(t))return false;leave();showOverview(false);if(!same(current,t))await select(t);settle()}
   function back(){
     if(page()==='leg'){
       const id=viewing?.adventure||Passage.groupOf(current)?.id;
@@ -57,7 +57,7 @@ const Shell=(()=>{
     try{
       if(to.page==='settings')account();
       else if(to.page==='logbook'||to.page==='passport'){leave();await Passport.show(to.page)}
-      else if(to.page==='leg'&&to.leg){const t=[...trips,...(localRecord?[localRecord]:[])].find(t=>t.source===to.leg[0]&&t.trip===to.leg[1]);if(t)await voyage(t);else await home()}
+      else if(to.page==='leg'&&to.leg){const t=[...trips,...(localRecord?[localRecord]:[])].find(t=>t.source===to.leg[0]&&t.trip===to.leg[1]);if(!t)await home();else if(await voyage(t)===false)history.pushState({deckfin:JSON.parse(last)},'')}
       else if(to.page==='trip'&&!viewing?.adventure)await trip(to.trip);
       else if(viewing?.adventure)await showOverview(true);
       else await home();
@@ -65,10 +65,11 @@ const Shell=(()=>{
   });
 
   // The other legs of the same trip, one tap away.
+  let known=null;
   function chips(){
     const id=viewing?.adventure||(current&&Passage.groupOf(current)?.id),legs=id?trips.filter(t=>viewing?.adventure||Passage.groupOf(t)?.id===id).sort((a,b)=>a.latest-b.latest):[];
     $('legChips').hidden=!legs.length;
-    $('legChips').replaceChildren(...legs.map((t,i)=>{const b=button('Leg '+(i+1),()=>voyage(t)),on=!!same(t,current);b.setAttribute('aria-pressed',String(on));b.title=label(t).title;return b}),...(legs.length?[button('Whole trip',back)]:[]));
+    $('legChips').replaceChildren(...legs.map((t,i)=>{const b=button('Leg '+(Itinerary.place(known,t)??i+1),()=>voyage(t)),on=!!same(t,current);b.setAttribute('aria-pressed',String(on));b.title=label(t).title;return b}),...(legs.length?[button('Whole trip',back)]:[]));
   }
 
   // Trip page -------------------------------------------------------------------
@@ -83,6 +84,7 @@ const Shell=(()=>{
     $('overview').toggleAttribute('data-planned',ahead);
     $('tripMore').hidden=!r||r.access!=='owner'||!!viewing;
     $('tripTabs').firstElementChild.textContent=ahead?'Route':'Journey';
+    known=r;if(page()==='leg')chips();
     if(!r){Route.load(null);return}
     if(opened!==r.id){opened=r.id;section=ahead?'prepare':'journey'}
     if(ahead&&section==='memories')section='prepare';
@@ -155,7 +157,7 @@ const Shell=(()=>{
     const dates=a.start?a.end&&a.end!==a.start?day.formatRange(Date.parse(a.start),Date.parse(a.end)):day.format(Date.parse(a.start)):'';
     const t=tile(a.name,dates,'',()=>{location.assign(location.pathname+'?view='+encodeURIComponent(Together.viewKey(a)))}),by=el('span','Shared by '+a.ownerName+(a.access==='guest'?' · you can look':''),'tileBy');
     if(!dates)t.querySelector('.tileWhen').remove();t.querySelector('small').replaceChildren(by);
-    if(a.planned){const badge=el('span','','planWhen');Planner.badge(badge,Planner.when({start:a.start,end:a.end}));t.querySelector('.tileArt').append(badge)}
+    if(a.planned){const badge=el('span','','planWhen');const w=Planner.when({start:a.start,end:a.end});Planner.badge(badge,w.state==='past'?{...w,text:'Ended'}:w);t.querySelector('.tileArt').append(badge)}
     dress(a.id,t,r=>{
       const legs=r.legs.length+r.manual.length;
       if(legs)t.querySelector('small').append(' · '+plural(legs,'leg'));

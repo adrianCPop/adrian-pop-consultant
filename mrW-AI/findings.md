@@ -261,3 +261,8 @@ The Deckfin route lived only in the running nginx container. A rebuild of the we
 **Date** 2026-12-24
 
 The redesign is one layer, `look.css`, after the old stylesheet, and `build.py` joins the two. That kept every feature and its tests. Tests passed while empty round buttons, an oval ring and a label the colour of its background were on the screen: jsdom draws nothing. Capture each page, dialog and role in light, dark, phone and desktop, and look. Ask one question once, where it arises (the day of undated photos, your name in the expenses), instead of leaving a repair for later.
+
+### FINDING-36: A nicer way in needs the guards of the old one
+**Date** 2026-12-24
+
+The review of the redesign found old gaps made easy: leg chips above an open form lost its text in one tap, Cancel deleted a new memory, and "All days" replaced every answer. Before adding a shortcut, ask what it can destroy. A rule for wide screens also beat the one that hides a tab's content, so check what is visible per tab at desktop width too. `test_previous.cjs` boots the live page (`release/previous.html`) with the new script; replace that file after each release.

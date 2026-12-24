@@ -83,6 +83,10 @@ const {until,open,tiny,assert}=require('./ui_harness.cjs');
     await until('memory',()=>ana.$('memoryList').querySelector('.memory'));
     assert.match(ana.text('memoryList'),/Ana Test/);assert.match(ana.text('memoryList'),/Morning Sail/);
     assert.equal(ana.$('memoryList').querySelector('b'),null,'Memories are text, never markup');
+    // Putting a new text aside keeps it.
+    ana.$('newMemory').click();ana.$('memoryForm').elements.body.value='Half a story';ana.$('cancelMemory').click();
+    assert.ok(!ana.$('memoryForm').hasAttribute('data-open')&&!ana.$('newMemory').hidden);ana.$('newMemory').click();assert.equal(ana.$('memoryForm').elements.body.value,'Half a story');
+    ana.$('memoryForm').elements.body.value='';ana.$('cancelMemory').click();
     // Photos: two files, one added twice, then a reaction, a comment and a manual time.
     const win=ana.$('room').ownerDocument.defaultView,photo=n=>new win.File([new win.Uint8Array([...tiny,n])],'IMG_'+n+'.jpg',{type:'image/jpeg'});
     const pick=async(...files)=>{

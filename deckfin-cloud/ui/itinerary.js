@@ -35,7 +35,7 @@ const Itinerary=(()=>{
     records();
     const owner=r.access==='owner';
     $('addManual').hidden=!owner;$('itineraryTotal').textContent=totals().text;
-    const rows=[...r.legs.map(l=>({at:l.start,l})),...r.manual.map(l=>({at:Date.parse(l.date),l,typed:true}))].sort((a,b)=>date(a.at)===date(b.at)?(a.typed?1:0)-(b.typed?1:0)||a.at-b.at:a.at-b.at);
+    const rows=order(r);
     numbers.clear();
     $('itineraryList').replaceChildren(...rows.map(({l,typed},i)=>{
       const row=el('article','',typed?'itineraryRow typed':'itineraryRow'),miles=typed?l.miles:gpsMiles(l),no=el('span',String(i+1),'legNo'),words=el('span','','legWords'),far=el('span','','legMiles');
@@ -46,7 +46,7 @@ const Itinerary=(()=>{
       const facts=typed?[when,l.hours!==null?l.hours+' h':'',l.night?l.night+' h at night':'','From logbook · no GPS']:[when,took(l),photosOn(r,l)];
       words.append(el('strong',typed?l.from+' – '+l.to:label(l).title),el('small',facts.filter(Boolean).join(' · ')));
       if(!typed){
-        const go=button('',async()=>{const t=trips.find(t=>t.trip===l.trip&&t.source===l.source);if(t){showOverview(false);if(!same(current,t))await select(t)}});
+        const go=button('',async()=>{const t=trips.find(t=>t.trip===l.trip&&t.source===l.source);if(t&&!stays(t)){showOverview(false);if(!same(current,t))await select(t)}});
         go.className='legGo';go.title='Replay';go.append(no,words,far,Icon.of('next'));row.append(go);return row;
       }
       const line=el('div','','legPaper'),actions=el('div','','actions');line.append(no,words,far);row.append(line);
@@ -66,6 +66,9 @@ const Itinerary=(()=>{
   }
   // The number of a leg in the list, also written on its line on the map.
   const numbers=new Map();
+  const order=r=>[...r.legs.map(l=>({at:l.start,l})),...r.manual.map(l=>({at:Date.parse(l.date),l,typed:true}))].sort((a,b)=>date(a.at)===date(b.at)?(a.typed?1:0)-(b.typed?1:0)||a.at-b.at:a.at-b.at);
+  // The same number for a recorded leg wherever it is named. Undefined while its trip is not loaded.
+  const place=(r,t)=>{const at=r?order(r).findIndex(x=>!x.typed&&x.l.trip===t.trip&&x.l.source===t.source):-1;return at<0?undefined:at+1};
   const took=l=>{const p=rowOf(l)?.points;if(!p||p.length<2)return '';const m=Math.round((p.at(-1).ts-p[0].ts)/60000);return Math.floor(m/60)+' h '+String(m%60).padStart(2,'0')};
   const photosOn=(r,l)=>{const n=r.photos.filter(p=>p.leg===l.leg).length;return n?n+(n===1?' photo':' photos'):''};
   function open(l=null){
@@ -96,5 +99,5 @@ const Itinerary=(()=>{
     };
     $('removeManual').onclick=()=>{if(confirm('Remove this leg for everyone? Confirmed entries of the crew stay in their own logbooks.'))act(()=>Together.own('manual-remove',{leg:editing.id,recorded:null}))};
   }
-  return {mount,draw,number:i=>numbers.get(i),totals,legOf,name,busy:()=>$('manualDialog').open};
+  return {mount,draw,number:i=>numbers.get(i),place,totals,legOf,name,busy:()=>$('manualDialog').open};
 })();

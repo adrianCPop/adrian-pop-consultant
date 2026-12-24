@@ -153,8 +153,8 @@ const Passport=(()=>{
     if($('passportTides'))$('passportTides').textContent=DeckLog.explain(rowsForGoals)+(held?' · Another '+Number(held.toFixed(2))+' tidal NM held for overlapping dates. Review the matching voyages below.':'');
     $('passportGoals').replaceChildren(...DeckLog.goals.map(([name,key,max])=>{
       const cell=el('div',''),bar=el('progress','');bar.max=max;bar.value=progress[key];bar.setAttribute('aria-label',name);
-      const n=el('b',String(Number(progress[key].toFixed(2)))),left=Number((max-progress[key]).toFixed(key==='miles'||key==='tidal'?0:2));n.append(el('em',' / '+max));
-      cell.append(el('small',name),n,bar,el('span',left>0?left.toLocaleString('en-US')+' to go':'Done','toGo'));return cell;
+      const n=el('b',String(Number(progress[key].toFixed(2)))),left=Math.max(0,max-progress[key]),up=key==='miles'||key==='tidal'?Math.ceil(left):Number(left.toFixed(2));n.append(el('em',' / '+max));
+      cell.append(el('small',name),n,bar,el('span',left>0?up.toLocaleString('en-US')+' to go':'Done','toGo'));return cell;
     }));
     if(!fitted&&legs.some(l=>l.line.length)){fitMap();fitted=true}
     map();paper(t,progress);
@@ -194,7 +194,7 @@ const Passport=(()=>{
     const t=!viewing&&trips.find(x=>x.trip===l.trip&&x.source===l.source);
     if(!t){location.assign(location.pathname+'?view=mine');return}
     if(!same(current,t)){
-      if($('logForm').dataset.dirty&&!confirm('The voyage details you have open are not saved. Leave them and open this voyage?'))return;
+      if(stays(t))return;
       await select(t);
     }
     openDetails();

@@ -1,5 +1,12 @@
 'use strict';
 const $=id=>document.getElementById(id);
+// During a release this script can meet the previous page. What that page lacks gets a hidden stand-in, so all else works.
+{
+  const box=el('div','');box.hidden=true;
+  for(const [id,tag] of Object.entries({newMemory:'button',editLog:'button',logView:'div',routeEdit:'button',roomScene:'div',legChips:'div',sharedPlans:'section',sharedAhead:'div',expenseAsk:'span',expenseSelfSave:'button',whenLabel:'label',whenNote:'p',ownerNameLabel:'label',authEyebrow:'div',passwordForm:'form',passwordNote:'p',signOutOthers:'button',nowSpeed:'b',nowCourse:'b',nowPoint:'small',nowTime:'b',nowMiles:'b',stripAt:'i'}))if(!$(id)){const n=el(tag,'');n.id=id;box.append(n)}
+  if($('photoPick')&&!$('photoPick').elements.when){const when=el('select','');when.name='when';when.setAttribute('form','photoPick');box.append(when)}
+  if(box.children.length){document.body.append(box);setTimeout(()=>msg('Deckfin was updated. Reload the page to get the new version.'))}
+}
 let invite=new URLSearchParams(location.hash.slice(1)).get('invite'),joining=new URLSearchParams(location.hash.slice(1)).get('join'),newAccount=true, user, trips=[],points=[],current=null,seq=0;
 if(invite){history.replaceState(null,'',location.pathname);$('authTitle').textContent='Accept your invitation.';$('authCopy').textContent='Choose your account email and password (at least 12 characters).';$('authButton').textContent='Create account';$('password').autocomplete='new-password'}
 if(joining){
@@ -34,11 +41,19 @@ function leaveView(){
 }
 async function api(name,data){const r=await fetch('api/'+name,data===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json','X-Deckfin':'1'},body:JSON.stringify(data)});if(!r.ok){const e=await r.json().catch(()=>({}));if(viewing&&([401,403].includes(r.status)&&data===undefined||viewing.adventure&&e.error==='Adventure not found')){leaveView();return new Promise(()=>{})}throw Error(e.error||'Request failed')}return r.json()}
 // What just happened, at the foot of the screen for a while. A problem stays longer.
+// As a popover it also shows above an open dialog.
 function msg(e){
-  const n=$('message');n.textContent=e instanceof Error?e.message:e;clearTimeout(msg.timer);n.toggleAttribute('data-on',!!n.textContent);
-  if(n.textContent)msg.timer=setTimeout(()=>n.removeAttribute('data-on'),e instanceof Error?14000:7000);
+  const n=$('message'),lift=typeof n.showPopover==='function';
+  if(lift&&n.popover!=='manual')n.popover='manual';
+  const hide=()=>{n.removeAttribute('data-on');if(lift&&n.matches(':popover-open'))n.hidePopover()};
+  clearTimeout(msg.timer);hide();n.onclick=hide;
+  const text=e instanceof Error?e.message:e||'';
+  n.textContent=text;if(!text)return;
+  if(lift)n.showPopover();n.toggleAttribute('data-on',true);
+  msg.timer=setTimeout(hide,e instanceof Error?14000:7000);
 }
-$('message').onclick=()=>$('message').removeAttribute('data-on');
+// True when someone would rather stay with voyage details that are not saved yet.
+function stays(t){return !!$('logForm')?.dataset.dirty&&!same(current,t)&&!confirm('The voyage details you have open are not saved. Leave them and open this voyage?')}
 $('doorArt')?.replaceChildren(Scene.of('Deckfin 7'));
 if($('showPassword'))$('showPassword').onclick=()=>{
   const p=$('password'),on=p.type==='password';p.type=on?'text':'password';
@@ -222,7 +237,7 @@ function list(){
     $('choose').add(new Option(title+'  ·  '+date(t.latest)+'  ·  '+kind,i,false,active));
   });
   $('trips').scrollTop=scroll;
-  $('choose').onchange=()=>select(arrange[+$('choose').value]).catch(msg);
+  $('choose').onchange=()=>{const t=arrange[+$('choose').value];if(stays(t)){$('choose').value=String(arrange.findIndex(x=>same(x,current)));return}return select(t).catch(msg)};
 }
 async function loadTrips(){
   const id=++request;
@@ -248,7 +263,7 @@ async function select(t,preserve=false){
   current=t;points=result;profile=analyse(points);
   const {kind,title}=label(t);
   $('tripTitle').textContent=title;
-  $('source').textContent=(kind==='GPX'?'':kind+' · ')+new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(points[0].ts)+' · '+utc(points[0].ts).slice(0,5)+' to '+utc(points.at(-1).ts).slice(0,5)+' UTC';
+  $('source').textContent=(kind==='GPX'?'':kind+' · ')+new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(points[0].ts)+' · '+utc(points[0].ts).slice(0,5)+' to '+(date(points[0].ts)===date(points.at(-1).ts)?'':new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',timeZone:'UTC'}).format(points.at(-1).ts)+' ')+utc(points.at(-1).ts).slice(0,5)+' UTC';
   const hints=[];
   if(t.count>points.length)hints.push('Showing the last '+points.length.toLocaleString('en-US')+' of '+t.count.toLocaleString('en-US')+' samples. All totals and exports cover this window only.');
   if(profile.gaps)hints.push('Gaps over five minutes are excluded from distance. Average speed is unavailable.');
@@ -389,8 +404,16 @@ function drawStrip(){
 }
 if($('speedStrip')){
   const strip=$('speedStrip').parentElement,go=e=>{const r=strip.getBoundingClientRect();if(points.length)seek(nearest(profile.time,Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*profile.elapsed))};
-  strip.onpointerdown=e=>{if(e.button)return;strip.setPointerCapture?.(e.pointerId);go(e);$('scrub').focus({preventScroll:true})};
-  strip.onpointermove=e=>{if(strip.hasPointerCapture?.(e.pointerId))go(e)};
+  // A finger may be about to scroll the page: the boat moves once it goes sideways, or on a tap.
+  let from=null;
+  const hold=e=>{strip.setPointerCapture?.(e.pointerId);go(e);$('scrub').focus({preventScroll:true})};
+  strip.onmousedown=e=>e.preventDefault();
+  strip.onpointerdown=e=>{if(e.button)return;if(e.pointerType==='touch')from={x:e.clientX,y:e.clientY};else hold(e)};
+  strip.onpointermove=e=>{
+    if(from){if(Math.abs(e.clientX-from.x)<6||Math.abs(e.clientX-from.x)<Math.abs(e.clientY-from.y))return;from=null;hold(e)}
+    else if(strip.hasPointerCapture?.(e.pointerId)&&e.buttons)go(e);
+  };
+  strip.onpointerup=e=>{if(from){from=null;hold(e)}};strip.onpointercancel=()=>{from=null};
   new ResizeObserver(drawStrip).observe($('speedStrip'));
 }
 $('details').ontoggle=render;

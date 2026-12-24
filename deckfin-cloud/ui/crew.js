@@ -315,7 +315,8 @@ const Together=(()=>{
   }
   function mount(){
     $('memoriesTab').onclick=()=>memories().catch(msg);
-    $('memoryForm').onsubmit=save;$('cancelMemory').onclick=()=>compose(null);$('newMemory').onclick=()=>{writing(true);$('memoryForm').elements.body.focus()};
+    $('memoryForm').onsubmit=save;// A new text that was put aside is still there next time.
+    $('cancelMemory').onclick=()=>{if(draft)compose(null);else writing(false);$('newMemory').focus({preventScroll:true})};$('newMemory').onclick=()=>{writing(true);$('memoryForm').elements.body.focus()};
     $('relive').onclick=()=>Cinema.open(room).catch(msg);
     $('roomAccess').onclick=()=>manage(room.id).catch(msg);
     $('accessForm').onsubmit=submit;$('accessForm').elements.who.onchange=pick;
