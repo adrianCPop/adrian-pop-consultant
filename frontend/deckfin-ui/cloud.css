@@ -801,3 +801,10 @@ dialog>.sidehead{flex-wrap:nowrap;align-items:flex-start;margin-bottom:10px}dial
 @media(prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}
 /* One trip ahead gets the width of the page on a desktop */
 @media(min-width:901px){#planList:has(>.planCard:only-child){grid-template-columns:1fr}.planCard:only-child{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(320px,1fr)}.planCard:only-child .planArt{height:100%;min-height:280px}.planCard:only-child .planBody{align-content:center;padding:24px}}
+/* The menu of a leg: the choice of another voyage has its own line */
+.menu>div{max-width:calc(100vw - 32px)}.menu .legPick{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:end;gap:6px;padding:8px 12px 10px;border-bottom:1px solid var(--border);margin:0 0 6px}.menu .legPick label{display:grid;gap:5px;min-width:0;margin:0;font-size:14px;color:var(--muted);font-weight:500}.menu .legPick select{width:100%;min-width:0}.menu .legPick button{padding:0;width:44px}
+.menu>div>:is(button,.file){text-align:left;justify-content:flex-start!important;margin:0;width:100%;font-weight:600;color:var(--text)!important}
+#authSwitch{margin-right:12px}#accessLink{margin-bottom:18px}
+/* On a phone every menu rises from the bottom, so nothing hides behind the tab bar */
+@media(max-width:700px){.menu[open]>div{position:fixed;left:10px;right:10px;top:auto;bottom:calc(78px + env(safe-area-inset-bottom));width:auto;max-width:none;max-height:min(66vh,560px);overflow:auto;z-index:60;box-shadow:0 0 0 100vmax #04101866,var(--lift)}.menu>div>:is(button,.file){padding:8px 12px!important;min-height:50px;font-size:17px}}
+@media(max-width:700px){.roomSheet:has(.menu[open]){z-index:61}}

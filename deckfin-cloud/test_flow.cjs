@@ -45,7 +45,8 @@ run('import, mark, share and keep',async({base,page})=>{
   assert.equal(skipper.$('windFrom').options.length,18);skipper.$('windFrom').value='NE';skipper.$('windFrom').onchange();assert.match(skipper.text('windNote'),/0 tacks and 0 gybes, by the wind you chose/);
   await until('moments',()=>![...skipper.$('legTabs').children].find(b=>b.dataset.leg==='moments').hidden);
   skipper.$('boatCrew').click();assert.equal(skipper.$('replayView').dataset.leg,'details');
-  assert.equal(skipper.$('replayView').querySelectorAll('#legChips button').length,4,'Three legs and the whole trip');assert.ok(skipper.$('logForm').hasAttribute('data-open'));
+  assert.equal(skipper.$('replayView').querySelectorAll('#legChips button').length,4,'Three legs and the whole trip');assert.ok(skipper.$('logForm').hasAttribute('data-open')&&skipper.$('logView').hidden);
+  skipper.$('editLog').click();assert.ok(!skipper.$('logForm').hasAttribute('data-open')&&!skipper.$('logView').hidden&&/Edit/.test(skipper.text('editLog')));skipper.$('editLog').click();
   [...skipper.$('legTabs').children].find(b=>b.dataset.leg==='charts').click();assert.equal(skipper.$('seaLog').hidden,true);
   skipper.$('accountTab').click();assert.equal(at(),'settings');assert.equal(skipper.$('settingsPage').hidden,false);
   back();await until('back to the leg',()=>at()==='leg'&&skipper.$('settingsPage').hidden);

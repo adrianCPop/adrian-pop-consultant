@@ -463,7 +463,7 @@ const Passage=(()=>{
     showProgress();editing(!row&&!viewing);
   }
   // What is saved for this voyage, to read. Edit opens the form.
-  function editing(on){$('logForm').toggleAttribute('data-open',on);$('editLog').hidden=on||!!viewing}
+  function editing(on){$('logForm').toggleAttribute('data-open',on);$('logView').hidden=on;$('editLog').hidden=!!viewing||on&&!book.get(logKey());$('editLog').textContent=on?'Close':'Edit'}
   function logView(){
     const r=book.get(logKey()),box=$('logView');box.replaceChildren();
     if(!r){if(viewing)box.append(el('p','No entry saved for this voyage.','hint'));return}
@@ -544,7 +544,12 @@ const Passage=(()=>{
         showProgress();if(!e.target.dataset.dirty)editing(false);
       }catch(err){$('logMsg').textContent=err.message}
     };
-    $('editLog').onclick=()=>{editing(true);$('logForm').elements.boat.focus({preventScroll:true})};
+    $('editLog').onclick=()=>{
+      const form=$('logForm');
+      if(!form.hasAttribute('data-open')){editing(true);form.elements.boat.focus({preventScroll:true});return}
+      if(form.dataset.dirty&&!confirm('Close without saving your changes?'))return;
+      if(form.dataset.dirty)loadLog();else editing(false);
+    };
     $('backupLog').onclick=()=>download('deckfin-log.json','application/json',serialize());
     async function merge(incoming){
       if(viewing||writing)return;
