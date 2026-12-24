@@ -305,26 +305,16 @@ function controls(k,short=false){
   b.disabled=!profile.stats[k];return b;
 }
 const dial=$('compass');
-if(dial){
-  for(let angle=0;angle<360;angle+=5){
-    const tick=document.createElementNS(dial.namespaceURI,'path');
-    tick.setAttribute('transform','rotate('+angle+')');
-    tick.setAttribute('d','M0 -65v'+(angle%45===0?7:angle%15===0?5:2));
-    if(angle%45===0){tick.setAttribute('class','major')}
-    $('ticks').append(tick);
-  }
-}
+Compass.mount(dial);
 function drawCompass(p){
-  const labels=['North up'];
-  for(const [key,id] of [['cog','courseNeedle'],['hdt','headingNeedle']]){
-    const b=Activity.bearing(p[key]),needle=$(id);
-    needle.setAttribute('visibility',b?'visible':'hidden');
-    if(b)needle.setAttribute('transform','rotate('+b.angle+')');
+  const labels=['North up'],angles=[];
+  for(const key of ['cog','hdt']){
+    const b=Activity.bearing(p[key]);angles.push(b?b.angle:null);
     labels.push(fields[key][0]+' '+(b?.text??'unavailable'));
     const output=$('bearings').querySelector('[data-field="'+key+'"] b');
     if(output)output.textContent=b?.text??'—';
   }
-  dial.setAttribute('aria-label',labels.join('. '));
+  Compass.set(...angles);dial.setAttribute('aria-label',labels.join('. '));
 }
 function channelKeys(){return Activity.channels(profile)}
 function setupCharts(){
@@ -969,6 +959,7 @@ if($('gpxFile')){
 }
 
 function repaint(){
+  Compass.repaint();
   if($('markSegment'))drawSpeedKey();
   if(points.length){if($('passage'))Passage.repaint();setupCharts()}
   if(Passport.visible())Passport.repaint();

@@ -132,7 +132,6 @@ input{accent-color:var(--teal)}
 @media(max-width:420px){#clock{font-size:10px}#rate{padding-inline:3px}#latest{padding-inline:5px}}
 @media(min-width:1081px){aside{position:sticky;top:14px;align-self:start}}
 .navigation{display:grid;grid-template-columns:minmax(0,1fr) minmax(100px,1fr);align-items:center;gap:10px;margin:12px 0;grid-column:1/-1}
-#compass{width:100%;max-width:148px;justify-self:center;display:block}
 #bearings{display:grid;gap:6px;min-width:0}
 #bearings button{padding:7px 8px}
 #bearings b{font-size:clamp(15px,1.18vw,19px);font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -140,7 +139,7 @@ input{accent-color:var(--teal)}
 #bearings :is([data-field=cog],[data-field=hdt]) b{color:var(--line)}
 #bearings :is([data-field=cog],[data-field=hdt]) small::before{content:'';display:inline-block;width:7px;height:7px;background:var(--line);border-radius:50%;margin-right:5px}
 .navigation+#metrics{margin:0 0 10px;grid-template-columns:repeat(auto-fit,minmax(75px,1fr))}
-@media(max-width:700px){.navigation{margin:2px 0;grid-template-columns:1fr 1fr}.navigation+#metrics{margin:0}#compass{max-width:124px}#bearings b{font-size:18px}}
+@media(max-width:700px){.navigation{margin:2px 0;grid-template-columns:1fr 1fr}.navigation+#metrics{margin:0}#bearings b{font-size:18px}}
 #viewTabs{display:inline-flex;margin-top:18px}
 #viewTabs button,.mapMode .switch button{padding:7px 15px;font-size:13px}
 #overview{margin-bottom:20px}
@@ -363,8 +362,6 @@ input{accent-color:var(--teal)}
 :root{--on:#33566a;--track2:#ff9d6e;--magenta:#f28cc4;--good:#7bd6a6;--shade:#02080ccc;--lift:0 1px 2px #0006,0 10px 28px #0005;--raise:#182f3b;--raise2:#182f3b;--raise3:#182f3b;--raise4:#182f3b;--raise5:#182f3b;--raise6:#182f3b;--raise7:#182f3b;--raise8:#182f3b;--warm:#ffb27a;--warm2:#ffb28e;--warm3:#ffbc92;--warm4:#ffd090;--chip:#081a23e8;--chip2:#081a23dd;--chip3:#081a23c9;--well:#182f3b;--well2:#182f3b;--well3:#182f3b;--head:#11242f;--hair:#eef6faad;--focus:#ffc99f;--orange-text:#ff854c;--ahead:#8fa9b5;--dial:#091e28;--dial-edge:#375865;--dial-ring:#284754;--dial-tick:#789ba4;--dial-major:#cae4e6;--dial-text:#c6dadd;--dial-n:#ffffff;--dial-hub:#0c202a}
 @media(prefers-color-scheme:light){:root:not([data-theme=dark]){/*light*/--on:#ffffff;--orange:#f0703a;--track2:#b5451a;--magenta:#a3256e;--good:#1c7650;--shade:#0a1c28a6;--lift:0 1px 2px #0f2b3a14,0 8px 24px #0f2b3a14;--bg:#eaf1f4;--panel:#ffffff;--border:#d2dfe5;--text:#0f2b3a;--muted:#4d6673;--teal:#0d6a6f;--orange-text:#b03f12;--ahead:#5b7480;--raise:#dfeaef;--raise2:#dfeaef;--raise3:#dfeaef;--raise4:#dfeaef;--raise5:#dfeaef;--raise6:#dfeaef;--raise7:#dfeaef;--raise8:#dfeaef;--warm:#964810;--warm2:#964810;--warm3:#964810;--warm4:#964810;--chip:#ffffffec;--chip2:#ffffffec;--chip3:#ffffffec;--well:#dfeaef;--well2:#dfeaef;--well3:#dfeaef;--head:#ffffff;--hair:#0c2a35ad;--focus:#b8431f;--dial:#eaf1f4;--dial-edge:#9fb7bd;--dial-ring:#c5d5d8;--dial-tick:#6d8891;--dial-major:#1d4450;--dial-text:#2f4e59;--dial-n:#0c2a35;--dial-hub:#ffffff;color-scheme:light}}
 :root[data-theme=light]{/*light*/--on:#ffffff;--orange:#f0703a;--track2:#b5451a;--magenta:#a3256e;--good:#1c7650;--shade:#0a1c28a6;--lift:0 1px 2px #0f2b3a14,0 8px 24px #0f2b3a14;--bg:#eaf1f4;--panel:#ffffff;--border:#d2dfe5;--text:#0f2b3a;--muted:#4d6673;--teal:#0d6a6f;--orange-text:#b03f12;--ahead:#5b7480;--raise:#dfeaef;--raise2:#dfeaef;--raise3:#dfeaef;--raise4:#dfeaef;--raise5:#dfeaef;--raise6:#dfeaef;--raise7:#dfeaef;--raise8:#dfeaef;--warm:#964810;--warm2:#964810;--warm3:#964810;--warm4:#964810;--chip:#ffffffec;--chip2:#ffffffec;--chip3:#ffffffec;--well:#dfeaef;--well2:#dfeaef;--well3:#dfeaef;--head:#ffffff;--hair:#0c2a35ad;--focus:#b8431f;--dial:#eaf1f4;--dial-edge:#9fb7bd;--dial-ring:#c5d5d8;--dial-tick:#6d8891;--dial-major:#1d4450;--dial-text:#2f4e59;--dial-n:#0c2a35;--dial-hub:#ffffff;color-scheme:light}
-#compass>circle:first-child{fill:var(--dial);stroke:var(--dial-edge)}#compass>circle:nth-of-type(2),#compass>path:first-of-type{stroke:var(--dial-ring)}#compass>circle:last-child{fill:var(--dial-hub);stroke:var(--dial-n)}
-#ticks{stroke:var(--dial-tick)}#ticks .major{stroke:var(--dial-major);stroke-width:2}#compass>g[text-anchor]{fill:var(--dial-text)}#compass>g[text-anchor] text:first-child{fill:var(--dial-n)}#headingNeedle{stroke:var(--teal)}
 #theme{min-height:32px;padding:5px 8px;font-size:12px}header nav{margin-left:auto}
 /* Text over a cover photo is light in both themes. */
 .roomHero:has(#roomCover:not([hidden])){--text:#e7f2ef;--muted:#c6d8da;--teal:#92e5d8;--border:#ffffff66;--panel:#0d2630;--raise5:#1b3d49;color:var(--text)}
