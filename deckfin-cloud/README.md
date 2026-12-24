@@ -193,3 +193,11 @@ Use + Passage only to record a passage whose mileage belongs to a longer trip. I
 Optional CSV columns include Under 24 m and Passage only (yes/no), plus Passage NM for the actual passage distance. For a passage-only row set Miles and Days to zero, enter Passage NM, and leave Planned NM at zero unless the shortest planned navigable route is known. Missing dates are reported and skipped. A duplicate import leaves the existing entry unchanged.
 
 This release expects the UI and service files built from a24f06d. Rebuild the combined package with build_sharing.py. The release checks all five service modules and all three existing static assets before making changes.
+
+## Daily backup
+
+`backup/deckfin-backup.sh --install` runs on the owner's Mac. Every day it copies the database, photos and logbook pages from the server to `~/DeckfinBackup`, opens the copy to check it, and keeps the last 30 databases. A failed copy shows a notification. To restore, stop the service and put one of `databases/`, `files/photos` and `files/logbook` back into the `deckfin-cloud-data` volume, owned by 10001:10001. The folder holds private data: never commit it.
+
+## Website image
+
+`python3 deckfin-cloud/build.py --site` writes the interface into `frontend/deckfin-ui`. Run it after every interface change, so a rebuild of the website keeps the current Deckfin.
