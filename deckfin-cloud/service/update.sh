@@ -14,14 +14,15 @@ tag=${tag,,}
 previous="deckfin-previous-$tag"
 image="deckfin-sharing:$tag"
 docker exec -i "$old" sh -c 'cd /app && sha256sum -c -' <<'SUMS'
-e70026ba37d123f144e57e0ac7d6a5bc58594e4fcbb62f4f31cf77281e7b2fed  server.py
+35863b62f5f83f2f350f7f7dd3c1484c097bf05d6c675f96e59adaf66c048dd6  server.py
 e06401066983576c70d15cf443ba913b8cb69f796db255cc87712e874f8e3233  adventures.py
 9149daacf15365127c1ccc94b082d17b619868f989f369a90f2c0a97299213af  photos.py
-90c44682d188ce7327d76902687cfc06bc3b2d0de4afec39258123eecb98eddd  passport.py
+2bddb118c606be652766760706da468c99535caa02212e0950a4d9001d53616d  passport.py
 e05953dc478b6febf41bfd059d121ae383c114671e13c3df3e61d6389e4017de  journal.py
 3354c8f49dee0ead8c1fcad9cd307d77e1267898062d04a46cab24e9b8e3db4f  ai.py
 3a9cbd24e4a67005913f5d8fc48f6664324a29b6ab35ce8dbb1593a9608e78c9  weather.py
 b3167d97c15a7f267d6717aad44ffeab19b139895f7e3d8dd384b859450db1cc  school.py
+2f4b3f030835770f746fc09c085e63abfb1f1e1c22f4930757858a3bf6d6435c  geocode.py
 SUMS
 docker exec "$front" nginx -t
 docker exec -i "$front" sh -c 'cd /opt/deckfin-ui && sha256sum -c -' <activity.sha
