@@ -283,3 +283,15 @@ details.explain{margin:14px 0 0}details.explain>summary{font-size:14px;font-weig
 #schoolDialogMsg{color:var(--warm);margin:10px 0 0}#schoolDialogMsg:empty{display:none}
 /* Names suggested for stops: the tools sit above the list, and a suggestion keeps its two buttons together. */
 .placeTools{margin:10px 0 4px}.placeRow .actions{flex:0 0 auto;display:flex;gap:8px;flex-wrap:nowrap}.placeRow small.suggested{color:var(--muted);font-size:12px}
+/* Photos of a past trip, on its card in the logbook: a grid of small pictures, then the way to add more. */
+.tripPhotos{display:grid;gap:10px;justify-items:start;margin:4px 0 14px}
+.tripShots{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;width:100%}
+.tripShots button{padding:0;border:0;border-radius:10px;overflow:hidden;aspect-ratio:4/3;min-height:0;background:var(--raise)}
+.tripShots img{display:block;width:100%;height:100%;object-fit:cover}
+.tripPhotos .hint{margin:0}.tripPhotos .hint:empty{display:none}
+.tripHas{display:block;font-size:12px;color:var(--muted)}
+.tripView img{display:block;max-width:100%;max-height:68dvh;margin:0 auto 12px;object-fit:contain;border-radius:8px}
+.tripView .hint{text-align:center;margin:0 0 12px}.tripView .actions{justify-content:center;flex-wrap:wrap}
+.tripView [role=alert]{color:var(--warm);margin:10px 0 0;text-align:center}.tripView [role=alert]:empty{display:none}
+.tripView [role=status]{margin:12px 0 0}.tripView [role=status]:empty{display:none}
+@media(max-width:520px){.tripView .actions{display:grid;grid-template-columns:1fr 1fr}}

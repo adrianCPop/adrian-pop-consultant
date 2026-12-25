@@ -261,6 +261,16 @@ The browser may only talk to Deckfin, so the service asks: `service/geocode.py` 
 
 `python3 -B deckfin-cloud/service/test_geocode.py`, `python3 -B deckfin-cloud/service/test_passport.py` and `node deckfin-cloud/test_places.cjs` check this with a stand-in for the map service.
 
+## Photos of a past trip
+
+A trip typed from the paper logbook keeps its own photos. Open its card in the Logbook and choose Add photos, several at once. The browser resizes each one to at most 2560 px, as for an adventure, so keep the originals. The photos stand in the order they were taken; one without a date goes to the end. A photo opens large, with Previous and Next, and Remove photo takes it away for good.
+
+These photos are private in the same way as the trip: no other account sees them, not a viewer of the account and not an administrator. They share the person's one storage allowance with adventure photos and logbook pages, and a trip holds up to 200. Removing the trip removes its photos. Add to trip moves them with it into the adventure, where they arrive as Only me, so the crew sees none of them until their owner says so. A recorded trip keeps its photos in Memories, so its card shows no photo box.
+
+A long pick goes in one photo at a time. The service takes 120 photos a minute from one person, so the page waits a little and goes on by itself. A trip that later becomes a passage only still shows the photos it holds and takes no new ones.
+
+The files sit beside the logbook pages on the server, so the daily backup already copies them and checks that each photo has its file. At start the service clears photos whose trip is gone, which can only happen after a step back to a release that did not know them.
+
 ## Sailing schools
 
 A school is a link between accounts. It owns no logbook and no trip. `service/school.py` holds it in four tables that are only added: `schools`, `school_members`, `school_links`, `school_trips`.

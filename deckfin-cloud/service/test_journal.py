@@ -33,6 +33,18 @@ class JournalTests(Sailed):
         thumb = jpeg(20, 15)
         return self.call('POST', 'page-upload', who, struct.pack('>I', len(meta)) + meta + struct.pack('>I', len(thumb)) + thumb + jpeg(), headers={'Content-Type': 'application/x-deckfin-photo'})
 
+    def trip(self, who='admin', **changes):
+        row = self.past(**changes)
+        return next(x for x in self.add(row, who=who)[1]['legs'] if x['past'] and x['row']['start'] == row['start'])['leg']
+
+    def photo(self, trip, who='admin', seed='a', taken=None, account=None, thumb=None, **more):
+        meta = json.dumps({'account': account or who + '@test.invalid', 'digest': hashlib.sha256(seed.encode()).hexdigest(), 'trip': trip, 'taken': taken, **more}).encode()
+        thumb = thumb or jpeg(20, 15)
+        return self.call('POST', 'trip-photo-upload', who, struct.pack('>I', len(meta)) + meta + struct.pack('>I', len(thumb)) + thumb + jpeg(), headers={'Content-Type': 'application/x-deckfin-photo'})
+
+    def kept(self):
+        return sorted(f.name for f in self.app.journal.folder(self.app).iterdir())
+
     def test_owner_marks_a_moment_and_the_crew_reads_it(self):
         status, data = self.mark()
         self.assertEqual(status, 200, data)
@@ -413,6 +425,198 @@ class JournalTests(Sailed):
         leg = self.passport('member')['legs'][0]['leg']
         self.assertEqual(self.page('member', leg=leg)[0], 200)
         self.assertEqual(self.page('stranger', leg=leg)[0], 404)
+
+    def test_photos_of_a_past_trip_are_for_their_owner_only(self):
+        self.grant()
+        self.post('share', 'admin', id=self.viewer, enabled=True)
+        trip, other = self.trip(), self.trip(start='2020-07-06', end='2020-07-13')
+        status, added = self.photo(trip, taken=1562500000000)
+        self.assertEqual(status, 200, added)
+        photo = added['id']
+        self.assertEqual(self.photo(trip)[0], 409)
+        self.assertEqual(self.photo(other)[0], 200)  # The same picture may stand on two trips.
+        self.assertEqual(self.photo(trip, 'member', account='admin@test.invalid')[0], 403)
+        self.assertEqual(self.photo(trip, 'member', seed='m')[0], 404)
+        self.assertEqual(self.photo('0' * 8 + '-0000-4000-8000-' + '0' * 12, seed='n')[0], 404)
+        for who, code in (('admin', 200), ('member', 404), ('viewer', 404), (None, 401)):
+            self.assertEqual(self.call('GET', 'trip-photo', who, raw=True, id=photo, size='full')[0], code, who)
+            self.assertEqual(self.call('GET', 'trip-photo', who, raw=True, id=photo, size='thumb')[0], code, who)
+        # One folder, three kinds of picture: an id opens only through its own door.
+        self.assertEqual(self.get('log-photo', 'admin', id=photo, size='full')[0], 404)
+        self.assertEqual(self.get('photo', 'admin', id=photo, size='full')[0], 404)
+        page = self.page(seed='p')[1]['id']
+        self.assertEqual(self.get('trip-photo', 'admin', id=page, size='full')[0], 404)
+        self.assertEqual(self.get('trip-photo', 'admin', id=photo, size='huge')[0], 400)
+        mine = [x for x in self.passport()['tripPhotos'] if x['trip'] == trip]
+        self.assertEqual(mine, [{'id': photo, 'trip': trip, 'taken': 1562500000000, 'width': mine[0]['width'], 'height': mine[0]['height']}])
+        self.assertGreater(mine[0]['width'], 0)
+        for who in ('member', 'viewer'):
+            self.assertEqual(self.passport(who)['tripPhotos'], [])
+        self.assertEqual(self.post('trip-photo-delete', 'member', id=photo)[0], 404)
+        self.assertEqual(len(self.kept()), 6)
+        status, data = self.post('trip-photo-delete', 'admin', id=photo)
+        self.assertEqual((status, [x['trip'] for x in data['tripPhotos']]), (200, [other]))
+        self.assertEqual(len(self.kept()), 4)
+        self.assertEqual(self.get('trip-photo', 'admin', id=photo, size='full')[0], 404)
+        self.assertEqual(self.post('trip-photo-delete', 'admin', id=photo)[0], 404)
+
+    def test_photos_of_a_trip_stand_in_the_order_they_were_taken(self):
+        trip = self.trip()
+        late = self.photo(trip, seed='late', taken=1562700000000)[1]['id']
+        undated = self.photo(trip, seed='none')[1]['id']
+        early = self.photo(trip, seed='early', taken=1562500000000)[1]['id']
+        self.assertEqual([x['id'] for x in self.passport()['tripPhotos']], [early, late, undated])
+
+    def test_a_trip_photo_is_checked_before_it_is_kept(self):
+        trip = self.trip()
+        for bad in ({'taken': True}, {'taken': '2019'}, {'taken': 1.5}, {'taken': 946684799999}, {'taken': 4102444800001}, {'extra': 1}, {'trip': None}, {'trip': 7}):
+            self.assertEqual(self.photo(**{'trip': trip, **bad})[0], 400, bad)
+        self.assertEqual(self.photo(trip, thumb=b'x' * 250001)[0], 400)
+        self.assertEqual(self.photo(trip, thumb=b'not a picture')[0], 400)
+        self.assertEqual((self.passport()['tripPhotos'], self.kept()), ([], []))
+        journal = self.app.journal
+        old, journal.PER_TRIP = journal.PER_TRIP, 2
+        try:
+            self.assertEqual([self.photo(trip, seed=x)[0] for x in 'abc'], [200, 200, 409])
+        finally:
+            journal.PER_TRIP = old
+        with self.app.db() as c:
+            self.assertEqual(self.app.photos.used(c, self.admin), sum(x[0] for x in c.execute('SELECT bytes FROM trip_photos')))
+            self.assertGreater(self.app.photos.used(c, self.admin), 0)
+
+    def test_photos_stay_with_a_trip_that_is_edited_and_go_with_one_that_is_removed(self):
+        trip, other = self.trip(), self.trip(start='2020-07-06', end='2020-07-13')
+        photo, stays = self.photo(trip)[1]['id'], self.photo(other)[1]['id']
+        item = next(x for x in self.passport()['legs'] if x['leg'] == trip)
+        data = self.post('experience-save', 'admin', entries=[{'id': trip, 'version': item['version'], 'row': {**item['row'], 'miles': 150, 'start': '2019-07-05'}}])[1]
+        self.assertEqual(sorted(x['id'] for x in data['tripPhotos']), sorted([photo, stays]))
+        self.assertEqual(self.post('experience-delete', 'member', id=trip)[0], 404)
+        self.assertEqual(len(self.kept()), 4)
+        data = self.post('experience-delete', 'admin', id=trip)[1]
+        self.assertEqual([x['id'] for x in data['tripPhotos']], [stays])
+        self.assertEqual(self.kept(), sorted([stays + '.jpg', stays + '.t.jpg']))
+        self.assertEqual(self.get('trip-photo', 'admin', id=photo, size='thumb')[0], 404)
+
+    def test_photos_follow_a_trip_into_an_adventure_and_stay_private(self):
+        self.grant()
+        trip = self.trip()
+        first = self.photo(trip, seed='one', taken=1562500000000)[1]['id']
+        second = self.photo(trip, seed='two')[1]['id']
+        with self.app.db() as c:
+            before = self.app.photos.used(c, self.admin)
+        status, data = self.post('experience-move', 'admin', id=trip, adventure=ADV)
+        self.assertEqual((status, data['tripPhotos']), (200, []))
+        mine = {x['id']: x for x in self.get('adventure', 'admin', id=ADV)[1]['photos']}
+        self.assertEqual(set(mine), {first, second})
+        self.assertEqual([(mine[x]['private'], mine[x]['taken'], mine[x]['place']) for x in (first, second)], [(True, 1562500000000, 'none'), (True, None, 'none')])
+        self.assertEqual(self.seen('member')[1]['photos'], [])
+        self.assertEqual(self.get('photo', 'member', id=first, size='full')[0], 404)
+        self.assertEqual(self.call('GET', 'photo', 'admin', raw=True, id=first, size='full')[0], 200)
+        self.assertEqual(self.call('GET', 'photo', 'admin', raw=True, id=second, size='thumb')[0], 200)
+        self.assertEqual(self.get('trip-photo', 'admin', id=first, size='full')[0], 404)
+        self.assertEqual(self.kept(), [])
+        with self.app.db() as c:
+            self.assertEqual(self.app.photos.used(c, self.admin), before)
+
+    def test_a_move_that_fails_leaves_the_photos_where_they_were(self):
+        trip = self.trip()
+        photo = self.photo(trip)[1]['id']
+        photos = self.app.photos
+        old, photos.PER_ADVENTURE = photos.PER_ADVENTURE, 0
+        try:
+            status, data = self.post('experience-move', 'admin', id=trip, adventure=ADV)
+        finally:
+            photos.PER_ADVENTURE = old
+        self.assertEqual(status, 409, data)
+        self.assertEqual([x['id'] for x in self.passport()['tripPhotos']], [photo])
+        self.assertEqual([x['leg'] for x in self.passport()['legs'] if x['past']], [trip])
+        self.assertEqual([x['leg'] for x in self.passport()['legs'] if x['manual']], [])
+        self.assertEqual(self.kept(), sorted([photo + '.jpg', photo + '.t.jpg']))
+        self.assertEqual([f.name for f in photos.folder(self.app).iterdir() if f.name.startswith(photo)], [])
+        self.assertEqual(self.call('GET', 'trip-photo', 'admin', raw=True, id=photo, size='full')[0], 200)
+
+    def test_a_leftover_copy_does_not_stand_in_the_way_of_a_move(self):
+        # A move that was cut off before it was written leaves copies behind. The next try replaces them.
+        trip = self.trip()
+        photo = self.photo(trip)[1]['id']
+        real = (self.app.journal.folder(self.app) / (photo + '.jpg')).read_bytes()
+        left = self.app.photos.folder(self.app) / (photo + '.jpg')
+        left.write_bytes(b'left over')
+        status, data = self.post('experience-move', 'admin', id=trip, adventure=ADV)
+        self.assertEqual((status, data['tripPhotos']), (200, []), data)
+        self.assertEqual(left.read_bytes(), real)
+        self.assertEqual(self.call('GET', 'photo', 'admin', raw=True, id=photo, size='thumb')[0], 200)
+        self.assertEqual(self.kept(), [])
+
+    def test_a_photo_whose_file_is_lost_does_not_hold_the_trip_back(self):
+        trip = self.trip()
+        lost, whole = self.photo(trip, seed='lost')[1]['id'], self.photo(trip, seed='whole')[1]['id']
+        (self.app.journal.folder(self.app) / (lost + '.jpg')).unlink()
+        status, data = self.post('experience-move', 'admin', id=trip, adventure=ADV)
+        self.assertEqual((status, data['tripPhotos']), (200, []), data)
+        self.assertEqual([x['id'] for x in self.get('adventure', 'admin', id=ADV)[1]['photos']], [whole])
+        self.assertEqual(self.kept(), [])
+        self.assertEqual([f.name for f in self.app.photos.folder(self.app).iterdir() if f.name.startswith(lost)], [])
+
+    def test_a_picture_the_adventure_already_holds_is_not_added_twice(self):
+        trip = self.trip()
+        digest = hashlib.sha256(b'a').hexdigest()
+        meta = json.dumps({'account': 'admin@test.invalid', 'id': ADV, 'digest': digest, 'photo': {'taken': None, 'place': 'none', 'lat': None, 'lon': None, 'caption': 'Mine', 'private': False}}).encode()
+        thumb = jpeg(20, 15)
+        there = self.call('POST', 'photo-upload', 'admin', struct.pack('>I', len(meta)) + meta + struct.pack('>I', len(thumb)) + thumb + jpeg(), headers={'Content-Type': 'application/x-deckfin-photo'})[1]['id']
+        same, new = self.photo(trip, seed='a', taken=1562500000000)[1]['id'], self.photo(trip, seed='b')[1]['id']
+        self.assertEqual(self.post('experience-move', 'admin', id=trip, adventure=ADV)[0], 200)
+        found = {x['id']: x for x in self.get('adventure', 'admin', id=ADV)[1]['photos']}
+        self.assertEqual(set(found), {there, new})
+        self.assertEqual((found[there]['caption'], found[there]['private'], found[new]['private']), ('Mine', False, True))
+        self.assertEqual(self.kept(), [])
+        self.assertEqual([f.name for f in self.app.photos.folder(self.app).iterdir() if f.name.startswith(same)], [])
+
+    def test_the_storage_allowance_holds_for_trip_photos(self):
+        trip = self.trip()
+        first = self.photo(trip, seed='a')
+        self.assertEqual(first[0], 200)
+        photos = self.app.photos
+        with self.app.db() as c:
+            size = photos.used(c, self.admin)
+        old = photos.PER_AUTHOR_BYTES
+        try:
+            photos.PER_AUTHOR_BYTES = 2 * size - 1
+            self.assertEqual(self.photo(trip, seed='b'), (409, {'error': 'Your photo storage is full'}))
+            self.assertEqual(len(self.kept()), 2)
+            photos.PER_AUTHOR_BYTES = 2 * size
+            self.assertEqual(self.photo(trip, seed='b')[0], 200)
+            photos.KEEP_FREE = 10 ** 18
+            self.assertEqual(self.photo(trip, seed='c')[0], 507)
+        finally:
+            photos.PER_AUTHOR_BYTES, photos.KEEP_FREE = old, 0
+        self.assertEqual(len(self.passport()['tripPhotos']), 2)
+
+    def test_photos_of_a_trip_that_is_gone_are_cleared_at_the_next_start(self):
+        # The previous release removes a trip without knowing its photos. After it, nothing reaches them.
+        gone, stays = self.trip(), self.trip(start='2020-07-06', end='2020-07-13')
+        self.photo(gone, seed='a'), self.photo(gone, seed='b')
+        kept = self.photo(stays)[1]['id']
+        with self.app.db() as c:
+            c.execute('DELETE FROM experience WHERE id=?', (gone,))
+            c.commit()
+            self.assertEqual(self.app.journal.tidy(self.app, c), 2)
+            self.assertEqual(self.app.journal.tidy(self.app, c), 0)
+        self.assertEqual([x['id'] for x in self.passport()['tripPhotos']], [kept])
+        self.assertEqual(self.kept(), sorted([kept + '.jpg', kept + '.t.jpg']))
+
+    def test_a_page_is_checked_before_its_leg_is_looked_up(self):
+        meta = json.dumps({'account': 'admin@test.invalid', 'digest': hashlib.sha256(b'z').hexdigest(), 'leg': 'no such leg'}).encode()
+        bad = b'not a picture'
+        send = lambda thumb: self.call('POST', 'page-upload', 'admin', struct.pack('>I', len(meta)) + meta + struct.pack('>I', len(thumb)) + thumb + jpeg(), headers={'Content-Type': 'application/x-deckfin-photo'})[0]
+        self.assertEqual((send(bad), send(jpeg(20, 15))), (400, 404))
+        self.app.rates.clear()
+        old = self.app.rate
+        self.app.rate = lambda *a: False
+        try:
+            self.assertEqual(send(jpeg(20, 15)), 429)
+        finally:
+            self.app.rate = old
 
 
 def journal_fields():

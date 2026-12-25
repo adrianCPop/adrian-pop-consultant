@@ -22,6 +22,7 @@ LATER = {'passageOnly', 'crew', 'included', 'leads'}
 LONGEST_LEADING = 92  # Days. A line that covers years is a typing slip, and would silence every recording in them.
 TEXT = {'boat': 100, 'boatModel': 100, 'from': 100, 'to': 100, 'notes': 1500}
 FIELDS = {'start', 'end', *TEXT, 'boatLength', 'role', 'days', 'miles', 'planned', 'night', 'tidal', 'small', 'overnight', 'separate', 'page'}
+PER_TRIP = 200  # Photos of one past trip.
 
 
 def init(c):
@@ -29,6 +30,7 @@ def init(c):
   CREATE TABLE IF NOT EXISTS experience(id TEXT PRIMARY KEY,uid INTEGER NOT NULL REFERENCES users(id),digest TEXT NOT NULL,origin TEXT NOT NULL,row TEXT NOT NULL,version INTEGER NOT NULL,UNIQUE(uid,digest));
   CREATE TABLE IF NOT EXISTS experience_moved(uid INTEGER NOT NULL,digest TEXT NOT NULL,PRIMARY KEY(uid,digest));
   CREATE TABLE IF NOT EXISTS log_pages(id TEXT PRIMARY KEY,uid INTEGER NOT NULL REFERENCES users(id),digest TEXT NOT NULL,leg TEXT,width INTEGER NOT NULL,height INTEGER NOT NULL,bytes INTEGER NOT NULL,created INTEGER NOT NULL,UNIQUE(uid,digest));
+  CREATE TABLE IF NOT EXISTS trip_photos(id TEXT PRIMARY KEY,uid INTEGER NOT NULL REFERENCES users(id),trip TEXT NOT NULL,digest TEXT NOT NULL,taken INTEGER,width INTEGER NOT NULL,height INTEGER NOT NULL,bytes INTEGER NOT NULL,created INTEGER NOT NULL,UNIQUE(uid,trip,digest));
   """)
 
 
@@ -144,8 +146,12 @@ def save(app, c, u, data):
 def delete(app, c, u, data):
     if set(data) != {'account', 'id'}:
         raise ValueError()
-    if not c.execute('DELETE FROM experience WHERE id=? AND uid=?', (identifier(data['id']), u['id'])).rowcount:
+    ident = identifier(data['id'])
+    if not c.execute('DELETE FROM experience WHERE id=? AND uid=?', (ident, u['id'])).rowcount:
         raise Refused(404, 'Entry not found')
+    gone = [x[0] for x in c.execute('SELECT id FROM trip_photos WHERE uid=? AND trip=?', (u['id'], ident))]
+    c.execute('DELETE FROM trip_photos WHERE uid=? AND trip=?', (u['id'], ident))
+    discard(app, c, gone)
     import passport
     return passport.after(c, u)
 
@@ -177,6 +183,8 @@ def into_adventure(app, c, u, data):
     for digest in {found['digest'], found['origin']}:
         c.execute('INSERT OR IGNORE INTO experience_moved VALUES(?,?)', (u['id'], digest))
     c.execute('DELETE FROM experience WHERE id=?', (found['id'],))
+    # Last, so nothing after it can fail and leave copies behind.
+    discard(app, c, carry(app, c, u, ident, found['id']))
     return passport.after(c, u)
 
 
@@ -254,11 +262,11 @@ def own_leg(c, u, leg):
     return leg
 
 
-def upload(app, c, u, body):
-    data, thumb, full = photos.unpack(body)
-    if data.get('account') != u['email']:
-        raise Refused(403, 'Account mismatch')
-    if set(data) != {'account', 'digest', 'leg'} or not isinstance(data['digest'], str) or not re.fullmatch(r'[a-f0-9]{64}', data['digest']) or len(thumb) > photos.MAX_THUMB:
+def keep(app, c, u, thumb, full, row, first=None):
+    """Clean both pictures, then write the row and the two files together or not at all.
+    row(ident, width, height, total) refuses what may not be added and inserts the rest.
+    first() is for a check that reads a lot: it runs once the pictures are known good, before the write lock."""
+    if len(thumb) > photos.MAX_THUMB:
         raise ValueError()
     thumb, _, _ = photos.clean_jpeg(thumb, 640)
     full, width, height = photos.clean_jpeg(full, 4096)
@@ -267,16 +275,15 @@ def upload(app, c, u, body):
     target = folder(app)
     if shutil.disk_usage(target).free < photos.KEEP_FREE:
         raise Refused(507, 'Photo storage is full')
-    leg = own_leg(c, u, data['leg'])
-    page, written, total = str(uuid.uuid4()), [], len(full) + len(thumb)
+    if first:
+        first()
+    ident, written, total = str(uuid.uuid4()), [], len(full) + len(thumb)
     c.execute('BEGIN IMMEDIATE')
     try:
-        if c.execute('SELECT 1 FROM log_pages WHERE uid=? AND digest=?', (u['id'], data['digest'])).fetchone():
-            raise Refused(409, 'Already added')
-        if c.execute('SELECT count(*) FROM log_pages WHERE uid=?', (u['id'],)).fetchone()[0] >= 1000 or photos.used(c, u['id']) + total > photos.PER_AUTHOR_BYTES:
+        row(ident, width, height, total)
+        if photos.used(c, u['id']) > photos.PER_AUTHOR_BYTES:
             raise Refused(409, 'Your photo storage is full')
-        c.execute("INSERT INTO log_pages VALUES(?,?,?,?,?,?,?,CAST(strftime('%s','now') AS INTEGER))", (page, u['id'], data['digest'], leg, width, height, total))
-        for name, content in ((page + '.t.jpg', thumb), (page + '.jpg', full)):
+        for name, content in ((ident + '.t.jpg', thumb), (ident + '.jpg', full)):
             path = target / name
             written.append(path)
             with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as f:
@@ -287,10 +294,40 @@ def upload(app, c, u, body):
         for path in written:
             path.unlink(missing_ok=True)
         raise
-    return {'id': page}
+    return {'id': ident}
 
 
-def image(app, c, u, query):
+def sent(u, body, names):
+    data, thumb, full = photos.unpack(body)
+    if data.get('account') != u['email']:
+        raise Refused(403, 'Account mismatch')
+    if set(data) != {'account', 'digest', *names} or not isinstance(data['digest'], str) or not re.fullmatch(r'[a-f0-9]{64}', data['digest']):
+        raise ValueError()
+    return data, thumb, full
+
+
+def discard(app, c, idents):
+    # Files go last. A crash in between leaves an unreachable file, not a broken photo.
+    c.commit()
+    for ident in idents:
+        for suffix in ('.jpg', '.t.jpg'):
+            (folder(app) / (ident + suffix)).unlink(missing_ok=True)
+
+
+def upload(app, c, u, body):
+    data, thumb, full = sent(u, body, ('leg',))
+    found = {}
+
+    def row(page, width, height, total):
+        if c.execute('SELECT 1 FROM log_pages WHERE uid=? AND digest=?', (u['id'], data['digest'])).fetchone():
+            raise Refused(409, 'Already added')
+        if c.execute('SELECT count(*) FROM log_pages WHERE uid=?', (u['id'],)).fetchone()[0] >= 1000:
+            raise Refused(409, 'Your photo storage is full')
+        c.execute("INSERT INTO log_pages VALUES(?,?,?,?,?,?,?,CAST(strftime('%s','now') AS INTEGER))", (page, u['id'], data['digest'], found['leg'], width, height, total))
+    return keep(app, c, u, thumb, full, row, lambda: found.update(leg=own_leg(c, u, data['leg'])))
+
+
+def image(app, c, u, query, table='log_pages'):
     if set(query) != {'id', 'size'} or any(len(v) != 1 for v in query.values()) or query['size'][0] not in ('thumb', 'full'):
         raise Refused(400, 'Invalid query')
     try:
@@ -298,7 +335,7 @@ def image(app, c, u, query):
     except ValueError:
         raise Refused(400, 'Invalid photo')
     path = folder(app) / (ident + ('.t.jpg' if query['size'][0] == 'thumb' else '.jpg'))
-    if not c.execute('SELECT 1 FROM log_pages WHERE id=? AND uid=?', (ident, u['id'])).fetchone() or not path.is_file():
+    if not c.execute(f'SELECT 1 FROM {table} WHERE id=? AND uid=?', (ident, u['id'])).fetchone() or not path.is_file():
         raise Refused(404, 'Photo not found')
     return path, f'"{path.name}"'
 
@@ -311,11 +348,102 @@ def delete_page(app, c, u, data):
         raise Refused(404, 'Photo not found')
     # Entries written from this page stay.
     c.execute("UPDATE experience SET row=json_set(row,'$.page',NULL) WHERE uid=? AND json_extract(row,'$.page')=?", (u['id'], ident))
-    c.commit()
-    for suffix in ('.jpg', '.t.jpg'):
-        (folder(app) / (ident + suffix)).unlink(missing_ok=True)
+    discard(app, c, [ident])
     import passport
     return passport.after(c, u)
 
 
-WRITES = {'experience-save': save, 'experience-delete': delete, 'experience-move': into_adventure, 'page-delete': delete_page}
+# Photos of a past trip ---------------------------------------------------------
+# Kept beside the photographed pages and, like them, never shown to another account.
+def trip_photos(c, u):
+    return [dict(x) for x in c.execute('SELECT id,trip,taken,width,height FROM trip_photos WHERE uid=? ORDER BY taken IS NULL,taken,created,rowid', (u['id'],))]
+
+
+def add_photo(app, c, u, body):
+    data, thumb, full = sent(u, body, ('trip', 'taken'))
+    trip, taken = identifier(data['trip']), data['taken']
+    # When it was taken only puts the photos of a trip in order. It is not held against the dates of the trip.
+    if taken is not None and (isinstance(taken, bool) or not isinstance(taken, int) or not 946684800000 <= taken <= 4102444800000):
+        raise ValueError()
+
+    def row(photo, width, height, total):
+        if not c.execute('SELECT 1 FROM experience WHERE id=? AND uid=?', (trip, u['id'])).fetchone():
+            raise Refused(404, 'Trip not found')
+        if c.execute('SELECT 1 FROM trip_photos WHERE uid=? AND trip=? AND digest=?', (u['id'], trip, data['digest'])).fetchone():
+            raise Refused(409, 'Already added')
+        if c.execute('SELECT count(*) FROM trip_photos WHERE uid=? AND trip=?', (u['id'], trip)).fetchone()[0] >= PER_TRIP:
+            raise Refused(409, 'This trip has reached its limit of photos')
+        c.execute("INSERT INTO trip_photos VALUES(?,?,?,?,?,?,?,?,CAST(strftime('%s','now') AS INTEGER))", (photo, u['id'], trip, data['digest'], taken, width, height, total))
+    return keep(app, c, u, thumb, full, row)
+
+
+def photo_image(app, c, u, query):
+    return image(app, c, u, query, 'trip_photos')
+
+
+def delete_photo(app, c, u, data):
+    if set(data) != {'account', 'id'}:
+        raise ValueError()
+    ident = identifier(data['id'])
+    if not c.execute('DELETE FROM trip_photos WHERE id=? AND uid=?', (ident, u['id'])).rowcount:
+        raise Refused(404, 'Photo not found')
+    discard(app, c, [ident])
+    import passport
+    return passport.after(c, u)
+
+
+def carry(app, c, u, adventure, trip):
+    """The photos of a past trip become photos of the adventure it joins. They stay for their owner's eyes only
+    until the owner says otherwise there. Returns the names to clear from this folder once the move is written.
+    A picture the adventure already holds from this person is not added again: the one there keeps its details.
+    When a photo was taken may be the camera's own clock, so it arrives without a place on the track."""
+    rows = c.execute('SELECT * FROM trip_photos WHERE uid=? AND trip=? ORDER BY rowid', (u['id'], trip)).fetchall()
+    if not rows:
+        return []
+    here, there = folder(app), photos.folder(app)
+    have = {x[0] for x in c.execute('SELECT digest FROM photos WHERE owner=? AND adventure=? AND author=?', (u['id'], adventure, u['id']))}
+    # A photo that lost a file cannot be shown anywhere. It does not hold the trip back.
+    new = [x for x in rows if x['digest'] not in have and all((here / (x['id'] + suffix)).is_file() for suffix in ('.jpg', '.t.jpg'))]
+    if c.execute('SELECT count(*) FROM photos WHERE owner=? AND adventure=?', (u['id'], adventure)).fetchone()[0] + len(new) > photos.PER_ADVENTURE:
+        raise Refused(409, 'That trip has no room for the photos of this one')
+    for x in new:
+        c.execute("INSERT INTO photos(id,owner,adventure,author,digest,taken,place,lat,lon,caption,private,width,height,bytes,created,version) VALUES(?,?,?,?,?,?,'none',NULL,NULL,'',1,?,?,?,?,1)",
+                  (x['id'], u['id'], adventure, u['id'], x['digest'], x['taken'], x['width'], x['height'], x['bytes'], x['created']))
+    c.execute('DELETE FROM trip_photos WHERE uid=? AND trip=?', (u['id'], trip))
+    made = []
+    try:
+        for x in new:
+            for suffix in ('.jpg', '.t.jpg'):
+                made.append(there / (x['id'] + suffix))
+                place(here / (x['id'] + suffix), made[-1])
+    except OSError:
+        for path in made:
+            path.unlink(missing_ok=True)
+        raise Refused(507, 'The photos of this trip could not be moved. Nothing was changed.')
+    return [x['id'] for x in rows]
+
+
+def place(old, new):
+    """A second name for the same file: at once, and without room for a second copy. The first name goes when the move is written."""
+    # No photo has this id yet, so a file already under its name is what a move that was never written left behind.
+    new.unlink(missing_ok=True)
+    try:
+        os.link(old, new)
+    except FileExistsError:
+        raise
+    except OSError:  # A folder that cannot hold links.
+        with os.fdopen(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as f:
+            f.write(old.read_bytes())
+
+
+def tidy(app, c):
+    """At start: photos whose trip is gone. The release before this one removes a trip without knowing them,
+    so after a step back and forward they would stay unreachable and still fill their owner's allowance."""
+    gone = [x[0] for x in c.execute('SELECT id FROM trip_photos p WHERE NOT EXISTS(SELECT 1 FROM experience e WHERE e.id=p.trip AND e.uid=p.uid)')]
+    if gone:
+        c.executemany('DELETE FROM trip_photos WHERE id=?', [(x,) for x in gone])
+        discard(app, c, gone)
+    return len(gone)
+
+
+WRITES = {'experience-save': save, 'experience-delete': delete, 'experience-move': into_adventure, 'page-delete': delete_page, 'trip-photo-delete': delete_photo}

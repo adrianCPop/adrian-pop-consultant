@@ -5552,12 +5552,17 @@ const Passport=(()=>{
   }
   function openPage(id){pastPage=id;$('pageImage').src=pageSrc(id);$('pageMsg').textContent='';$('pageDialog').showModal()}
   let uploading=false;
-  const busy=()=>uploading||['claimDialog','moveDialog','pastDialog','csvDialog','pageDialog','placeDialog'].some(id=>$(id).open)||Logbook.busy();
+  const busy=()=>uploading||['claimDialog','moveDialog','pastDialog','csvDialog','pageDialog','placeDialog'].some(id=>$(id).open)||Logbook.busy()||TripPhotos.busy();
   function hide(){turn++;if($('passport'))$('passport').hidden=true}
   function mount(){
     $('myLog').onclick=()=>toLogbook().catch(msg);
     $('cancelMove').onclick=()=>$('moveDialog').close();
-    $('moveForm').onsubmit=guarded($('moveForm'),$('moveMsg'),async f=>{await send('experience-move',{id:moving.leg,adventure:f.adventure.value});$('moveDialog').close()});
+    $('moveForm').onsubmit=guarded($('moveForm'),$('moveMsg'),async f=>{
+      const had=TripPhotos.count(moving.leg);
+      await send('experience-move',{id:moving.leg,adventure:f.adventure.value});$('moveDialog').close();
+      // The photos went with the trip. Said, so nobody looks for them on a card that is gone.
+      if(had)$('pastStatus').textContent='Added to the trip. Its photos are in Memories there, marked Only me.';
+    });
     if($('confirmLengths'))$('confirmLengths').onclick=confirmLengths;
     if($('addPassage')){
       $('addPassage').onclick=()=>openPast(null,null,true);
@@ -5604,9 +5609,148 @@ const Passport=(()=>{
     BigMap.hands(c,{zoom:step,pan(dx,dy){const s=256*2**zoomTo;middle=[middle[0]-dx/s,Math.max(0,Math.min(1,middle[1]-dy/s))];map()}});
     new ResizeObserver(map).observe(c);
   }
-  return {...pure,mount,goal:()=>data?goal():null,data:()=>data,confirmLengths,lengths:()=>unknownLengths(),load,reload,row:historyRow,openPast,savePast,confirmLeg:l=>l.own&&!l.manual?inLogbook(l):openClaim(l),offer,log,logged,rescue,restore,busy,show,hide,map,repaint:redraw,visible:()=>!$('passport').hidden,onMap:onPage,placeZoom:()=>placeZoom};
+  return {...pure,mount,goal:()=>data?goal():null,data:()=>data,send,confirmLengths,lengths:()=>unknownLengths(),load,reload,row:historyRow,openPast,savePast,confirmLeg:l=>l.own&&!l.manual?inLogbook(l):openClaim(l),offer,log,logged,rescue,restore,busy,show,hide,map,repaint:redraw,visible:()=>!$('passport').hidden,onMap:onPage,placeZoom:()=>placeZoom};
 })();
 if(typeof module!=='undefined')module.exports=Passport;
+
+;
+'use strict';
+// Photos of a past trip. They stand on its card in the logbook and, like the trip itself, only its owner ever sees them.
+const TripPhotos=(()=>{
+  const src=(id,size='full')=>'api/trip-photo?'+new URLSearchParams({id,size});
+  // A service of the previous release does not know these photos. Then nothing is offered that could not be kept.
+  const known=()=>Array.isArray(Passport.data()?.tripPhotos);
+  const of=trip=>known()?Passport.data().tripPhotos.filter(p=>p.trip===trip):[];
+  const date=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
+  const count=n=>n+(n===1?' photo':' photos');
+  // What the service says when asking again cannot help: the rest of a batch is not sent after it.
+  const FINAL=['This trip has reached its limit of photos','Your photo storage is full','Photo storage is full','Trip not found','Sign in required','Account mismatch'];
+  const PAUSE='Too many photos at once. Try again in a minute.';
+  let adding=false,told=null,picker=null,target=null,view=null,open=null,removing=false,removed=0;
+  const boxOf=trip=>[...document.querySelectorAll('.tripPhotos')].find(n=>n.dataset.trip===trip);
+  // What is going on is said on the card it belongs to, in a place a screen reader hears. The logbook is drawn again
+  // after every change, so the words are kept here and put back.
+  function say(trip,text){told={trip,text};const line=boxOf(trip)?.querySelector('[role=status]');if(line)line.textContent=text}
+  const lock=on=>{for(const b of document.querySelectorAll('.addShots'))b.disabled=on};
+  // add: this line takes new photos. caption: whose photos these are, when a card holds more than one line with photos.
+  function strip(l,add=true,caption=''){
+    const box=el('div','','tripPhotos'),list=of(l.leg),line=el('span',told?.trip===l.leg?told.text:'','hint');
+    box.dataset.trip=l.leg;line.setAttribute('role','status');
+    if(caption)box.append(el('small',caption,'hint'));
+    if(list.length){
+      const grid=el('div','','tripShots');
+      grid.append(...list.map((p,i)=>{
+        const b=button('',()=>show(l.leg,p.id)),img=el('img','');
+        img.src=src(p.id,'thumb');img.alt='';img.loading='lazy';b.dataset.photo=p.id;b.setAttribute('aria-label','Open photo '+(i+1)+' of '+list.length);b.append(img);return b;
+      }));
+      box.append(grid);
+    }
+    if(add){const more=button(list.length?'Add photos':'+ Add photos',()=>pick(l.leg));more.disabled=adding;more.className='addShots';box.append(more)}
+    box.append(line);return box;
+  }
+  function pick(trip){
+    if(!picker){
+      picker=el('input','');picker.type='file';picker.accept='image/jpeg,image/png,image/webp';picker.multiple=true;picker.hidden=true;picker.dataset.for='tripPhotos';
+      picker.onchange=e=>{const files=[...e.target.files];e.target.value='';if(files.length&&target)add(target,files).catch(msg)};
+      document.body.append(picker);
+    }
+    // What was said about the batch before belongs to the batch before.
+    if(told){const old=told.trip;told=null;say(old,'');told=null}
+    target=trip;picker.click();
+  }
+  async function add(trip,files){
+    if(adding)return;
+    adding=true;lock(true);
+    const failed=[];let added=0,here=0,tried=0;
+    try{
+      for(const file of files){
+        tried++;say(trip,'Adding photo '+tried+' of '+files.length+'…');
+        try{
+          // Capture data sits at the start of the file. When the photo was taken only sets its place among the others,
+          // so a camera clock without a zone is good enough.
+          let meta={utc:null,local:null};
+          try{meta=PhotoMeta.parse(await file.slice(0,262144).arrayBuffer())}catch{}
+          const at=meta.utc??meta.local,image=await Gallery.prepare(file),body={digest:image.digest,trip,taken:at>=946684800000&&at<=4102444800000?Math.round(at):null};
+          // The service takes so many photos a minute, across everything this person adds. A long batch waits and goes on.
+          for(let waited=0;;waited++){
+            try{if(await Gallery.post('trip-photo-upload',body,image))added++;else here++;break}
+            catch(err){
+              if(err.message!==PAUSE||waited>=6)throw err;
+              say(trip,'A short pause, then on with photo '+tried+' of '+files.length+'…');
+              await new Promise(done=>setTimeout(done,me.retryAfter));
+            }
+          }
+        }catch(err){
+          failed.push(file.name+': '+err.message);
+          if(FINAL.includes(err.message))break;
+        }
+      }
+    }finally{adding=false}
+    const left=files.length-tried,text=[count(added)+' added.',here?here+' already here.':'',
+      failed.length?'Not added: '+failed.slice(0,3).join('; ')+(failed.length>3?' and '+(failed.length-3)+' more':'')+'.':'',
+      left?left+' not tried.':'',failed.length?'':'Only you can see them.'].filter(Boolean).join(' ');
+    // The card is drawn again with an empty line and the result is written into it afterwards: a screen reader
+    // announces words that change in a place it already knows, not a place that arrives with its words.
+    told=null;
+    const before=document.activeElement;
+    try{await Passport.reload()}
+    catch(err){lock(false);say(trip,text+' The logbook could not be read again ('+err.message+'). Reload the page to see them.');return}
+    lock(false);say(trip,text);
+    // The button that was pressed was drawn again, so the place in the page would be lost.
+    if(!before?.isConnected||before===document.body)boxOf(trip)?.querySelector('.addShots')?.focus();
+  }
+  // One photo, large, with the way to its neighbours on the same trip.
+  function viewer(){
+    if(view)return view;
+    const d=el('dialog','','sheet wide tripView'),img=el('img',''),line=el('p','','hint'),bar=el('div','','actions'),note=el('p','','hint'),err=el('p','');
+    d.setAttribute('aria-label','Photo of this trip');img.alt='Photo of this trip';note.setAttribute('role','status');err.setAttribute('role','alert');
+    const prev=button('Previous',()=>step(-1)),next=button('Next',()=>step(1)),remove=button('Remove photo',()=>removeOpen()),close=button('Close',()=>d.close());
+    for(const b of [prev,next,remove,close])b.type='button';
+    bar.append(prev,next,remove,close);d.append(img,line,bar,note,err);
+    // With Alt, Ctrl or Cmd an arrow belongs to the browser: back and forward.
+    d.addEventListener('keydown',e=>{if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;if(e.key==='ArrowLeft')step(-1);else if(e.key==='ArrowRight')step(1)});
+    d.addEventListener('close',()=>{
+      const trip=open?.trip,id=open?.id,gone=removed;open=null;removed=0;img.removeAttribute('src');note.textContent=err.textContent='';
+      if(!trip)return;
+      // Said on the card now that it can be heard again, and the place in the page goes back to it.
+      if(gone)say(trip,count(gone)+' removed.');
+      const box=boxOf(trip);(box?.querySelector('[data-photo="'+id+'"]')||box?.querySelector('.addShots')||box?.closest('details')?.querySelector('summary'))?.focus();
+    });
+    document.body.append(d);
+    return view={d,img,line,prev,next,remove,close,note,err};
+  }
+  function show(trip,id){
+    const v=viewer(),list=of(trip),i=list.findIndex(p=>p.id===id);
+    if(i<0){if(v.d.open)v.d.close();return}
+    const fresh=!v.d.open;
+    open={trip,id};v.img.src=src(id);v.err.textContent='';
+    v.line.textContent=(i+1)+' of '+list.length+(list[i].taken?' · '+date.format(list[i].taken):'');
+    // A button that goes grey while it holds the keyboard would take the arrow keys with it.
+    for(const [b,off] of [[v.prev,i===0],[v.next,i===list.length-1]]){if(off&&document.activeElement===b)v.close.focus();b.disabled=off}
+    if(fresh){v.note.textContent='';v.d.showModal();v.close.focus()}
+  }
+  function step(by){
+    if(!open||removing)return;
+    const list=of(open.trip),next=list[list.findIndex(p=>p.id===open.id)+by];
+    if(next)show(open.trip,next.id);
+  }
+  async function removeOpen(){
+    if(!open||removing||!confirm('Remove this photo from the trip? This cannot be undone.'))return;
+    const {trip,id}=open,list=of(trip),i=list.findIndex(p=>p.id===id),near=list[i+1]||list[i-1];
+    // The person may close the viewer before the answer comes. Then nothing opens again by itself.
+    const looking=()=>open?.trip===trip&&open.id===id;
+    removing=true;view.remove.disabled=true;view.note.textContent=view.err.textContent='';
+    try{
+      await Passport.send('trip-photo-delete',{id});
+      if(!looking()){say(trip,'Photo removed.');return}
+      removed++;
+      if(near){show(trip,near.id);view.note.textContent='Photo removed.'}else view.d.close();
+    }catch(err){if(looking())view.err.textContent=err.message;else say(trip,'Photo not removed: '+err.message)}
+    finally{removing=false;view.remove.disabled=false}
+  }
+  const me={strip,known,count:trip=>of(trip).length,busy:()=>adding||removing||!!view?.d.open,retryAfter:12000};
+  return me;
+})();
 
 ;
 'use strict';
@@ -5721,9 +5865,17 @@ const Logbook=(()=>{
       el('span',t.recorded&&t.logged?'GPS + logbook':t.recorded?'GPS':t.adventure?'Logbook leg':t.items.some(l=>l.covered)?'Logbook · route from GPS':'Logbook','origin'));
     head.append(text,side);card.append(head);
     const main=t.items.find(l=>l.past&&!only(l)&&l.counts),body=el('div','','tripBody');
+    // A recorded trip takes new photos in Memories. What a line already holds is shown wherever the line stands, so no photo is ever out of reach.
+    const lines=TripPhotos.known()?t.items.filter(l=>l.past):[],takes=lines.length?main||lines.find(l=>!only(l))||null:null,shots=lines.reduce((s,l)=>s+TripPhotos.count(l.leg),0);
+    if(shots)text.append(el('span',plural(shots,'photo'),'tripHas'));
     if(main){
       body.append(people(main));
       if(main.row.notes)body.append(el('p',main.row.notes,'reflection'));
+    }
+    for(const l of [takes,...lines.filter(l=>l!==takes)]){
+      if(!l)continue;
+      const has=TripPhotos.count(l.leg),adds=l===takes&&(!t.adventure||has>0);
+      if(adds||has)body.append(TripPhotos.strip(l,adds,l===takes?'':'Photos of '+l.title+', '+short.format(Date.parse(l.date))+' '+l.date.slice(0,4)));
     }
     if(t.route)body.append(button('Open the route on the map',()=>Shell.trip(t.route.id).catch(msg)));
     body.append(...t.items.map(l=>Passport.row(l,l!==main)));card.append(body);return card;

@@ -110,9 +110,17 @@ const Logbook=(()=>{
       el('span',t.recorded&&t.logged?'GPS + logbook':t.recorded?'GPS':t.adventure?'Logbook leg':t.items.some(l=>l.covered)?'Logbook · route from GPS':'Logbook','origin'));
     head.append(text,side);card.append(head);
     const main=t.items.find(l=>l.past&&!only(l)&&l.counts),body=el('div','','tripBody');
+    // A recorded trip takes new photos in Memories. What a line already holds is shown wherever the line stands, so no photo is ever out of reach.
+    const lines=TripPhotos.known()?t.items.filter(l=>l.past):[],takes=lines.length?main||lines.find(l=>!only(l))||null:null,shots=lines.reduce((s,l)=>s+TripPhotos.count(l.leg),0);
+    if(shots)text.append(el('span',plural(shots,'photo'),'tripHas'));
     if(main){
       body.append(people(main));
       if(main.row.notes)body.append(el('p',main.row.notes,'reflection'));
+    }
+    for(const l of [takes,...lines.filter(l=>l!==takes)]){
+      if(!l)continue;
+      const has=TripPhotos.count(l.leg),adds=l===takes&&(!t.adventure||has>0);
+      if(adds||has)body.append(TripPhotos.strip(l,adds,l===takes?'':'Photos of '+l.title+', '+short.format(Date.parse(l.date))+' '+l.date.slice(0,4)));
     }
     if(t.route)body.append(button('Open the route on the map',()=>Shell.trip(t.route.id).catch(msg)));
     body.append(...t.items.map(l=>Passport.row(l,l!==main)));card.append(body);return card;

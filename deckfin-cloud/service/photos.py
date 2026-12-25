@@ -249,8 +249,8 @@ def image(app, c, u, query):
 
 # Writing ---------------------------------------------------------------------
 def used(c, uid):
-    """One storage allowance per person for shared photos and private pages."""
-    return sum(c.execute(f'SELECT coalesce(sum(bytes),0) FROM {t} WHERE {who}=?', (uid,)).fetchone()[0] for t, who in (('photos', 'author'), ('log_pages', 'uid')))
+    """One storage allowance per person for shared photos, private pages and the photos of past trips."""
+    return sum(c.execute(f'SELECT coalesce(sum(bytes),0) FROM {t} WHERE {who}=?', (uid,)).fetchone()[0] for t, who in (('photos', 'author'), ('log_pages', 'uid'), ('trip_photos', 'uid')))
 
 
 def unpack(body):

@@ -11,6 +11,9 @@ ORIGIN=os.getenv('DECKFIN_ORIGIN','https://adrianpop.tech')
 SECURE=ORIGIN.startswith('https:')
 BASE='/deckfin/cloud/'
 SETTLED=12*3600 # Seconds after its last point before a track counts as finished.
+# Pictures, each kind behind its own name and its own check of who may see it.
+IMAGES={'photo':photos.image,'log-photo':journal.image,'trip-photo':journal.photo_image}
+UPLOADS={'photo-upload':photos.upload,'page-upload':journal.upload,'trip-photo-upload':journal.add_photo}
 def token(): return secrets.token_urlsafe(32)
 def digest(s): return hashlib.sha256(s.encode()).hexdigest()
 def pw(p,salt): return hashlib.scrypt(p.encode(),salt=bytes.fromhex(salt),n=16384,r=8,p=1).hex()
@@ -34,6 +37,7 @@ def init():
   CREATE TABLE IF NOT EXISTS plans(uid INTEGER NOT NULL,id TEXT NOT NULL,row TEXT NOT NULL,version INTEGER NOT NULL,PRIMARY KEY(uid,id));
   """)
   adventures.init(c);photos.init(c);passport.init(c);journal.init(c);adventures.school.init(c)
+  journal.tidy(sys.modules[__name__],c)
   admins=c.execute("SELECT id FROM users WHERE role='admin' AND active=1").fetchall()
   if len(admins)==1:
    for row in c.execute("SELECT hash FROM invites WHERE role='member' AND used=0 AND expires>?",(int(time.time()),)).fetchall():
@@ -138,8 +142,8 @@ class H(BaseHTTPRequestHandler):
     try:self.send(200,adventures.get(c,u,name,parse_qs(urlsplit(self.path).query,keep_blank_values=True)))
     except adventures.Refused as e:self.err(e.status,str(e))
     return
-   if name in ('photo','log-photo'):
-    try:f,tag=(photos if name=='photo' else journal).image(sys.modules[__name__],c,u,parse_qs(urlsplit(self.path).query,keep_blank_values=True))
+   if name in IMAGES:
+    try:f,tag=IMAGES[name](sys.modules[__name__],c,u,parse_qs(urlsplit(self.path).query,keep_blank_values=True))
     except adventures.Refused as e:self.err(e.status,str(e));return
     # Browsers may keep the image but must ask again, so access is checked on every view.
     if self.headers.get('If-None-Match')==tag:self.send(304,headers=[('ETag',tag)],cache='private, no-cache');return
@@ -198,7 +202,7 @@ class H(BaseHTTPRequestHandler):
   if not path.startswith(BASE+'api/'):self.err(404,'Not found');return
   action=path[len(BASE+'api/'):]
   if action!='ingest' and (self.headers.get('Origin')!=ORIGIN or self.headers.get('X-Deckfin')!='1'):self.err(403,'Invalid origin');return
-  if action in ('photo-upload','page-upload') and self.headers.get_content_type()=='application/x-deckfin-photo':
+  if action in UPLOADS and self.headers.get_content_type()=='application/x-deckfin-photo':
    size=int(self.headers.get('Content-Length',0))
    if not 0<size<=photos.MAX_BODY:self.err(413,'Invalid request size');return
    with db() as c:
@@ -208,7 +212,7 @@ class H(BaseHTTPRequestHandler):
    with db() as c:
     u=self.user(c)
     if not u:self.err(401,'Sign in required');return
-    try:self.send(200,(photos if action=='photo-upload' else journal).upload(sys.modules[__name__],c,u,body))
+    try:self.send(200,UPLOADS[action](sys.modules[__name__],c,u,body))
     except adventures.Refused as e:self.err(e.status,str(e))
    return
   if self.headers.get_content_type()!='application/json':self.err(415,'JSON required');return

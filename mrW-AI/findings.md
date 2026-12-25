@@ -393,3 +393,22 @@ The review of the redesign found old gaps made easy: leg chips above an open for
 **How to measure it**: Chrome's `Network.responseReceived` with `fromDiskCache` tells a kept answer from a network one; `requestServedFromCache` alone misses the disk cache, and counting requests counts both.
 **Not done, and why**: the copy is separated between accounts by `Vary: Cookie` alone, so it does not survive a new sign-in (weekly). A key per account in the address would, at the price of copies that outlive the session; left for a decision. The three page files are still `no-store` (about 180 KB compressed per start): that header lives in the main site's nginx. Not verified on an iPhone: Safari's cache was not tested here.
 
+
+### FINDING-51: Photos had only one home, the adventure; thirteen of fourteen outings had none
+**Date**: 2026-12-25
+**Context**: The owner asked to put photos from his own library on each outing. Only a recorded adventure could hold photos, and almost all of his sailing is past trips typed from the paper logbook. Turning those into adventures would have touched the miles he logged, which stand. He chose photos directly on the past trip.
+**Lesson**: before preparing content for a feature, check that every place the content belongs to can hold it. The selection (139 photos, 14 outings) was finished before anyone asked where 13 of the outings keep a photo.
+**A second lesson, on the selection itself**: a photo dated on a sailing day is not a sailing photo. About half of the pictures on those days were received through a chat app: food, memes, screenshots, documents. The owner had to say so. Sort by where a picture came from (camera or received) first, then look at each one, and leave out anything with papers, bills, numbers or passwords.
+**Fix**: table `trip_photos`, private like the trip. Upload, picture and removal each check the owner. The files sit with the logbook pages, so the daily backup copies them and now checks each has its file. Removing a trip removes its photos; adding a trip to an adventure moves them there as Only me.
+**What the independent review added** (no way for another account to see a photo was found; all below done, with tests):
+- Photos were drawn only on the one line that describes a card. A trip changed to a passage only, or a second logbook line on the same card, kept its photos stored, counted and out of sight. Every past line now shows what it holds.
+- A move cut off between copying files and writing the database left copies that refused every later try. The move now links the files under their new names and replaces what an unwritten move left. A photo whose file is lost no longer holds the trip back.
+- After the upload the logbook is read again; when that failed, every Add photos button stayed disabled and the progress text stayed. The result is now said and the buttons freed first.
+- The viewer opened again by itself when it was closed while a removal was on its way.
+- One pick of 200 photos meets the limit of 120 a minute: the page now waits and goes on, stops after a refusal that asking again cannot change, and names at most three files.
+- A status line that arrives in the page with its words already in it is not announced. The card is drawn first, the words written after. Inside the open viewer the card cannot be heard, so the viewer has its own line.
+- Arrow keys with Alt, Ctrl or Cmd belong to the browser (the rule at the top of this file, missed again). A button that goes grey while it holds the keyboard takes the arrow keys with it: focus moves to Close first.
+- The previous release removes a trip without knowing its photos. After a step back and forward they would stay unreachable and fill the allowance: cleared at start.
+- The refactor of the logbook-page upload had moved a wide read ahead of the cheap checks and the rate limit. Put back after them.
+**Not done, on purpose**: one picker that sends many photos each to its trip by date. Photos carried into an adventure count toward its limit of 1000, which the crew shares. When a camera wrote no zone, the photo's place among the others follows the camera's clock.
+**Not verified**: a real iPhone, and a screen reader.

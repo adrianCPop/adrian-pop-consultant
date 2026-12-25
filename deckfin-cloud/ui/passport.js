@@ -635,12 +635,17 @@ const Passport=(()=>{
   }
   function openPage(id){pastPage=id;$('pageImage').src=pageSrc(id);$('pageMsg').textContent='';$('pageDialog').showModal()}
   let uploading=false;
-  const busy=()=>uploading||['claimDialog','moveDialog','pastDialog','csvDialog','pageDialog','placeDialog'].some(id=>$(id).open)||Logbook.busy();
+  const busy=()=>uploading||['claimDialog','moveDialog','pastDialog','csvDialog','pageDialog','placeDialog'].some(id=>$(id).open)||Logbook.busy()||TripPhotos.busy();
   function hide(){turn++;if($('passport'))$('passport').hidden=true}
   function mount(){
     $('myLog').onclick=()=>toLogbook().catch(msg);
     $('cancelMove').onclick=()=>$('moveDialog').close();
-    $('moveForm').onsubmit=guarded($('moveForm'),$('moveMsg'),async f=>{await send('experience-move',{id:moving.leg,adventure:f.adventure.value});$('moveDialog').close()});
+    $('moveForm').onsubmit=guarded($('moveForm'),$('moveMsg'),async f=>{
+      const had=TripPhotos.count(moving.leg);
+      await send('experience-move',{id:moving.leg,adventure:f.adventure.value});$('moveDialog').close();
+      // The photos went with the trip. Said, so nobody looks for them on a card that is gone.
+      if(had)$('pastStatus').textContent='Added to the trip. Its photos are in Memories there, marked Only me.';
+    });
     if($('confirmLengths'))$('confirmLengths').onclick=confirmLengths;
     if($('addPassage')){
       $('addPassage').onclick=()=>openPast(null,null,true);
@@ -687,6 +692,6 @@ const Passport=(()=>{
     BigMap.hands(c,{zoom:step,pan(dx,dy){const s=256*2**zoomTo;middle=[middle[0]-dx/s,Math.max(0,Math.min(1,middle[1]-dy/s))];map()}});
     new ResizeObserver(map).observe(c);
   }
-  return {...pure,mount,goal:()=>data?goal():null,data:()=>data,confirmLengths,lengths:()=>unknownLengths(),load,reload,row:historyRow,openPast,savePast,confirmLeg:l=>l.own&&!l.manual?inLogbook(l):openClaim(l),offer,log,logged,rescue,restore,busy,show,hide,map,repaint:redraw,visible:()=>!$('passport').hidden,onMap:onPage,placeZoom:()=>placeZoom};
+  return {...pure,mount,goal:()=>data?goal():null,data:()=>data,send,confirmLengths,lengths:()=>unknownLengths(),load,reload,row:historyRow,openPast,savePast,confirmLeg:l=>l.own&&!l.manual?inLogbook(l):openClaim(l),offer,log,logged,rescue,restore,busy,show,hide,map,repaint:redraw,visible:()=>!$('passport').hidden,onMap:onPage,placeZoom:()=>placeZoom};
 })();
 if(typeof module!=='undefined')module.exports=Passport;

@@ -64,7 +64,9 @@ c=sqlite3.connect("file:"+sys.argv[1]+"?mode=ro&immutable=1",uri=True);files=Pat
 if c.execute("PRAGMA integrity_check").fetchone()!=("ok",):sys.exit("The database copy is damaged.")
 n={t:c.execute("SELECT count(*) FROM "+t).fetchone()[0] for t in ("users","points","logbook","experience","photos","memories","trip_expenses","log_pages")}
 if not n["users"]:sys.exit("The database copy is empty.")
-gone=[i for table,part in (("photos","photos"),("log_pages","logbook")) for (i,) in c.execute("SELECT id FROM "+table) if not (files/part/(i+".jpg")).is_file()]
+# Photos of past trips came later: a database from before them has no such table.
+have={name for (name,) in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+gone=[i for table,part in (("photos","photos"),("log_pages","logbook"),("trip_photos","logbook")) if table in have for (i,) in c.execute("SELECT id FROM "+table) if not (files/part/(i+".jpg")).is_file()]
 if gone:sys.exit(f"{len(gone)} pictures are missing from the copy.")
 print("Copied and checked: "+", ".join(f"{v:,} {k}" for k,v in n.items()))
 PY
