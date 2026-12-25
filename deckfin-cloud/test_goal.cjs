@@ -39,6 +39,8 @@ run('choose a goal and see only its targets',async({base,page})=>{
   assert.equal(p.text('goalTitle'),'Yachtmaster Coastal');assert.equal(p.$('goalLevel').value,'yachtmaster-coastal');assert.ok(p.$('goalCourse').checked);
   assert.equal(names().length,5);
   assert.match(p.$('localGoals').querySelector('h3').textContent,/^Yachtmaster Coastal/);
+  assert.match(p.$('logForm').elements.confirmed.parentElement.textContent,/Count toward my goal/,'The box of a leg names the goal, not one level');
+  assert.doesNotMatch(p.$('logView').textContent+p.$('logForm').textContent,/Yachtmaster Sail/);
   assert.doesNotMatch(p.$('yachtmaster').textContent,/voyage|adventure/i);
   await quiet();
 });

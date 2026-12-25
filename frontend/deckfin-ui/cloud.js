@@ -1380,7 +1380,8 @@ const Passage=(()=>{
   }
   const boatFields=({boat,boatModel,registration,boatLength,crew})=>({boat,boatModel,registration,boatLength,crew});
   function applyBoat(saved,boat){
-    const sameBoat=['boat','boatModel','registration'].every(k=>saved[k]===boat[k]);
+    // A corrected model or registration is still the same boat.
+    const sameBoat=saved.boat===boat.boat;
     const small=boat.boatLength>0?boat.boatLength<24:!!(sameBoat&&!saved.boatLength&&saved.small);
     return {...saved,...boatFields(boat),small};
   }
@@ -1472,7 +1473,7 @@ const Passage=(()=>{
     const r=book.get(logKey()),box=$('logView');box.replaceChildren();
     if(!r){if(viewing)box.append(el('p','No entry saved for this leg.','hint'));return}
     const facts=[['Boat',[r.boat,r.boatModel,r.boatLength?r.boatLength+' m':'',r.registration].filter(Boolean).join(' · ')],['Crew',r.crew.map(m=>m.name+(m.role&&m.role!=='Crew'?' ('+m.role.toLowerCase()+')':'')).join(', ')],['My role',r.role],['Route',[r.from,r.to].filter(Boolean).join(' to ')],['Date',r.date],
-      ['Logged',r.miles+' NM'+(r.planned?' · '+r.planned+' NM planned':'')],['Sea days',String(r.days)],['Counts as',[r.confirmed?'Yachtmaster Sail':'',r.tidal?'tidal':'',r.overnight?'overnight':'',r.small?'under 24 m':''].filter(Boolean).join(' · ')||'Not counted yet'],['Moment',[r.crewMood,r.crewMoment].filter(Boolean).join(' · ')],['Notes',r.notes]];
+      ['Logged',r.miles+' NM'+(r.planned?' · '+r.planned+' NM planned':'')],['Sea days',String(r.days)],['Counts',[r.confirmed?'toward my goal':'',r.tidal?'tidal':'',r.overnight?'overnight':'',r.small?'under 24 m':''].filter(Boolean).join(' · ')||'Not counted yet'],['Moment',[r.crewMood,r.crewMoment].filter(Boolean).join(' · ')],['Notes',r.notes]];
     const list=el('dl','','facts');for(const [k,v] of facts)if(v){const row=el('div','');row.append(el('dt',k),el('dd',v));list.append(row)}
     box.append(list);
   }
@@ -1899,6 +1900,8 @@ const Planner=(()=>{
     if(group&&!mine.length)return;
     editing=plan;sailed=group;form().reset();$('planError').textContent='';
     $('planTitle').textContent=plan||group?'Edit trip':'New trip';
+    // The name as the logbook has it now: the button that opened this may be older than the last save.
+    if(group)sailed=group={id:group.id,name:Passage.groupOf(mine[0])?.name||group.name};
     const row=group?{...Passage.logOf(mine[0]),name:group.name}:plan?.row||{};
     for(const k of fields)field(k).value=row[k]||'';
     fillBoat(copy||row);
@@ -1935,8 +1938,8 @@ const Planner=(()=>{
     const count=(n,one,many)=>n+' '+(n===1?one:many);
     if((left.length||joining)&&!confirm([joining?count(joining,'single sail gets','single sails get')+' the boat and crew of this trip. Notes and miles stay as they are.':'',left.length?count(left.length,'leg leaves','legs leave')+' the trip and '+(left.length===1?'keeps its':'keep their')+' own log.':''].filter(Boolean).join(' ')+' Save?'))return;
     // The form has no box for under 24 m: each leg keeps its own while the boat is the same one. A new boat says it by its length.
-    const known=t=>!(r.boatLength>0)&&mine.includes(t)&&Passage.logOf(t)?.boat===r.boat;
-    if(!(r.boatLength>0)&&legs.some(t=>mine.includes(t)&&Passage.logOf(t)?.small&&Passage.logOf(t).boat!==r.boat))throw Error('Enter the length of this boat. These legs count as under 24 m, and that is read from the length of a new boat.');
+    const known=t=>!(r.boatLength>0)&&Passage.logOf(t)?.boat===r.boat;
+    if(!(r.boatLength>0)&&legs.some(t=>Passage.logOf(t)?.small&&Passage.logOf(t).boat!==r.boat))throw Error('Enter the length of this boat. These legs count as under 24 m, and that is read from the length of a new boat.');
     if([...legs,...left].some(t=>same(t,current))&&$('logForm').dataset.dirty)throw Error('Save the details of the leg you have open first.');
     saving=true;form().inert=true;$('savePlan').disabled=true;
     const rows=[];
@@ -1956,7 +1959,7 @@ const Planner=(()=>{
       if([...legs,...left].some(t=>same(t,current)))Passage.loadLog();
       else if(current&&current.source!=='local')Passage.showProgress();
     }
-    $('planDialog').close();saving=false; // Saved. Drawing the page again must not hold the next press of Edit.
+    $('planDialog').close();saving=false;form().inert=false;$('savePlan').disabled=false; // Saved. Drawing the page again must not hold the next press of Edit.
     await Shell.trip(group.id);
     msg('Trip saved.');
   }
@@ -5315,7 +5318,7 @@ function leaveView(){
   document.body.replaceChildren();
   location.replace(location.pathname+'?view=mine');
 }
-async function api(name,data){const r=await fetch('api/'+name,data===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json','X-Deckfin':'1'},body:JSON.stringify(data)});if(!r.ok){const e=await r.json().catch(()=>({}));if(viewing&&([401,403].includes(r.status)&&data===undefined||viewing.adventure&&e.error==='Adventure not found')){leaveView();return new Promise(()=>{})}throw Error(e.error||'Request failed')}return r.json()}
+async function api(name,data){const r=await fetch('api/'+name,data===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json','X-Deckfin':'1'},body:JSON.stringify(data)});if(!r.ok){const e=await r.json().catch(()=>({}));if(viewing&&([401,403].includes(r.status)&&data===undefined||viewing.adventure&&e.error==='Adventure not found')){leaveView();return new Promise(()=>{})}throw Error(e.error==='Adventure not found'?'This trip was not found. It may have been taken apart.':e.error||'Request failed')}return r.json()}
 // What just happened, at the foot of the screen for a while. A problem stays longer.
 // As a popover it also shows above an open dialog.
 function msg(e){

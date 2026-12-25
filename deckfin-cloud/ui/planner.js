@@ -166,6 +166,8 @@ const Planner=(()=>{
     if(group&&!mine.length)return;
     editing=plan;sailed=group;form().reset();$('planError').textContent='';
     $('planTitle').textContent=plan||group?'Edit trip':'New trip';
+    // The name as the logbook has it now: the button that opened this may be older than the last save.
+    if(group)sailed=group={id:group.id,name:Passage.groupOf(mine[0])?.name||group.name};
     const row=group?{...Passage.logOf(mine[0]),name:group.name}:plan?.row||{};
     for(const k of fields)field(k).value=row[k]||'';
     fillBoat(copy||row);
@@ -202,8 +204,8 @@ const Planner=(()=>{
     const count=(n,one,many)=>n+' '+(n===1?one:many);
     if((left.length||joining)&&!confirm([joining?count(joining,'single sail gets','single sails get')+' the boat and crew of this trip. Notes and miles stay as they are.':'',left.length?count(left.length,'leg leaves','legs leave')+' the trip and '+(left.length===1?'keeps its':'keep their')+' own log.':''].filter(Boolean).join(' ')+' Save?'))return;
     // The form has no box for under 24 m: each leg keeps its own while the boat is the same one. A new boat says it by its length.
-    const known=t=>!(r.boatLength>0)&&mine.includes(t)&&Passage.logOf(t)?.boat===r.boat;
-    if(!(r.boatLength>0)&&legs.some(t=>mine.includes(t)&&Passage.logOf(t)?.small&&Passage.logOf(t).boat!==r.boat))throw Error('Enter the length of this boat. These legs count as under 24 m, and that is read from the length of a new boat.');
+    const known=t=>!(r.boatLength>0)&&Passage.logOf(t)?.boat===r.boat;
+    if(!(r.boatLength>0)&&legs.some(t=>Passage.logOf(t)?.small&&Passage.logOf(t).boat!==r.boat))throw Error('Enter the length of this boat. These legs count as under 24 m, and that is read from the length of a new boat.');
     if([...legs,...left].some(t=>same(t,current))&&$('logForm').dataset.dirty)throw Error('Save the details of the leg you have open first.');
     saving=true;form().inert=true;$('savePlan').disabled=true;
     const rows=[];
@@ -223,7 +225,7 @@ const Planner=(()=>{
       if([...legs,...left].some(t=>same(t,current)))Passage.loadLog();
       else if(current&&current.source!=='local')Passage.showProgress();
     }
-    $('planDialog').close();saving=false; // Saved. Drawing the page again must not hold the next press of Edit.
+    $('planDialog').close();saving=false;form().inert=false;$('savePlan').disabled=false; // Saved. Drawing the page again must not hold the next press of Edit.
     await Shell.trip(group.id);
     msg('Trip saved.');
   }

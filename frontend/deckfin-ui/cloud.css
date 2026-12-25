@@ -714,7 +714,7 @@ details:not(.menu)>summary::before{content:'';flex:none;width:8px;height:8px;bor
 #scrub{pointer-events:none;position:absolute;inset:0;width:100%;height:100%;margin:0;appearance:none;-webkit-appearance:none;background:none;cursor:ew-resize;touch-action:pan-y}#scrub::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:58px;background:none}#scrub::-moz-range-thumb{width:24px;height:58px;background:none;border:0}#scrub::-moz-range-track{background:none}#scrub:focus-visible{border-radius:6px}
 #clock{display:none}.bigBar{border-radius:18px!important;box-shadow:var(--lift)}
 .titleRow{margin:0}#source{margin:4px 0 0;color:var(--muted)}#aboard{margin:0}.titleRow+.chipRow{margin-top:12px}#myLog{margin-top:12px}#scope{margin:10px 0 0;font-size:14px}
-#replayView:not([data-leg=charts]) :is(.snapshot,.chartTools,#helm){display:none!important}article>.snapshot{order:5}article>.hint:last-child{order:6}.snapshot{border:1px solid var(--border);border-radius:14px;padding:14px;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:14px}#timestamp{text-align:right}#metrics{margin:0!important}
+#replayView:not([data-leg=charts]) :is(.snapshot,.chartTools,#helm){display:none!important}article>.snapshot{order:5}article>.hint:last-child{order:6}article>details.explain:last-child{order:6}.snapshot{border:1px solid var(--border);border-radius:14px;padding:14px;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:14px}#timestamp{text-align:right}#metrics{margin:0!important}
 #analysis{border:0;border-radius:0;background:none;padding:0;margin:0;overflow:visible}#chart{height:190px}#passage{border:0;margin-top:14px}#passage>.sidehead h3{margin:0}
 #story p{font-size:18px;line-height:1.45;margin:8px 0 12px}#findings ul{display:grid;gap:5px}
 #channels{overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none;max-width:100%}#channels button[aria-pressed=true]{border-color:var(--line);background:color-mix(in srgb,var(--line) 12%,var(--panel));color:var(--line)}.chartTools{margin-bottom:10px}#reading{font:700 30px/1 var(--display)}
@@ -810,10 +810,9 @@ dialog>.sidehead{flex-wrap:nowrap;align-items:flex-start;margin-bottom:10px}dial
 @media(max-width:700px){.roomSheet:has(.menu[open]){z-index:61}}
 #overview[data-section=journey] #coverTools{display:none}
 /* A leg: its tabs come right under the title and stay in reach while reading; the totals belong to Analysis. */
-#replayView:not([data-leg=analysis]) :is(#scope,#totals){display:none}
-#replayView:is([data-leg=charts],[data-leg=moments]) #myLog{display:none}
+#replayView:not([data-leg=analysis]) #totals{display:none}
 details.explain{margin:14px 0 0}details.explain>summary{font-size:14px;font-weight:400;color:var(--muted)}details.explain>p{margin:0 0 8px}
-@media(max-width:900px){#dashboard[data-page=leg] #player{position:sticky;top:0;z-index:6;background:var(--bg);margin:0 calc(-1*var(--pad));padding:0 var(--pad)}}
+@media(max-width:900px){#dashboard[data-page=leg] #player{position:sticky;top:0;z-index:6;background:var(--bg);margin:0 calc(-1*var(--pad));padding:0 var(--pad)}#seaLog{scroll-margin-top:88px}}
 /* The goal: one RYA level, chosen beside its name. */
 #yachtmaster>.sidehead{align-items:center;flex-wrap:wrap;gap:8px 14px}.goalPick{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted);margin:0}.goalPick select{min-height:40px;font-size:15px;max-width:60vw}
 .goalCourse{display:flex;align-items:center;gap:10px;margin:8px 0 0;min-height:44px;font-size:15px}

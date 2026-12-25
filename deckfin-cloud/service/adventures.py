@@ -150,7 +150,7 @@ def joined(c, u):
 
 def owner_name(c, owner, ident):
     row = c.execute('SELECT owner_name FROM adventures WHERE owner=? AND id=?', (owner, ident)).fetchone()
-    return row['owner_name'] if row else 'Adventure owner'
+    return row['owner_name'] if row else 'Trip owner'
 
 
 def member_list(c, owner, ident):

@@ -29,6 +29,8 @@ run('edit a sailed trip on its own page',async({base,page})=>{
   f().elements.namedItem('name').value='Canaries in winter';f().elements.boatModel.value='Bavaria C45';
   p.$('planAdd').click();p.$('planCrew').lastElementChild.querySelector('input').value='Dan Test';
   await save();
+  // Pressed again while the page is still drawn: the form is the saved trip and can be used.
+  p.$('moreEdit').click();assert.ok(p.$('planDialog').open);assert.equal(f().elements.namedItem('name').value,'Canaries in winter');assert.ok(!f().inert&&!p.$('savePlan').disabled);p.$('cancelPlan').click();
   let rows=await book();
   for(const r of rows.slice(0,2)){
     assert.equal(r.sailingTrip.name,'Canaries in winter');assert.equal(r.boatModel,'Bavaria C45');
@@ -50,20 +52,20 @@ run('edit a sailed trip on its own page',async({base,page})=>{
   assert.equal(rows[2].sailingTrip,null);assert.equal(rows[2].miles,10);assert.equal(rows[0].sailingTrip.name,'Canaries in winter');
 
   // 3b. Under 24 m is said on each leg. A corrected registration or model does not unsay it; a new boat needs its length.
-  await p.$('auth').ownerDocument.defaultView.eval("Passage.store(trips.filter(t=>Passage.groupOf(t)).map(t=>[Passage.tripKey(t),{...Passage.logOf(t),boatLength:0,small:true,tidal:true}]))");
+  await p.$('auth').ownerDocument.defaultView.eval("Passage.store(trips.filter(t=>Passage.logOf(t)).map(t=>[Passage.tripKey(t),{...Passage.logOf(t),boatLength:0,small:true,tidal:true}]))");
   await edit();assert.equal(f().elements.boatLength.value,'');
-  f().elements.registration.value='EA-7-1234';await save();
+  f().elements.registration.value='EA-7-1234';boxes().find(b=>/2026-11-01/.test(b.parentElement.textContent)).click();await save();
   rows=await book();
-  for(const r of rows.slice(0,2)){assert.equal(r.registration,'EA-7-1234');assert.equal(r.small,true,'Still under 24 m');assert.equal(r.tidal,true)}
+  for(const r of rows){assert.equal(r.registration,'EA-7-1234');assert.equal(r.small,true,'Still under 24 m, also the single sail that joined');assert.equal(r.tidal,true)}
   await edit();f().elements.boat.value='Big Ship';f().requestSubmit();
   await until('asks for the length',()=>/length/i.test(p.text('planError')));assert.equal((await book())[0].boat,'Little Mia');
   f().elements.boatLength.value='30';await save();
-  rows=await book();for(const r of rows.slice(0,2)){assert.equal(r.boat,'Big Ship');assert.equal(r.small,false)}
+  rows=await book();for(const r of rows){assert.equal(r.boat,'Big Ship');assert.equal(r.small,false)}
 
   // 4. A trip keeps at least one recorded leg. Nothing is saved otherwise.
   await edit();for(const b of boxes())if(b.checked)b.click();
   f().requestSubmit();await until('refused',()=>/at least one/.test(p.text('planError')));
-  assert.ok(p.$('planDialog').open);assert.equal((await book()).filter(r=>r.sailingTrip).length,2);
+  assert.ok(p.$('planDialog').open);assert.equal((await book()).filter(r=>r.sailingTrip).length,3);
   p.$('cancelPlan').click();
 
   // 5. A plan still gets its dates and ports, and the words of a plan.

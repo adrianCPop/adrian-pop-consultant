@@ -39,7 +39,7 @@ function leaveView(){
   document.body.replaceChildren();
   location.replace(location.pathname+'?view=mine');
 }
-async function api(name,data){const r=await fetch('api/'+name,data===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json','X-Deckfin':'1'},body:JSON.stringify(data)});if(!r.ok){const e=await r.json().catch(()=>({}));if(viewing&&([401,403].includes(r.status)&&data===undefined||viewing.adventure&&e.error==='Adventure not found')){leaveView();return new Promise(()=>{})}throw Error(e.error||'Request failed')}return r.json()}
+async function api(name,data){const r=await fetch('api/'+name,data===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json','X-Deckfin':'1'},body:JSON.stringify(data)});if(!r.ok){const e=await r.json().catch(()=>({}));if(viewing&&([401,403].includes(r.status)&&data===undefined||viewing.adventure&&e.error==='Adventure not found')){leaveView();return new Promise(()=>{})}throw Error(e.error==='Adventure not found'?'This trip was not found. It may have been taken apart.':e.error||'Request failed')}return r.json()}
 // What just happened, at the foot of the screen for a while. A problem stays longer.
 // As a popover it also shows above an open dialog.
 function msg(e){

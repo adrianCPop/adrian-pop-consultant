@@ -379,7 +379,8 @@ const Passage=(()=>{
   }
   const boatFields=({boat,boatModel,registration,boatLength,crew})=>({boat,boatModel,registration,boatLength,crew});
   function applyBoat(saved,boat){
-    const sameBoat=['boat','boatModel','registration'].every(k=>saved[k]===boat[k]);
+    // A corrected model or registration is still the same boat.
+    const sameBoat=saved.boat===boat.boat;
     const small=boat.boatLength>0?boat.boatLength<24:!!(sameBoat&&!saved.boatLength&&saved.small);
     return {...saved,...boatFields(boat),small};
   }
@@ -471,7 +472,7 @@ const Passage=(()=>{
     const r=book.get(logKey()),box=$('logView');box.replaceChildren();
     if(!r){if(viewing)box.append(el('p','No entry saved for this leg.','hint'));return}
     const facts=[['Boat',[r.boat,r.boatModel,r.boatLength?r.boatLength+' m':'',r.registration].filter(Boolean).join(' · ')],['Crew',r.crew.map(m=>m.name+(m.role&&m.role!=='Crew'?' ('+m.role.toLowerCase()+')':'')).join(', ')],['My role',r.role],['Route',[r.from,r.to].filter(Boolean).join(' to ')],['Date',r.date],
-      ['Logged',r.miles+' NM'+(r.planned?' · '+r.planned+' NM planned':'')],['Sea days',String(r.days)],['Counts as',[r.confirmed?'Yachtmaster Sail':'',r.tidal?'tidal':'',r.overnight?'overnight':'',r.small?'under 24 m':''].filter(Boolean).join(' · ')||'Not counted yet'],['Moment',[r.crewMood,r.crewMoment].filter(Boolean).join(' · ')],['Notes',r.notes]];
+      ['Logged',r.miles+' NM'+(r.planned?' · '+r.planned+' NM planned':'')],['Sea days',String(r.days)],['Counts',[r.confirmed?'toward my goal':'',r.tidal?'tidal':'',r.overnight?'overnight':'',r.small?'under 24 m':''].filter(Boolean).join(' · ')||'Not counted yet'],['Moment',[r.crewMood,r.crewMoment].filter(Boolean).join(' · ')],['Notes',r.notes]];
     const list=el('dl','','facts');for(const [k,v] of facts)if(v){const row=el('div','');row.append(el('dt',k),el('dd',v));list.append(row)}
     box.append(list);
   }

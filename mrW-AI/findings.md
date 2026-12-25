@@ -299,3 +299,9 @@ The review of the redesign found old gaps made easy: leg chips above an open for
 **Rule**: The figures of every level stand once, in `ui/log.js`, with the address of the RYA page and the day they were read. Every screen asks `DeckLog.targets(goal)`. Do not write a figure from memory: two course addresses given from memory answered 404, and the Offshore page states no night hours.
 **Also**: Do not offer a level whose rule the app cannot count. Yachtmaster Ocean asks for 200 miles more than 50 miles from land; Deckfin does not record that, so the level is not in the list.
 **Also**: Right after sign-in the app settles on Trips and closes a page opened meanwhile; a Passport opened in that second can stay on "Reading your trips". Seen in the test of the goal, not fixed yet.
+
+### FINDING-43: Hiding a block hides everything that block says
+**Context**: To shorten a leg page, `#scope` and `#myLog` were hidden outside Analysis. `#scope` is also the only place that says "Showing the last 20,000 samples", and `#myLog` is the main action of a shared leg. The independent review found both.
+**Rule**: Before hiding an element by a rule of style, list every text the code can put in it. A warning and a main action stay on every tab.
+**Also**: A sticky bar needs a `scroll-margin-top` of its own height on whatever is scrolled into view below it. An `order` rule on `:last-child` stops matching when the last child changes its tag.
+**Also**: A button drawn before a save holds the old name. A form reads the name from the saved data when it opens, not from the button that opened it.
