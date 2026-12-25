@@ -14,11 +14,11 @@ tag=${tag,,}
 previous="deckfin-previous-$tag"
 image="deckfin-sharing:$tag"
 docker exec -i "$old" sh -c 'cd /app && sha256sum -c -' <<'SUMS'
-a74b6ec6a1f08f75cb0fbbc1c61a02ac5a8b573f9ad9d792bfc5fa3b315c46c4  server.py
-a5cb0295d9b561d227959b27c6c852992320b1a043c681167d8bd2997a1b0c81  adventures.py
-9e3d52e045a3606549d077369e51ed45d8b2edf22b8df57de56a122187f098e8  photos.py
-8b7bfa851c3285cb18204ad4cc2f07c0289dd5f50a9ce0a04b1499d8161aeb16  passport.py
-afaf91858bf8e6fab4fc1448bea922960b80ebb0b7b02d27228e54462a24d9d4  journal.py
+bcbc52e5ca2604e21e7dc9ea9e349a38bd7a6f5102a41da81766daad1614a761  server.py
+d7dfa6a3401917366428aae6142e2c4a84ac30c0068ab02d1b6a095dc6cb73c6  adventures.py
+9149daacf15365127c1ccc94b082d17b619868f989f369a90f2c0a97299213af  photos.py
+61199955aace1be1902304822b442d83e8ec5c174df3e1e96e6e02c651b4795c  passport.py
+c2a4fb3ab0419892553970442bce79cbf8c7c66674113650e4ad7fa852817975  journal.py
 3354c8f49dee0ead8c1fcad9cd307d77e1267898062d04a46cab24e9b8e3db4f  ai.py
 3a9cbd24e4a67005913f5d8fc48f6664324a29b6ab35ce8dbb1593a9608e78c9  weather.py
 SUMS

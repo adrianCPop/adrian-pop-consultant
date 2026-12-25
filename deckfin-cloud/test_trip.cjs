@@ -74,4 +74,6 @@ run('edit a sailed trip on its own page',async({base,page})=>{
   assert.match(p.$('planAttach').querySelector('summary').textContent,/^Add recorded legs/);assert.ok(!p.$('planAttach').open);
   assert.equal(f().elements.namedItem('name').value,'');assert.equal(p.$('planCrew').children.length,0);
   assert.equal(p.text('savePlan'),'Save plan');
+  // A page that is closed while a save still answers would fail the run.
+  for(let n=-1;n!==p.calls.length;){n=p.calls.length;await new Promise(r=>setTimeout(r,400))}
 });
