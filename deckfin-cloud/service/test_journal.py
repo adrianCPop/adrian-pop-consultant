@@ -272,6 +272,115 @@ class JournalTests(Sailed):
         item = next(x for x in data['legs'] if x['past'])
         self.assertEqual((item['row'].get('included'), item['confirmed']), (None, 40))
 
+    def test_a_logged_trip_keeps_its_figures_and_its_recordings_only_draw_the_route(self):
+        first = self.passport()
+        gps, routes = self.total(first), {x['title']: (x['line'], x['startAt'], x['endAt']) for x in first['legs']}
+        self.assertGreater(gps, 0)
+        self.assertTrue(routes['Morning'][0] and routes['Morning'][1])
+        with self.app.db() as c:
+            self.sail(c, self.admin, 'Later', DAY + 20 * 86400000)
+        apart = round(self.total(self.passport()) - gps, 3)
+        self.assertGreater(apart, 0)
+        row = self.past(start='2026-12-04', end='2026-12-06', miles=40, night=3, leads=True)
+        data = self.add(row)[1]
+        item = next(x for x in data['legs'] if x['past'])
+        self.assertEqual((item['row']['leads'], item['counts'], item['confirmed'], item['sameDays'], item['nightMs']), (True, True, 40, False, 3 * 3600000))
+        inside = [x for x in data['legs'] if x.get('covered')]
+        self.assertEqual([x['title'] for x in inside], ['Morning', 'Second'])
+        for x in inside:
+            self.assertEqual((x['covered'], x['counts'], x['distance'], x['confirmed'], x['elapsed'], x['nightMs'], x['days']), (item['leg'], False, 0, 0, 0, 0, {}), x['title'])
+            self.assertGreater(x['gps'], 0, 'What the watch measured is still shown')
+            self.assertEqual((x['line'], x['startAt'], x['endAt']), routes[x['title']], 'The route is still drawn')
+        self.assertEqual(self.total(data), apart, 'A recording outside those days counts as before')
+        self.assertEqual(self.total(data, 'confirmed'), 40)
+        # Confirming a leg inside changes nothing: the logged line speaks for those days.
+        self.save('admin', 'Morning', version=1, confirmed=True, miles=11, days=1)
+        again = self.passport()
+        self.assertEqual((self.total(again), self.total(again, 'confirmed')), (apart, 40))
+        # The other answers to the same question are switched off by this one.
+        edit = lambda version, **changes: self.post('experience-save', 'admin', entries=[{'id': item['leg'], 'version': version, 'row': {**row, **changes}}])
+        status, data = edit(1, separate=True, included=True)
+        kept = next(x for x in data['legs'] if x['past'])['row']
+        self.assertEqual((status, kept['leads'], kept['separate'], kept.get('included')), (200, True, False, None))
+        self.assertEqual(edit(2, passageOnly=True)[0], 400, 'A passage is a detail of a trip, it has no days of its own')
+        self.assertEqual(edit(2, leads='yes')[0], 400)
+        # A page from before this release does not know the mark and must not drop it.
+        old = {k: v for k, v in row.items() if k != 'leads'}
+        self.assertEqual(self.post('experience-save', 'admin', entries=[{'id': item['leg'], 'version': 2, 'row': old}])[0], 409)
+        # Taking the mark off puts the question back.
+        data = edit(2, leads=False)[1]
+        item = next(x for x in data['legs'] if x['past'])
+        self.assertEqual((item['row'].get('leads'), item['counts'], item['sameDays']), (None, False, True))
+        self.assertEqual([x for x in data['legs'] if x.get('covered')], [])
+        self.assertEqual(self.total(data), round(gps + apart, 3))
+
+    def test_a_leg_belongs_to_the_logged_trip_that_holds_most_of_its_hours(self):
+        midnight = DAY + 15 * 3600000  # 6 December 00:00 UTC. 'Morning' is on the 5th, 'Second' on the 6th.
+        with self.app.db() as c:
+            self.sail(c, self.admin, 'Late arrival', midnight - 30 * 60000)  # 23:30 to 01:30: most of it on the 6th
+            self.sail(c, self.admin, 'Long way out', midnight + 47 * 3600000, minutes=600)  # The last hour of the 7th, then nine hours of the 8th
+        alone = {x['title']: x for x in self.passport()['legs']}
+        data = self.add(self.past(start='2026-12-06', end='2026-12-07', miles=30, leads=True))[1]
+        legs = {x['title']: x for x in data['legs']}
+        self.assertEqual(sorted(k for k, x in legs.items() if x.get('covered')), ['Late arrival', 'Second'])
+        self.assertEqual((legs['Late arrival']['distance'], legs['Late arrival']['counts']), (0, False), 'The logged trip speaks for the whole leg')
+        self.assertFalse(legs['Morning'].get('covered'), 'It ended before the logged days')
+        # A leg that only starts inside keeps what it sailed outside those days.
+        out = legs['Long way out']
+        self.assertEqual((out.get('covered'), out['counts'], out['overlap']), (None, True, None))
+        self.assertAlmostEqual(out['distance'] / alone['Long way out']['distance'], .9, delta=.02)
+        self.assertEqual(list(out['days']), ['2026-12-08'])
+        self.assertEqual(self.total(data, 'confirmed'), 30)
+
+    def test_other_lines_on_the_days_of_a_leading_trip_still_wait(self):
+        # One line was answered "same trip" and one was never answered. Neither may start to count when the
+        # recordings of those days stop counting.
+        answered = self.past(start='2026-12-05', end='2026-12-05', miles=30, days=1, included=True, **{'from': 'A', 'to': 'B'})
+        open_ = self.past(start='2026-12-06', end='2026-12-06', miles=20, days=1, **{'from': 'C', 'to': 'D'})
+        before = self.add(answered, open_)[1]
+        self.assertEqual(self.total(before, 'confirmed'), 0)
+        data = self.add(self.past(start='2026-12-04', end='2026-12-07', miles=270, leads=True))[1]
+        lines = {x['title']: x for x in data['legs'] if x['past']}
+        self.assertEqual(self.total(data, 'confirmed'), 270)
+        self.assertEqual((lines['A – B']['counts'], lines['C – D']['counts'], lines['C – D']['sameDays']), (False, False, True))
+
+    def test_a_typed_leg_is_covered_only_when_it_is_the_same_passage(self):
+        row = self.past(start='2026-12-11', end='2026-12-11', miles=25, night=0, **{'from': 'Masca', 'to': 'Las Galletas'})
+        item = next(x for x in self.add(row)[1]['legs'] if x['past'])
+        self.post('experience-move', 'admin', id=item['leg'], adventure=ADV)
+        # Another sail of that day, logged as a trip that keeps its figures: both count, as they did before.
+        other = self.add(self.past(start='2026-12-11', end='2026-12-11', miles=145, days=1, leads=True))[1]
+        self.assertEqual(self.total(other, 'confirmed'), 170)
+        self.assertEqual([x for x in other['legs'] if x.get('covered')], [])
+        # The same passage logged again as a trip that keeps its figures: the typed leg is its detail.
+        twin = self.add({**row, 'days': 1, 'miles': 26, 'leads': True})[1]
+        typed = next(x for x in twin['legs'] if x['manual'])
+        entry = next(x for x in twin['legs'] if x['past'] and x['row']['miles'] == 26)
+        self.assertEqual((typed['covered'], typed['confirmed'], typed['counts']), (entry['leg'], 0, False))
+        self.assertEqual(self.total(twin, 'confirmed'), 171)
+
+    def test_a_trip_longer_than_three_months_cannot_speak_for_its_recordings(self):
+        self.assertEqual(self.add(self.past(start='2026-12-04', end='2036-12-06', leads=True))[0], 400)
+        self.assertEqual(self.add(self.past(start='2026-12-04', end='2027-03-05', leads=True))[0], 200)
+        self.assertEqual(self.add(self.past(start='2026-12-04', end='2027-03-07', leads=True, miles=7))[0], 400)
+
+    def test_a_leading_trip_covers_only_its_own_account(self):
+        # The member sailed the same legs and confirmed one. The owner's logged trip changes nothing for them.
+        self.grant()
+        mine = {x['title']: x for x in self.passport('member')['legs']}
+        self.assertEqual(self.claim(mine['Morning']['leg'])[0], 200)
+        before = self.passport('member')
+        self.assertGreater(self.total(before), 0)
+        self.add(self.past(start='2026-12-04', end='2026-12-06', miles=40, leads=True))
+        self.assertTrue(any(x.get('covered') for x in self.passport()['legs']))
+        after = self.passport('member')
+        self.assertEqual([x.get('covered') for x in after['legs']], [None] * len(after['legs']))
+        self.assertEqual((self.total(after), self.total(after, 'confirmed')), (self.total(before), self.total(before, 'confirmed')))
+        # And the member's own logged trip covers the legs they crewed on, in their passport alone.
+        theirs = self.add(self.past(start='2026-12-05', end='2026-12-05', miles=9, days=1, leads=True), who='member')[1]
+        self.assertEqual(sorted(x['title'] for x in theirs['legs'] if x.get('covered')), ['Morning'])
+        self.assertEqual(self.total(theirs, 'confirmed'), 9)
+
     def test_entries_without_new_fields_stay_as_the_previous_release_wrote_them(self):
         item = next(x for x in self.add(self.past())[1]['legs'] if x['past'])
         self.assertEqual(set(item['row']) - journal_fields(), set())

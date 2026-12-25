@@ -996,6 +996,84 @@ if($('gpxFile')){
   }
 }
 
+// Tracks of trips that are already in the logbook. Each joins the logged trip that holds most of its hours,
+// draws its route there and adds no miles: the logged line keeps its own figures.
+// The logged trips are marked before anything is sent, so a track that arrives can never count beside its trip.
+if($('routeFiles'))$('routeFiles').onchange=async e=>{
+  const input=e.target,files=[...input.files];if(!files.length)return;
+  if(viewing||archive){input.value='';msg('Sign in to your own account to add tracks.');return}
+  if($('logForm').dataset.dirty){input.value='';msg('Save the open log entry first, then add the tracks.');return}
+  input.disabled=true;
+  const left=[],jobs=[],done=new Set(),hosts=new Set(),plural=(n,one)=>n+' '+one+(n===1?'':'s'),DAY=86400000,LONGEST=92;
+  const say=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
+  const span=l=>[Date.parse(l.row.start),Date.parse(l.row.end)+DAY];
+  try{
+    let book=await Passport.reload();
+    const logged=book.legs.filter(l=>l.past&&!l.row.passageOnly&&span(l)[1]-span(l)[0]<=(LONGEST+1)*DAY).sort((a,b)=>a.row.start<b.row.start?-1:a.row.start>b.row.start?1:a.row.end<b.row.end?-1:a.row.end>b.row.end?1:a.leg<b.leg?-1:1);
+    // 1. Read every file and find its logged trip: the one that holds more than half of its hours.
+    for(const [i,file] of files.entries()){
+      msg('Reading track '+(i+1)+' of '+files.length);
+      try{
+        if(file.size>16*1024*1024)throw Error('over 16 MB');
+        const {trip,points:data}=await DeckfinGPX.parse(await file.text(),file.name),from=data[0].ts,to=data.at(-1).ts;
+        const inside=l=>Math.max(0,Math.min(to,span(l)[1])-Math.max(from,span(l)[0]));
+        const host=logged.find(l=>to>from?inside(l)>(to-from)/2:span(l)[0]<=from&&from<span(l)[1]);
+        if(!host)throw Error('no logged trip on '+say.format(from));
+        if(jobs.some(j=>j.trip===trip&&j.data.length===data.length&&j.data.at(-1).ts===to))continue; // The same file twice.
+        jobs.push({name:file.name,trip,data,host});
+      }catch(error){left.push(file.name+' ('+(error.message||error)+')')}
+    }
+    // 2. Mark the logged trips. If this fails nothing has been sent and nothing has changed.
+    const mark=[...new Set(jobs.map(j=>j.host))].filter(l=>!l.row.leads).map(l=>({id:l.leg,version:l.version,row:{...l.row,leads:true,included:false,separate:false}}));
+    if(mark.length){
+      try{await Passport.savePast(mark)}catch(error){throw Error('No track was sent, and nothing changed: '+(error.message||error))}
+      book=Passport.data();
+    }
+    // 3. Send each track and put it in the trip that holds the route of its logged trip.
+    const groups=new Map();
+    const groupFor=host=>{
+      if(groups.has(host.leg))return groups.get(host.leg);
+      // The trip that already holds recordings of those days, else a new one named after the place and the first day.
+      const [a,b]=span(host),found=new Map();
+      for(const l of book.legs)if(l.own&&!l.manual&&!l.past&&l.adventure&&l.start<b&&l.end>=a)found.set(l.adventure.id,{id:l.adventure.id,name:l.adventure.name,n:(found.get(l.adventure.id)?.n||0)+1});
+      const g=[...found.values()].sort((x,y)=>y.n-x.n||(x.id<y.id?-1:1))[0]||{id:crypto.randomUUID(),name:(host.from||host.boat||'Trip')+' · '+say.format(a)};
+      groups.set(host.leg,{id:g.id,name:g.name});return groups.get(host.leg);
+    };
+    for(const [i,job] of jobs.entries()){
+      const {trip,data,host}=job,step='Track '+(i+1)+' of '+jobs.length;let sent=0,started=false;
+      try{
+        const entry={trip,source:'simulation',latest:data.at(-1).ts,count:data.length};
+        let track=null;
+        for(const t of trips.filter(t=>label(t).kind==='GPX'&&t.count===data.length&&t.latest===entry.latest))if(Atlas.sameFixes(await fetchTrack(t),data)){track=t;break}
+        if(!track){
+          const existing=trips.find(t=>same(t,entry));
+          if(existing){
+            const saved=await fetchTrack(existing);
+            if(!Atlas.sameFixes(saved,data.slice(0,saved.length)))throw Error('a different track already uses this name');
+            sent=saved.length;
+          }
+          while(sent<data.length){
+            msg(step+' · '+sent+' / '+data.length+' points');
+            const chunk=data.slice(sent,sent+2000);await api('upload',{trip,points:chunk});sent+=chunk.length;started=true;
+          }
+          await loadTrips();track=trips.find(t=>same(t,entry));
+          if(!track||track.count!==data.length)throw Error('could not be verified after sending');
+        }
+        started=true;
+        if(!Passage.groupOf(track)){
+          const g=groupFor(host),mate=trips.find(t=>Passage.groupOf(t)?.id===g.id&&Passage.logOf(t)),shared=mate?Passage.boatFields(Passage.logOf(mate)):{boat:host.boat||'',boatModel:host.boatModel||'',registration:'',boatLength:host.boatLength||0,crew:[]};
+          const log=Passage.logOf(track)||DeckLog.clean({from:'',to:'',date:date(data[0].ts),days:0,miles:Number(analyse(data).distance.toFixed(2)),planned:0});
+          await Passage.store([[Passage.tripKey(track),{...log,...shared,sailingTrip:g}]]);
+        }
+        done.add(Passage.tripKey(track));hosts.add(host.leg);
+      }catch(error){left.push(job.name+' ('+(started?'sent in part, choose it again to finish: ':'')+(error.message||error)+')')}
+    }
+    await Passport.reload();await loadTrips();
+    msg((done.size?plural(done.size,'track')+' now '+(done.size===1?'draws':'draw')+' the route of '+plural(hosts.size,'logged trip')+'. No miles were added.':'No track was added.')+(left.length?' Left out: '+left.join('; ')+'.':''));
+  }catch(error){msg(error)}
+  finally{input.value='';input.disabled=false}
+};
+
 function repaint(){
   if($('markSegment'))drawSpeedKey();
   if(points.length){if($('passage'))Passage.repaint();setupCharts()}

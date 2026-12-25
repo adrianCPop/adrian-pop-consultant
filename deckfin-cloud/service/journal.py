@@ -18,7 +18,8 @@ from adventures import Refused, identifier, whole, words
 ROLES = ('Crew', 'Watch leader', 'Skipper')
 ABOARD = ('Instructor', 'Skipper', 'Crew')
 # Added after the first release. Entries without them stay valid.
-LATER = {'passageOnly', 'crew', 'included'}
+LATER = {'passageOnly', 'crew', 'included', 'leads'}
+LONGEST_LEADING = 92  # Days. A line that covers years is a typing slip, and would silence every recording in them.
 TEXT = {'boat': 100, 'boatModel': 100, 'from': 100, 'to': 100, 'notes': 1500}
 FIELDS = {'start', 'end', *TEXT, 'boatLength', 'role', 'days', 'miles', 'planned', 'night', 'tidal', 'small', 'overnight', 'separate', 'page'}
 
@@ -67,6 +68,12 @@ def entry(c, u, row):
     # New keys are stored only when used, so older releases still read and save every other entry.
     if row.get('included') and not row['separate']:
         out['included'] = True
+    # The logged line speaks for its days: recordings on them draw the route and add nothing.
+    if not isinstance(row.get('leads', False), bool) or row.get('leads') and (row.get('passageOnly') or (date.fromisoformat(out['end']) - date.fromisoformat(out['start'])).days > LONGEST_LEADING):
+        raise ValueError()
+    if row.get('leads'):
+        out.update(leads=True, separate=False)
+        out.pop('included', None)
     crew, names = row.get('crew', []), set()
     if not isinstance(crew, list) or len(crew) > 30:
         raise ValueError()
@@ -157,6 +164,8 @@ def into_adventure(app, c, u, data):
     row = json.loads(found['row'])
     if row.get('passageOnly') or row.get('included'):
         raise Refused(409, 'These miles are already part of a recorded trip')
+    if row.get('leads'):
+        raise Refused(409, 'This entry already stands for its recordings')
     if not row['from'] or not row['to']:
         raise Refused(409, 'Add where this trip started and ended first')
     leg = adventures.add_manual(c, u['id'], ident, {'date': row['start'], 'end': row['end'], 'from': row['from'], 'to': row['to'], 'miles': row['miles'], 'hours': None, 'night': row['night'] or None, 'note': ''})
@@ -174,21 +183,52 @@ def into_adventure(app, c, u, data):
 def past(c, u, legs, person):
     """Past voyages as passport items. Days that a recording already covers wait for a decision."""
     # A typed leg only stands in the way when it looks like the same passage.
-    recorded = {d for x in legs if x['counts'] and not x['manual'] for d in covered_days(x)}
-    typed = [(covered_days(x), x) for x in legs if x['counts'] and x['manual']]
+    # A leg inside a trip that keeps its figures still stands in the way of every other line on its days.
+    recorded = {d for x in legs if (x['counts'] or x.get('covered')) and not x['manual'] for d in covered_days(x)}
+    typed = [(covered_days(x), x) for x in legs if (x['counts'] or x.get('covered')) and x['manual']]
     result = []
     for x in c.execute('SELECT * FROM experience WHERE uid=?', (u['id'],)):
         row = json.loads(x['row'])
         first, last = date.fromisoformat(row['start']), date.fromisoformat(row['end'])
         clash = any(first <= d <= last for d in recorded) or any(
-            any(first <= d <= last for d in days) and (abs(x['typed']['miles'] - row['miles']) <= .1 * row['miles'] or (x['from'].casefold(), x['to'].casefold()) == (row['from'].casefold(), row['to'].casefold())) for days, x in typed)
-        counts = not row.get('passageOnly') and (row['separate'] or not clash)
+            any(first <= d <= last for d in days) and alike(row, x) for days, x in typed)
+        leads = bool(row.get('leads'))
+        counts = not row.get('passageOnly') and (row['separate'] or leads or not clash)
         at = (first.toordinal() - 719163) * 86400000
         result.append({'leg': x['id'], 'own': False, 'kept': False, 'past': True, 'manual': False, 'typed': None, 'title': ' – '.join(v for v in (row['from'], row['to']) if v) or row['boat'] or 'Past trip', 'adventure': None, 'date': row['start'], 'endDate': row['end'],
-                       **{k: row[k] for k in ('boat', 'boatModel', 'boatLength', 'from', 'to', 'role')}, 'crew': [x for x in (person(p) for p in row.get('crew', [])) if x], 'aboard': True, 'version': x['version'], 'row': row, 'sameDays': clash,
+                       **{k: row[k] for k in ('boat', 'boatModel', 'boatLength', 'from', 'to', 'role')}, 'crew': [x for x in (person(p) for p in row.get('crew', [])) if x], 'aboard': True, 'version': x['version'], 'row': row, 'sameDays': clash and not leads,
                        'log': {k: row[k] for k in ('role', 'days', 'miles', 'planned', 'tidal', 'small', 'overnight')}, 'journal': None, 'start': at, 'end': at + (last - first).days * 86400000, 'gps': 0, 'gpsDays': 0, 'overlap': None, 'counts': counts,
                        'distance': 0, 'elapsed': 0, 'gpsNight': 0, 'nightMs': row['night'] * 3600000 if counts else 0, 'peak': None, 'days': {}, 'line': [], 'startAt': None, 'endAt': None, 'confirmed': row['miles'] if counts else 0})
     return result
+
+
+def alike(row, leg):
+    """A typed leg is the same passage as a logged line when the miles or the two harbours agree."""
+    return abs(leg['typed']['miles'] - row['miles']) <= .1 * row['miles'] or (leg['from'].casefold(), leg['to'].casefold()) == (row['from'].casefold(), row['to'].casefold())
+
+
+def leading(c, u):
+    """Logged trips that keep their own figures, earliest first. 'from' and 'to' are the hours each one holds,
+    in UTC days like every other day in the passport; where two of them share days the earlier one holds them."""
+    found = []
+    for x in c.execute('SELECT id,row FROM experience WHERE uid=?', (u['id'],)):
+        row = json.loads(x['row'])
+        if row.get('leads'):
+            found.append((row['start'], row['end'], x['id'], row))
+    out, edge = [], 0
+    for start, end, ident, row in sorted(found, key=lambda x: x[:3]):
+        first, last = date.fromisoformat(start), date.fromisoformat(end)
+        a, b = (first.toordinal() - 719163) * 86400000, (last.toordinal() - 719162) * 86400000
+        out.append({'id': ident, 'from': max(a, edge), 'to': b, 'first': first, 'last': last, 'row': row})
+        edge = max(edge, b)
+    return out
+
+
+def cover(leading_trips, leg):
+    """The logged trip a typed leg is a detail of. A typed leg has no hours, so it is matched the way a logged
+    line is matched to it: a shared day, and the same passage. A recording is matched by its hours instead."""
+    days = covered_days(leg)
+    return next((x['id'] for x in leading_trips if any(x['first'] <= d <= x['last'] for d in days) and alike(x['row'], leg)), None)
 
 
 def covered_days(leg):

@@ -365,6 +365,7 @@
   </div>
   <details class="moreChoices"><summary>Less common</summary><div class="choices">
     <button class="choice" id="addPassage" type="button" data-to="logbook"><strong>A long passage inside a trip</strong><small>For the Yachtmaster passages. Miles are not counted twice</small></button>
+    <label class="choice" id="addRoutes" data-to="logbook"><strong>GPS tracks of trips already logged</strong><small>Several GPX files at once. They draw the route and add no miles</small><input id="routeFiles" type="file" accept=".gpx,application/gpx+xml" multiple></label>
     <label class="choice tripsOnly"><strong>A Black Box recording</strong><small>JSON file with every sensor</small><input id="import" type="file" accept=".json,application/json"></label>
     <label class="choice tripsOnly"><strong>Look at a recording without uploading</strong><small>Stays on this device</small><input id="review" type="file" accept=".json,application/json"></label>
     <button class="choice tripsOnly" id="demo" type="button"><strong>A sample track</strong><small>To try things out</small></button>

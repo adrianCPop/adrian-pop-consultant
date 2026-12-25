@@ -59,6 +59,15 @@ test('a passage inside the trip adds only passage credit, once',()=>{
  assert.deepEqual(L.progress(rows,Date.UTC(2026,11,20)),{miles:185,tidal:185,days:7,skipperDays:7,night:0,passages:1,skipper:1,overnights:1});
  assert.equal(L.progress(P.logRows([{...trip,log:only.log},only]),Date.UTC(2026,11,20)).passages,1);
 });
+test('a confirmed passage on the route of a logged trip keeps its passage credit and adds nothing else',()=>{
+ const L=require('../deckfin-cloud/ui/log.js');
+ const log={days:7,miles:270,role:'Crew',tidal:true,small:true,overnight:false,planned:0};
+ const trip=leg({past:true,confirmed:270,log,row:{leads:true}});
+ const route=leg({covered:'trip',counts:false,distance:0,confirmed:0,gps:66,log:{days:1,miles:66,role:'Skipper',tidal:true,small:true,overnight:true,planned:67}});
+ const plain=leg({covered:'trip',counts:false,distance:0,confirmed:0,gps:20,log:null});
+ assert.deepEqual(P.totals([trip,route,plain]),P.totals([trip]));
+ assert.deepEqual(L.progress(P.logRows([trip,route,plain]),Date.UTC(2026,11,20)),{...L.progress(P.logRows([trip]),Date.UTC(2026,11,20)),passages:1,skipper:1,overnights:1});
+});
 test('round trip preserves passage date, overnight and length; planned takes precedence',()=>{
  const L=require('../deckfin-cloud/ui/log.js'),csv=require('../deckfin-cloud/ui/pastlog.js');
  const log={days:0,miles:77,role:'Skipper',tidal:true,small:true,overnight:true,planned:0};

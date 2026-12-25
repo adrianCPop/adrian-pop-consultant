@@ -13,7 +13,7 @@ const Logbook=(()=>{
     const widen=(t,l)=>{if(!l.aboard)return;if(l.date<t.start)t.start=l.date;if(last(l)>t.end)t.end=last(l)};
     const alone=l=>{const t=add(l.leg,l.from&&same(l.from,l.to)?l.from:l.title,l);widen(t,l)};
     for(const l of legs){
-      if(l.past&&!l.counts)continue;
+      if(l.past&&!l.counts||l.covered)continue;
       if(l.adventure)widen(add('a'+l.adventure.owner+l.adventure.id,l.adventure.name,l),l);else alone(l);
     }
     // A logbook line for days already on record belongs to that trip and adds nothing to it.
@@ -21,6 +21,11 @@ const Logbook=(()=>{
       // The trip whose own counted sailing covers those days, not one that merely spans them.
       const host=[...all.values()].filter(t=>t.items.some(i=>i.counts&&i.aboard&&i.date<=last(l)&&last(i)>=l.date)).sort((a,b)=>!!b.adventure-!!a.adventure)[0];
       if(host)host.items.push(l);else alone(l);
+    }
+    // A recording made on a logged trip belongs to that trip: it draws the route and adds nothing.
+    for(const l of legs.filter(l=>l.covered)){
+      const host=[...all.values()].find(t=>t.items.some(i=>i.leg===l.covered));
+      if(host){host.items.push(l);host.route||=l.adventure||null}else alone(l);
     }
     // A passage is a detail of the trip it was sailed on. Logbook dates can be a few days apart.
     for(const l of legs.filter(l=>l.past&&!l.counts&&only(l))){
@@ -56,7 +61,7 @@ const Logbook=(()=>{
     const paper=legs.filter(l=>l.past&&!only(l)),list=trips(legs);
     return {
       overlap:paper.filter(l=>!l.counts&&l.sameDays&&!l.row.included).map(l=>({leg:l,trip:list.find(t=>t.items.includes(l))})),
-      unconfirmed:legs.filter(l=>l.aboard&&!l.log&&!l.past&&!l.kept&&(l.distance>0||l.manual)),
+      unconfirmed:legs.filter(l=>l.aboard&&!l.covered&&!l.log&&!l.past&&!l.kept&&(l.distance>0||l.manual)),
       noDays:[...paper.filter(l=>l.counts&&!l.log.days),...legs.filter(l=>!l.past&&l.counts&&l.log&&!l.log.days)],
       noPeople:paper.filter(l=>l.counts&&!l.crew.length)
     };
@@ -102,13 +107,14 @@ const Logbook=(()=>{
     if(t.people.length)text.append(el('span',t.people.map(p=>p.name+(p.role&&p.role!=='Crew'?' ('+p.role.toLowerCase()+')':'')).join(', '),'tripPeople'));
     const open_=waits(t);if(open_)text.append(el('span',whole(open_)+' NM not confirmed yet · Review','notYet'));
     side.append(el('b',whole(t.miles)+' NM'),el('span',[t.role==='Skipper'?'Skipper':t.role,t.days?plural(t.days,'day'):''].filter(Boolean).join(' · ')),
-      el('span',t.recorded&&t.logged?'GPS + logbook':t.recorded?'GPS':t.adventure?'Logbook leg':'Logbook','origin'));
+      el('span',t.recorded&&t.logged?'GPS + logbook':t.recorded?'GPS':t.adventure?'Logbook leg':t.items.some(l=>l.covered)?'Logbook · route from GPS':'Logbook','origin'));
     head.append(text,side);card.append(head);
     const main=t.items.find(l=>l.past&&!only(l)&&l.counts),body=el('div','','tripBody');
     if(main){
       body.append(people(main));
       if(main.row.notes)body.append(el('p',main.row.notes,'reflection'));
     }
+    if(t.route)body.append(button('Open the route on the map',()=>Shell.trip(t.route.id).catch(msg)));
     body.append(...t.items.map(l=>Passport.row(l,l!==main)));card.append(body);return card;
   }
   function people(l){
@@ -120,7 +126,7 @@ const Logbook=(()=>{
   function reviewBox(){
     const r=review(data().legs),items=[],mark=(l,change)=>Passport.savePast([{id:l.leg,version:l.version,row:{...l.row,...change}}]);
     for(const {leg,trip:t} of r.overlap)items.push(note('Your logbook line “'+leg.title+'”, '+whole(leg.row.miles)+' NM, covers the same days as '+(t?.adventure?t.title:'a recorded trip')+'. It is not added again.',
-      [button('Yes, same trip',()=>mark(leg,{included:true})),button('No, count both',()=>mark(leg,{separate:true,included:false}))]));
+      [button('Yes, same trip',()=>mark(leg,{included:true})),...(apart(leg.row.start,leg.row.end)<=92?[button('Same trip, keep my figures',()=>mark(leg,{leads:true,included:false,separate:false}))]:[]),button('No, count both',()=>mark(leg,{separate:true,included:false}))]));
     if(r.unconfirmed.length)items.push(note(plural(r.unconfirmed.length,'entry').replace('entrys','entries')+' not confirmed by you yet: '+r.unconfirmed.slice(0,3).map(l=>l.title).join(', ')+(r.unconfirmed.length>3?'…':'')+'.',[button('Review first',()=>Passport.confirmLeg(r.unconfirmed[0]))]));
     if(r.noDays.length)items.push(note(plural(r.noDays.length,'entry').replace('entrys','entries')+' without sea days. They add miles but no days to your goal.',[button('Add days',()=>r.noDays[0].past?Passport.openPast(r.noDays[0]):Passport.confirmLeg(r.noDays[0]))]));
     const boats=Passport.lengths();

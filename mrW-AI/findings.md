@@ -343,3 +343,18 @@ The review of the redesign found old gaps made easy: leg chips above an open for
 **Also**: A test of a race holds the slow answer itself and lets it go when the step is ready. A fixed delay passes on one machine and proves nothing on a slower one. Put the hook in before the code can reach the request.
 **Also**: Run every suite after the release is pinned, and before saying the release is done. The pin was right; the flake showed only then.
 
+### FINDING-48: When the person's own figure is the truth, a recording is a picture of the trip, not a second count
+**Context**: Tracks from a watch for trips already typed into the logbook. The watch was often started late, so the typed miles are right and the track is short. The owner's rule: every track belongs to a trip he logged; no new logbook trip, no miles twice. Built as a third answer to "same days": the logged line keeps its figures (`leads`), and recordings on its days draw the route and count nothing. An independent review then broke the first version in five ways.
+**Rule**: When two records describe the same sailing, ask which one the person trusts, and let that one count. Do not doubt a typed figure because a sensor shows less: ask why first. Here the answer was one sentence.
+**Rule**: An import in several steps does the step that makes the data safe first. The first version sent the tracks and marked the logged trip last: a dropped connection left 270 logged miles waiting and 30 GPS miles counting. Marked first, every failure leaves the totals as they were, and the same files again finish the work.
+**Rule**: When one thing stops counting, look at what was waiting behind it. Lines that waited for a recording started to count when that recording became a route. A thing that stops counting still stands in the way.
+**Rule**: Take hours, not whole legs. A leg that only starts on the last logged day lost two days sailed outside them. The service already gives every hour to one recording; the logged trip now holds the hours of its days in the same list.
+**Also**: A typed leg has no hours. It is matched to a leading trip by the test that already matches a logged line to it (same miles or same harbours), so a different sail of that day still counts.
+**Also**: A key that silences other data needs a limit: a line with a slip in the year would have covered ten years of recordings. `leads` is refused over 92 days.
+**Also**: A key the service refuses to lose must be sent as false, not deleted, when the page turns it off.
+**Also**: A test whose account has no data proves nothing about that account. The "only its own account" test passed with a member who had no legs.
+**Also**: A test that waits for a message must clear the old message first: two imports that say the same sentence looked finished at once.
+**Also**: Strava closed the door for over 15 minutes after about 50 quick requests. One request every 3 seconds went through 56 files without a refusal. Files from there are data: kept outside the repository, read with `python3 -I`.
+**Also**: `test_crew.cjs` timed out once at "confirmed" while 25 suites and a browser ran together; six runs alone and three more full rounds were clean. Not explained. If it shows again, it is a finding of its own.
+**Known limit**: days are UTC days everywhere in the passport. East of Greenwich a track started in the first hours of the first logged day can be left out of the import, and is listed. West of it an evening sail before the trip can lose its last hours to the trip.
+**Decided here, open to change**: the tracks of one logged trip form one trip under Trips, named after its place and first day, so the route has a map and a replay; the Trips page shows GPS miles there while the Logbook keeps the logged figure.

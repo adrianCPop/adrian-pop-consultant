@@ -308,7 +308,10 @@ def view(c, u):
         kept, log = json.loads(x['kept']), json.loads(x['log']) if x['log'] else None
         s = {'distance': kept['gps'], 'elapsed': kept['elapsed'], 'nightMs': kept['nightMs'], 'peak': kept['peak'], 'days': kept['days'], 'runs': kept['runs'], 'line': [], 'from': None, 'to': None}
         result.append({**{k: kept[k] for k in ('title', 'date', 'boat', 'boatModel', 'boatLength', 'from', 'to', 'start', 'end', 'gps')}, 'leg': ref, 'own': False, 'kept': True, 'past': False, 'manual': False, 'typed': None, 'journal': json.loads(x['journal']) if x['journal'] else None, 'adventure': None, 'crew': [], 'role': log['role'] if log else 'Crew', 'aboard': True, 'version': x['version'], 'log': log, 'stats': s, 'owner': None, 'key': None, 'count': 0, 'latest': 0})
-    count_once(c, result)
+    kept_figures = journal.leading(c, u)
+    for item in result:
+        item['covered'] = journal.cover(kept_figures, item) if item['aboard'] and item['manual'] and item['log'] else None
+    count_once(c, result, kept_figures)
     for item in result:
         # A night figure the person entered replaces the estimate.
         if item['journal'] and item['journal']['night'] is not None and item['aboard'] and item['share']:
@@ -341,20 +344,33 @@ def hours(runs):
     return out
 
 
-def count_once(c, items):
-    """Give every hour to one recording: confirmed first, then own, then the longest."""
-    taken = []
+def count_once(c, items, leading=()):
+    """Give every hour to one recording: confirmed first, then own, then the longest.
+    A logged trip that keeps its own figures holds the hours of its days before any recording."""
+    taken = [(x['from'], x['to'], ('logged', x['id'])) for x in leading if x['to'] > x['from']]
     for item in sorted(items, key=lambda x: (not x['aboard'], x['log'] is None, not x['own'], -x['gps'], x['leg'])):
         s, spans = item['stats'], hours(item['stats']['runs'])
         item['overlap'], item['gpsDays'], share = None, sum(v >= 1 for v in s['days'].values()), 0
-        if item['aboard'] and not item['log'] and (item['manual'] or item['kept']):
+        if item['covered']:
+            s = {**s, 'distance': 0, 'elapsed': 0, 'nightMs': 0, 'peak': None, 'days': {}}  # The logged trip counts for these days.
+        elif item['aboard'] and not item['log'] and (item['manual'] or item['kept']):
             s = {**s, 'distance': 0, 'elapsed': 0, 'nightMs': 0, 'peak': None, 'days': {}}  # Not confirmed, so not counted.
         elif item['aboard']:
-            clash = sorted((max(a, x), min(b, y), ref) for a, b, ref in taken for x, y in spans if a < y and b > x)
+            clash = sorted(((max(a, x), min(b, y), ref) for a, b, ref in taken for x, y in spans if a < y and b > x), key=lambda z: z[:2])
             total = sum(b - a for a, b in spans)
             share = 1 - sum(b - a for a, b, _ in clash) / total if total else 1
+            held = {}
+            for a, b, ref in clash:
+                if isinstance(ref, tuple):
+                    held[ref[1]] = held.get(ref[1], 0) + b - a
+            if held and sum(held.values()) > total / 2:
+                # Most of this leg was sailed on a logged trip: it is the route of that trip, and counts nothing.
+                item['covered'], share, clash, spans = max(held, key=held.get), 0, [], []
+                s = {**s, 'distance': 0, 'elapsed': 0, 'nightMs': 0, 'peak': None, 'days': {}}
+            others = [z for z in clash if not isinstance(z[2], tuple)]
+            if others:
+                item['overlap'] = max(others, key=lambda x: x[1] - x[0])[2]
             if clash:
-                item['overlap'] = max(clash, key=lambda x: x[1] - x[0])[2]
                 if item['key'] is None:
                     s = {**s, 'distance': s['distance'] * share, 'elapsed': s['elapsed'] * share, 'nightMs': s['nightMs'] * share, 'peak': s['peak'] if share >= .5 else None, 'days': {k: v * share for k, v in s['days'].items()}}
                 else:
