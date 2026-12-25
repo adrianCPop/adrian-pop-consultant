@@ -220,7 +220,10 @@ class H(BaseHTTPRequestHandler):
    if not rate('invitation:'+(self.headers.get('X-Real-IP') or '')[:64],60 if not self.headers.get('X-Real-IP') else 30,300):self.err(429,'Too many attempts. Try again in a few minutes.');return
    with db() as c:
     try:self.send(200,adventures.invitation(c,data.get('invite')))
-    except adventures.Refused as e:self.err(e.status,str(e))
+    except adventures.Refused as e:
+     # Not a trip: it may be a link to a sailing school.
+     try:self.send(200,adventures.school.invitation(c,data.get('invite')))
+     except adventures.Refused:self.err(e.status,str(e))
    return
   with db() as c:
    u=self.user(c)
@@ -241,7 +244,7 @@ class H(BaseHTTPRequestHandler):
      if not inv:
       if where:rate(where,30,300)
       self.err(403,'Expired or invalid invite');return
-     salt=secrets.token_hex(16);cur=c.execute('INSERT INTO users(email,salt,pw,role) VALUES (?,?,?,?)',(email,salt,hashed(password,salt),inv['role']));uid=cur.lastrowid;c.execute('UPDATE invites SET used=1 WHERE hash=?',(inv['hash'],));adventures.redeem(c,inv['hash'],uid)
+     salt=secrets.token_hex(16);cur=c.execute('INSERT INTO users(email,salt,pw,role) VALUES (?,?,?,?)',(email,salt,hashed(password,salt),inv['role']));uid=cur.lastrowid;c.execute('UPDATE invites SET used=1 WHERE hash=?',(inv['hash'],));adventures.redeem(c,inv['hash'],uid);adventures.school.enrol(c,inv['hash'],uid)
     else:
      row=c.execute('SELECT * FROM users WHERE email=? AND active=1',(email,)).fetchone()
      if not row or not hmac.compare_digest(row['pw'],hashed(password,row['salt'])):

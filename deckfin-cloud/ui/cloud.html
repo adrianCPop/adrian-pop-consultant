@@ -6,6 +6,7 @@
     <button id="overviewTab" aria-pressed="false"><svg class="tabIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19h18M5 19l2-4h10l2 4M12 4v11M12 4l6 9h-6"/></svg><span>Trips</span></button>
     <button id="logbookTab" aria-pressed="false"><svg class="tabIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h11a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 7h7M8 11h7M8 15h4"/></svg><span>Logbook</span></button>
     <button id="passportTab" aria-pressed="false"><svg class="tabIcon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><circle cx="12" cy="10" r="3.2"/><path d="M8.5 16.5h7"/></svg><span>Passport</span></button>
+    <button id="schoolTab" aria-pressed="false" hidden><svg class="tabIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 2.5 9 12 14l9.5-5zM6.5 11.5V16c1.6 1.5 3.4 2.2 5.5 2.2s3.9-.7 5.5-2.2v-4.5M21.5 9v5.5"/></svg><span>School</span></button>
     <button id="accountTab" aria-pressed="false"><svg class="tabIcon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c.8-3.8 3.6-5.6 7-5.6s6.2 1.8 7 5.6"/></svg><span>Account</span></button>
   </nav>
   <button id="goBack" class="plain" hidden></button>
@@ -37,9 +38,9 @@
         <span id="positionMsg" role="status"></span>
       </fieldset>
       <div class="roomSheet">
-        <div><h2 id="roomTitle"></h2><p class="roomLine"><span id="roomDates"></span><span id="roomFacts"></span></p><p class="hint" id="roomMeta"></p></div>
+        <div><h2 id="roomTitle"></h2><p class="roomLine"><span id="roomDates"></span><span id="roomFacts"></span></p><p class="hint" id="roomMeta"></p><p id="roomSchool" class="schoolMark" hidden></p></div>
         <div class="actions"><button id="heroPhotos" type="button" class="round" data-icon="camera" aria-label="Add photos" title="Add photos" hidden></button>
-          <details class="menu" id="tripMore" hidden><summary class="round" aria-label="More" title="More" data-icon="dots"></summary><div><button id="moreEdit">Edit boat, crew and legs</button><button id="moreGpx">Add a GPS track</button><button id="moreCopy">Plan a trip like this</button></div></details></div>
+          <details class="menu" id="tripMore" hidden><summary class="round" aria-label="More" title="More" data-icon="dots"></summary><div><button id="moreEdit">Edit boat, crew and legs</button><button id="moreGpx">Add a GPS track</button><button id="moreCopy">Plan a trip like this</button><button id="moreSchool" hidden></button></div></details></div>
       </div>
     </section>
     <section id="tripList" aria-label="Trips">
@@ -130,7 +131,7 @@
       <button id="confirmLengths" hidden>Confirm boats under 24 m</button>
       <details class="passageSummary"><summary>Every trip, as the RYA asks for it</summary><p class="hint">All trips in your Logbook, also those the targets above do not count.</p><div id="ymMileage"></div></details>
       <details class="passageSummary" id="passageBox"><summary id="longPassages"></summary><div id="passageReview"></div>
-        <p class="hint">Logged distance is separate from the shortest navigable route used for RYA planning. Only planned distances over 60 NM advance the target above.</p>
+        <p class="hint">A passage counts by its planned distance: the shortest navigable route from departure to destination, not the miles you logged. Give it once for each passage. Over 60 NM, it counts toward the target above.</p>
       </details><p class="hint">Days that two entries share count once. <span class="tidesNote">Tidal waters are marked by you. A known boat length takes precedence over the checkbox.</span> Check your eligibility against the RYA requirements.</p></section>
     <div class="passportGrid">
       <section><h3>Records</h3><div id="recordList" class="tiles"></div></section>
@@ -321,9 +322,16 @@
       <details class="moreChoices explain"><summary>Never for navigation · what the map shares</summary><p class="hint">Map tiles share the viewed area with OpenStreetMap and, if they are on, with OpenSeaMap (Marine) and EMODnet (Depth). Depth lines start at 50 m, so shallow water is not marked. Never navigate by them.</p></details>
     </article>
   </div>
+<section id="schoolPage" aria-labelledby="schoolName" hidden>
+  <div class="schoolHead"><div><div class="eyebrow">Sailing school</div><h1 id="schoolName" class="pageTitle"></h1><p id="schoolRole" class="hint"></p></div><label id="schoolPickLabel" hidden>School<select id="schoolPick"></select></label></div>
+  <div id="schoolTabs" class="switch" role="group" aria-label="School pages"><button data-school="today" aria-pressed="true">Today</button><button data-school="season" aria-pressed="false">Season</button><button data-school="people" aria-pressed="false">People</button></div>
+  <p id="schoolMsg" class="hint" role="status"></p>
+  <div id="schoolBody"></div>
+</section>
 <section id="settingsPage" aria-labelledby="settingsTitle" hidden>
   <h2 class="pageTitle" id="settingsTitle">Account</h2>
   <div class="settingRow"><div><strong>Signed in</strong><small id="identity"></small></div></div>
+  <div class="settingRow" id="schoolNew" hidden><div><strong>Sailing school</strong><small>One place for your instructors, students and school trips</small></div><button id="schoolCreate" type="button">Create a school</button></div>
   <label class="settingRow" hidden id="workspaceLabel"><span><strong>Whose trips you see</strong><small>Your own, or an account shared with you</small></span><select id="workspace"></select></label>
   <label class="settingRow"><span><strong>Appearance</strong><small>Auto follows this device</small></span><select id="theme" aria-label="Theme"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
 <details class="settings" id="aiBox"><summary>AI analysis</summary>
@@ -516,6 +524,8 @@
 </dialog>
 <dialog id="placeDialog" class="sheet" aria-labelledby="placeTitle">
   <form id="placeForm"><h2 id="placeTitle" class="full">Name this place</h2>
+    <div id="placeWhere" class="full" hidden><div class="placeFrame"><canvas id="placeMap" aria-label="Map around this place, north up"></canvas><div class="tools"><button id="placePlus" type="button" aria-label="Zoom in">+</button><button id="placeMinus" type="button" aria-label="Zoom out">−</button></div></div>
+      <p class="hint"><span id="placeAt"></span><span id="placeCredit"> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a></span></p></div>
     <label class="full">Port or anchorage<input name="name" maxlength="100" required></label>
     <label>Island<input name="island" maxlength="100"></label><label>Country<select name="country"><option value="">Choose…</option></select></label>
     <p id="placeMsg" class="full" role="alert"></p>
@@ -555,6 +565,11 @@
     <div class="actions"><button id="showOnTrack" type="button">Show on track</button><button id="useCover" type="button"></button><button id="removePhoto" type="button">Remove photo</button></div>
   </div>
 </dialog>
+<dialog id="schoolDialog" aria-labelledby="schoolDialogTitle">
+  <div class="sidehead"><div><div class="eyebrow" id="schoolDialogOver">Sailing school</div><h2 id="schoolDialogTitle"></h2></div><button id="schoolDialogClose" type="button" aria-label="Close" data-icon="close"></button></div>
+  <div id="schoolDialogBody"></div>
+  <p id="schoolDialogMsg" role="alert"></p>
+</dialog>
 <dialog id="accessDialog" aria-labelledby="accessTitle">
   <div class="sidehead"><div><div class="eyebrow">Invite to</div><h2 id="accessTitle"></h2></div><button id="closeAccess" type="button" aria-label="Close" data-icon="close"></button></div>
   <div id="accessLink" aria-live="polite"></div>
@@ -578,4 +593,4 @@
   <form id="crewLookup"><label>Email address<input id="crewEmail" type="email" placeholder="Optional for a new link" autocomplete="off" maxlength="240"></label><button class="primary">Continue</button></form>
   <div id="crewResult" aria-live="polite"></div>
   <p class="hint">Invitations expire in 24 hours. Anyone with the link can register once. Verify the account with your friend before sharing your private log.</p>
-</dialog><article id="cv" aria-hidden="true"></article><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="icons.js"></script><script src="theme.js"></script><script src="scene.js"></script><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="metrics.js"></script><script src="weather.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="adventures.js"></script><script src="planner.js"></script><script src="exif.js"></script><script src="gallery.js"></script><script src="crew.js"></script><script src="debrief.js"></script><script src="cinema.js"></script><script src="prepare.js"></script><script src="expenses.js"></script><script src="route.js"></script><script src="ai.js"></script><script src="bigmap.js"></script><script src="shell.js"></script><script src="itinerary.js"></script><script src="pastlog.js"></script><script src="passport.js"></script><script src="logbook.js"></script><script src="cloud.js"></script></body></html>
+</dialog><article id="cv" aria-hidden="true"></article><footer>Deckfin prototype · Private data · Not a certified navigation system</footer><script src="icons.js"></script><script src="theme.js"></script><script src="scene.js"></script><script src="activity.js"></script><script src="atlas.js"></script><script src="gpx.js"></script><script src="sailing.js"></script><script src="events.js"></script><script src="metrics.js"></script><script src="weather.js"></script><script src="card.js"></script><script src="log.js"></script><script src="passage.js"></script><script src="adventures.js"></script><script src="planner.js"></script><script src="exif.js"></script><script src="gallery.js"></script><script src="crew.js"></script><script src="school.js"></script><script src="debrief.js"></script><script src="cinema.js"></script><script src="prepare.js"></script><script src="expenses.js"></script><script src="route.js"></script><script src="ai.js"></script><script src="bigmap.js"></script><script src="shell.js"></script><script src="itinerary.js"></script><script src="pastlog.js"></script><script src="passport.js"></script><script src="logbook.js"></script><script src="cloud.js"></script></body></html>

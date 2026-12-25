@@ -3,11 +3,11 @@ const $=id=>document.getElementById(id);
 // During a release this script can meet the previous page. What that page lacks gets a hidden stand-in, so all else works.
 {
   const box=el('div','');box.hidden=true;
-  for(const [id,tag] of Object.entries({newMemory:'button',editLog:'button',logView:'div',routeEdit:'button',roomScene:'div',legChips:'div',sharedPlans:'section',sharedAhead:'div',expenseAsk:'span',expenseSelfSave:'button',whenLabel:'label',whenNote:'p',ownerNameLabel:'label',authEyebrow:'div',passwordForm:'form',passwordNote:'p',signOutOthers:'button',nowSpeed:'b',nowCourse:'b',nowPoint:'small',nowTime:'b',nowMiles:'b',stripAt:'i',goalTitle:'h3',goalLevel:'select',goalCourseRow:'label',goalCourse:'input',goalNote:'span',goalSource:'a',passageBox:'details',pastMore:'details',groupSingles:'button'}))if(!$(id)){const n=el(tag,'');n.id=id;box.append(n)}
+  for(const [id,tag] of Object.entries({newMemory:'button',editLog:'button',logView:'div',routeEdit:'button',roomScene:'div',legChips:'div',sharedPlans:'section',sharedAhead:'div',expenseAsk:'span',expenseSelfSave:'button',whenLabel:'label',whenNote:'p',ownerNameLabel:'label',authEyebrow:'div',passwordForm:'form',passwordNote:'p',signOutOthers:'button',nowSpeed:'b',nowCourse:'b',nowPoint:'small',nowTime:'b',nowMiles:'b',stripAt:'i',goalTitle:'h3',goalLevel:'select',goalCourseRow:'label',goalCourse:'input',goalNote:'span',goalSource:'a',passageBox:'details',pastMore:'details',groupSingles:'button',roomSchool:'p',moreSchool:'button'}))if(!$(id)){const n=el(tag,'');n.id=id;box.append(n)}
   if($('photoPick')&&!$('photoPick').elements.when){const when=el('select','');when.name='when';when.setAttribute('form','photoPick');box.append(when)}
   if(box.children.length){document.body.append(box);setTimeout(()=>msg('Deckfin was updated. Reload the page to get the new version.'))}
 }
-let invite=new URLSearchParams(location.hash.slice(1)).get('invite'),joining=new URLSearchParams(location.hash.slice(1)).get('join'),newAccount=true, user, trips=[],points=[],current=null,seq=0;
+let invite=new URLSearchParams(location.hash.slice(1)).get('invite'),joining=new URLSearchParams(location.hash.slice(1)).get('join'),schooling=new URLSearchParams(location.hash.slice(1)).get('school'),newAccount=true, user, trips=[],points=[],current=null,seq=0;
 if(invite){history.replaceState(null,'',location.pathname);$('authTitle').textContent='Accept your invitation.';$('authCopy').textContent='Choose your account email and password (at least 12 characters).';$('authButton').textContent='Create account';$('password').autocomplete='new-password'}
 if(joining){
   let asked='';
@@ -27,6 +27,24 @@ if(joining){
     asked=i.owner+' invites you to '+i.trip+'.';$('authTitle').textContent=asked;$('authEyebrow').textContent='Join the trip';
     $('doorArt')?.replaceChildren(Scene.of(i.trip));
   }).catch(e=>{if(!$('auth').hidden&&/invite/.test(e.message))$('authError').textContent='This invitation has expired or was already used. Ask for a new link.'}));
+}
+// A link from a sailing school: the same door, with the name of the school on it.
+if(schooling){
+  let asked='';
+  history.replaceState(null,'',location.pathname);
+  const mode=()=>{
+    $('authTitle').textContent=asked||'Join the school.';
+    $('authCopy').textContent=newAccount?'Choose your account email and password (at least 12 characters).':'Sign in to join the school with your account.';
+    $('authButton').textContent=newAccount?'Create account & join':'Sign in & join';
+    $('password').autocomplete=newAccount?'new-password':'current-password';
+    $('authSwitch').textContent=newAccount?'I already have an account':'I need a new account';
+    $('authError').textContent='';
+  };
+  $('authSwitch').hidden=false;$('authSwitch').onclick=()=>{newAccount=!newAccount;mode()};mode();
+  setTimeout(()=>api('invitation',{invite:schooling}).then(i=>{
+    if(!i?.school||$('auth').hidden)return;
+    asked=i.school+' invites you.';$('authTitle').textContent=asked;$('authEyebrow').textContent='Sailing school';
+  }).catch(e=>{if(!$('auth').hidden&&/invite/.test(e.message))$('authError').textContent='This invitation has expired or was already used. Ask the school for a new link.'}));
 }
 let viewing=null;
 function scoped(name,params={}){
@@ -61,7 +79,7 @@ if($('showPassword'))$('showPassword').onclick=()=>{
 };
 function el(tag,text,cls){let n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n}
 function button(text,fn){let n=el('button',text);n.onclick=()=>Promise.resolve(fn()).catch(msg);return n}
-$('authForm').onsubmit=async e=>{e.preventDefault();$('authError').textContent='';$('authButton').disabled=true;try{const signup=invite||(joining&&newAccount);await api(signup?'register':'login',{email:$('email').value,password:$('password').value,invite:signup?invite||joining:null});$('password').value='';const token=joining;invite=joining=null;if(token&&!signup){user=await api('me');try{await Together.join(token);return}catch(err){await start();msg(err);return}}await start(signup&&!!token)}catch(e){$('authError').textContent=e.message}finally{$('authButton').disabled=false}};
+$('authForm').onsubmit=async e=>{e.preventDefault();$('authError').textContent='';$('authButton').disabled=true;try{const signup=invite||((joining||schooling)&&newAccount);await api(signup?'register':'login',{email:$('email').value,password:$('password').value,invite:signup?invite||joining||schooling:null});$('password').value='';const token=joining,enrolled=!!signup&&!!schooling;invite=joining=null;if(enrolled)schooling=null;if(token&&!signup){user=await api('me');try{await Together.join(token);return}catch(err){await start();msg(err);return}}await start(signup&&!!token);if(enrolled)School.show().catch(msg)}catch(e){$('authError').textContent=e.message}finally{$('authButton').disabled=false}};
 async function start(joined=false){
   user=await api('me');
   const grants=user.sharedBy||[],requested=new URLSearchParams(location.search).get('view');
@@ -89,9 +107,11 @@ async function start(joined=false){
   }
   Passport.restore();
   if(joining){const token=joining;joining=null;Together.offer(token)}
+  if(schooling){const token=schooling;schooling=null;School.offer(token)}
   try{
     await Passage.sync();
     await loadTrips();if(!viewing?.adventure)await loadDevices();
+    School.load(); // Behind the rest: the trips do not wait for it.
     if(!$('admin').hidden)await admin();
     if(viewing&&!viewing.adventure)$('passportTab').hidden=true;
     // Someone who opened the Logbook, Passport or Account while this was reading stays there. A shared view always opens on what was shared.
@@ -984,6 +1004,7 @@ if($('passage'))Passage.mount();
 if($('planDialog'))Planner.mount();
 if($('room')){Together.mount();Debrief.mount();Cinema.mount();Prepare.mount();Expenses.mount();Route.mount();Ai.mount();Itinerary.mount();Gallery.mount()}
 if(archive)$('passportTab').hidden=true;else{Passport.mount();Logbook.mount()}
+School.mount();
 $('localGoals').hidden=!archive;
 if(archive){
   $('auth').hidden=true;$('dashboard').hidden=false;

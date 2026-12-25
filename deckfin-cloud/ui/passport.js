@@ -17,10 +17,11 @@ const Passport=(()=>{
     const all=new Map();
     for(const l of counted(legs)){
       if(!l.boat)continue;
-      const id=l.boat.trim().toLowerCase()+'|'+l.boatModel.trim().toLowerCase(),b=all.get(id)||{name:l.boat,model:l.boatModel,length:l.boatLength,miles:0,voyages:0,cover:null};
-      b.miles+=sailed(l);b.voyages+=once(l);b.cover||=l.adventure?.cover||null;all.set(id,b);
+      const id=l.boat.trim().toLowerCase()+'|'+l.boatModel.trim().toLowerCase(),b=all.get(id)||{name:l.boat,model:l.boatModel,length:l.boatLength,miles:0,voyages:0,cover:null,last:''};
+      b.miles+=sailed(l);b.voyages+=once(l);b.cover||=l.adventure?.cover||null;if(String(l.date||'')>b.last)b.last=String(l.date);all.set(id,b);
     }
-    return [...all.values()].sort((a,b)=>b.miles-a.miles);
+    // The boat sailed last comes first.
+    return [...all.values()].sort((a,b)=>b.last.localeCompare(a.last)||b.miles-a.miles);
   }
   function crew(legs){
     const all=new Map();
@@ -171,20 +172,44 @@ const Passport=(()=>{
     const held=DeckLog.tidalReview(legs.filter(l=>l.past&&!only(l)&&l.aboard&&!l.counts&&l.log?.tidal)
       .map(l=>({...l.log,date:l.date,confirmed:true}))).declared;
     if($('confirmLengths'))$('confirmLengths').hidden=!unknownLengths().length;
+    // A passage counts by its planned distance. One that still lacks it says so, and takes the number right here.
+    const passages=legs.filter(only),waiting=passages.filter(l=>!l.row.planned);
     if($('longPassages')){
-      const list=legs.filter(only),long=list.filter(l=>l.row.miles>65);
-      $('longPassages').textContent=long.length+' passage'+(long.length===1?'':'s')+' over 65 NM logged · '+list.length+(list.length===1?' separate entry':' separate entries');
-      $('passageReview').replaceChildren(...list.map(l=>{
-        const row=el('div','','sidehead'),r=l.row;
-        row.append(el('span',[l.date,l.title,r.miles+' NM logged',r.planned?r.planned+' NM planned':'Plan unverified',r.role,r.overnight?'Overnight':''].filter(Boolean).join(' · ')),button('Review',()=>openPast(l)));
+      const good=passages.filter(l=>l.row.planned>60).length;
+      $('longPassages').textContent=good+' of '+passages.length+(passages.length===1?' logged passage counts':' logged passages count')+(waiting.length?' · '+waiting.length+(waiting.length===1?' waits':' wait')+' for a planned distance':'');
+      $('passageReview').replaceChildren(...passages.map(l=>{
+        const row=el('div','','passageRow'),r=l.row,text=el('div','');
+        text.append(el('strong',[Date.parse(l.date)?span.format(Date.parse(l.date)):l.date,l.title].filter(Boolean).join(' · ')),
+          el('small',[r.miles+' NM logged',r.role,r.overnight?'Overnight':''].filter(Boolean).join(' · ')));
+        row.append(text);
+        if(r.planned)row.append(el('span',r.planned+' NM planned · '+(r.planned>60?'counts':'not over 60 NM, so it does not count'),r.planned>60?'counts':'notYet'));
+        else{
+          const form=el('form','','plannedForm'),input=el('input',''),save=el('button','Save');
+          input.type='number';input.step='any';input.min='0.1';input.max='50000';input.required=true;input.placeholder='Planned NM';input.inputMode='decimal';
+          input.setAttribute('aria-label','Planned NM for '+(l.title||'this passage'));
+          form.append(input,save);
+          form.onsubmit=async e=>{
+            e.preventDefault();save.disabled=true;
+            try{await savePast([{id:l.leg,version:l.version,row:{...r,planned:+input.value}}])}catch(err){msg(err)}finally{save.disabled=false}
+          };
+          row.append(form);
+        }
+        row.append(button('Edit',()=>openPast(l)));
         return row;
       }));
+      // What holds the count back is shown once, not left behind a closed line.
+      if(waiting.length&&!$('passageBox').dataset.shown){$('passageBox').dataset.shown='1';$('passageBox').open=true}
     }
     if($('passportTides'))$('passportTides').textContent=DeckLog.explain(rowsForGoals)+(held?' · Another '+Number(held.toFixed(2))+' tidal NM held for overlapping dates. Review the matching trips below.':'');
     $('passportGoals').replaceChildren(...DeckLog.targets(mine).map(([name,key,max])=>{
       const cell=el('div',''),bar=el('progress','');bar.max=max;bar.value=progress[key];bar.setAttribute('aria-label',name);
       const n=el('b',String(Number(progress[key].toFixed(2)))),left=Math.max(0,max-progress[key]),up=key==='miles'||key==='tidal'?Math.ceil(left):Number(left.toFixed(2));n.append(el('em',' / '+max));
-      cell.append(el('small',name),n,bar,el('span',left>0?up.toLocaleString('en-US')+' to go':'Done','toGo'));return cell;
+      cell.append(el('small',name),n,bar,el('span',left>0?up.toLocaleString('en-US')+' to go':'Done','toGo'));
+      if(key==='passages'&&left>0&&waiting.length){
+        const ask=button(waiting.length+(waiting.length===1?' logged passage waits for its planned distance':' logged passages wait for their planned distance'),()=>{$('passageBox').open=true;$('passageBox').scrollIntoView?.({block:'start',behavior:'smooth'})});
+        ask.className='plain goalAsk';cell.append(ask);
+      }
+      return cell;
     }));
     if(!fitted&&legs.some(l=>l.line.length)){fitMap();fitted=true}
     map();paper(t,progress);
@@ -249,7 +274,35 @@ const Passport=(()=>{
       f.country.append(...codes.sort((a,b)=>a[1].localeCompare(b[1])).map(([c,n])=>new Option(n,c)));
     }
     f.namedItem('name').value=p.place?.name||p.hint;f.island.value=p.place?.island||'';f.country.value=p.place?.country||'';
-    $('removePlace').hidden=!p.place;$('placeMsg').textContent='';$('placeDialog').showModal();f.namedItem('name').focus();
+    $('removePlace').hidden=!p.place;$('placeMsg').textContent='';$('placeDialog').showModal();
+    // Where it is, before what it is called.
+    if($('placeWhere')){
+      placeZoom=13;$('placeWhere').hidden=false;
+      $('placeAt').textContent=p.at.map(v=>v.toFixed(3)+'°').join(', ')+' · '+p.visits.size+(p.visits.size===1?' visit':' visits');
+      $('placeCredit').hidden=!$('passportTiles').checked;drawPlace();
+    }
+    f.namedItem('name').focus({preventScroll:true});
+  }
+  let placeZoom=13;
+  function drawPlace(){
+    const c=$('placeMap');if(!c||!editing||!$('placeDialog').open||!data)return;
+    const {pen:g,w,h}=surface(c);if(!w||!h)return;
+    const [px,py]=proj(...editing.at),scale=256*2**placeZoom,ox=px*scale-w/2,oy=py*scale-h/2;
+    basemap(g,w,h,ox,oy,placeZoom,$('passportTiles').checked,[]);
+    tracks(g,([lat,lon])=>{let [x,y]=proj(lat,lon);x+=Math.round(px-x);return [x*scale-ox,y*scale-oy]});
+    g.beginPath();g.arc(w/2,h/2,13,0,Math.PI*2);g.fillStyle='#ff854c40';g.fill();
+    g.beginPath();g.arc(w/2,h/2,6,0,Math.PI*2);g.fillStyle='#ff854c';g.fill();g.lineWidth=2.5;g.strokeStyle='#fff';g.stroke();
+  }
+  // Every leg the person was aboard, as lines.
+  function tracks(g,at){
+    g.lineJoin=g.lineCap='round';
+    data.legs.forEach((l,i)=>{
+      if(!l.aboard)return;
+      for(const [color,width] of [[casing(),5],[routeColor(i),2.6]]){
+        g.beginPath();for(const part of l.line)part.forEach((p,j)=>{const [x,y]=at(p);if(j)g.lineTo(x,y);else g.moveTo(x,y)});
+        g.strokeStyle=color;g.lineWidth=width;g.stroke();
+      }
+    });
   }
   const guarded=(form,out,fn)=>async e=>{
     e.preventDefault();out.textContent='';form.inert=true;
@@ -266,19 +319,13 @@ const Passport=(()=>{
     zoomTo=Math.max(1,Math.min(14,Math.floor(Math.log2(Math.min((w-70)/Math.max(r-l,1e-6),(h-70)/Math.max(b-t,1e-6))/256))));
   }
   function map(){
+    drawPlace(); // A map picture that arrives late belongs to whichever map is open.
     if(!onPage()||!data)return;
     const {pen:g,w,h}=surface(canvas());if(!w||!h)return;
     const scale=256*2**zoomTo,ox=middle[0]*scale-w/2,oy=middle[1]*scale-h/2,on=$('passportTiles').checked;
     basemap(g,w,h,ox,oy,zoomTo,on,layersOn('passportTiles'));
     const at=([lat,lon])=>{let [x,y]=proj(lat,lon);x+=Math.round(middle[0]-x);return [x*scale-ox,y*scale-oy]};
-    g.lineJoin=g.lineCap='round';
-    data.legs.forEach((l,i)=>{
-      if(!l.aboard)return;
-      for(const [color,width] of [[casing(),5],[routeColor(i),2.6]]){
-        g.beginPath();for(const part of l.line)part.forEach((p,j)=>{const [x,y]=at(p);if(j)g.lineTo(x,y);else g.moveTo(x,y)});
-        g.strokeStyle=color;g.lineWidth=width;g.stroke();
-      }
-    });
+    tracks(g,at);
     g.font='600 12px system-ui';g.textAlign='left';g.textBaseline='middle';
     const used=[];
     for(const p of stops(data.legs,data.places)){
@@ -495,6 +542,7 @@ const Passport=(()=>{
     });
     $('unclaim').onclick=()=>guarded($('claimForm'),$('claimMsg'),async()=>{await send('passport-leg',{leg:claiming.leg,version:claiming.version,aboard:true,log:null,journal:claiming.journal});$('claimDialog').close();offer()})(new Event('click'));
     $('cancelClaim').onclick=()=>$('claimDialog').close();$('cancelPlace').onclick=()=>$('placeDialog').close();
+    if($('placePlus')){$('placePlus').onclick=()=>{placeZoom=Math.min(17,placeZoom+1);drawPlace()};$('placeMinus').onclick=()=>{placeZoom=Math.max(3,placeZoom-1);drawPlace()}}
     $('placeForm').onsubmit=guarded($('placeForm'),$('placeMsg'),async f=>{
       await send('place-save',{place:{id:editing.place?.id||null,lat:editing.at[0],lon:editing.at[1],name:f.namedItem('name').value,island:f.island.value,country:f.country.value}});$('placeDialog').close();
     });
@@ -509,6 +557,6 @@ const Passport=(()=>{
     BigMap.hands(c,{zoom:step,pan(dx,dy){const s=256*2**zoomTo;middle=[middle[0]-dx/s,Math.max(0,Math.min(1,middle[1]-dy/s))];map()}});
     new ResizeObserver(map).observe(c);
   }
-  return {...pure,mount,goal:()=>data?goal():null,data:()=>data,confirmLengths,lengths:()=>unknownLengths(),load,row:historyRow,openPast,savePast,confirmLeg:l=>l.own&&!l.manual?inLogbook(l):openClaim(l),offer,log,logged,rescue,restore,busy,show,hide,map,repaint:redraw,visible:()=>!$('passport').hidden,onMap:onPage};
+  return {...pure,mount,goal:()=>data?goal():null,data:()=>data,confirmLengths,lengths:()=>unknownLengths(),load,row:historyRow,openPast,savePast,confirmLeg:l=>l.own&&!l.manual?inLogbook(l):openClaim(l),offer,log,logged,rescue,restore,busy,show,hide,map,repaint:redraw,visible:()=>!$('passport').hidden,onMap:onPage,placeZoom:()=>placeZoom};
 })();
 if(typeof module!=='undefined')module.exports=Passport;

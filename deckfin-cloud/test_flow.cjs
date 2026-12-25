@@ -337,7 +337,7 @@ run('import, mark, share and keep',async({base,page})=>{
   await until('passage only',()=>/Passage only/.test(ana.text('history')));
   assert.equal(ana.text('logbookTotals'),totals);
   const trip=[...ana.$('history').querySelectorAll('.tripCard')].find(n=>/Split – Vis/.test(n.textContent));assert.match(trip.textContent,/Port A.*Passage only/,'A passage sits inside its trip');
-  ana.$('passportTab').click();await until('long passages',()=>/1 passage/.test(ana.text('longPassages')));
+  ana.$('passportTab').click();await until('long passages',()=>/1 of 1 logged passage counts/.test(ana.text('longPassages')));
   assert.match(ana.text('cv'),/Split – Vis/);
   await new Promise(r=>setTimeout(r,600));
 });

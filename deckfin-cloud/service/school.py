@@ -197,7 +197,11 @@ def invite(app, c, u, data):
         raise Refused(409, 'Up to 500 people fit in a school')
     raw = app.token()
     c.execute('INSERT INTO school_links(hash,id,school,name,roles,issuer,expires) VALUES(?,?,?,?,?,?,?)', (app.digest(raw), str(uuid.uuid4()), mine['school'], name, ','.join(roles), u['id'], now + LINK_SECONDS))
-    return {'link': app.ORIGIN + app.BASE + '#school=' + raw, **view(c, u)}
+    # As with a trip: only a link from the administrator of Deckfin may also open a new account.
+    opens = u['role'] == 'admin'
+    if opens:
+        c.execute("INSERT INTO invites(hash,role,expires,used) VALUES(?,'member',?,0)", (app.digest(raw), now + LINK_SECONDS))
+    return {'link': app.ORIGIN + app.BASE + '#school=' + raw, 'opens': opens, **view(c, u)}
 
 
 def uninvite(app, c, u, data):
@@ -205,8 +209,35 @@ def uninvite(app, c, u, data):
     mine = admin_of(c, u, data['school'])
     if not isinstance(data['link'], str):
         raise ValueError()
+    c.execute('UPDATE invites SET used=1 WHERE hash IN (SELECT hash FROM school_links WHERE school=? AND id=?)', (mine['school'], data['link']))
     c.execute('UPDATE school_links SET used=1 WHERE school=? AND id=?', (mine['school'], data['link']))
     return view(c, u)
+
+
+def waiting(c, key):
+    """A link that still works: unused, in time, from someone who still runs the school."""
+    link = c.execute('SELECT l.* FROM school_links l JOIN users i ON i.id=l.issuer WHERE l.hash=? AND l.used=0 AND l.expires>? AND i.active=1', (key, int(time.time()))).fetchone()
+    issuer = link and c.execute('SELECT roles FROM school_members WHERE school=? AND uid=?', (link['school'], link['issuer'])).fetchone()
+    return link if issuer and 'admin' in split(issuer['roles']) else None
+
+
+def invitation(c, token):
+    """Which school invites, for someone holding an unused link. Nothing else about the school."""
+    link = waiting(c, adventures.digest(token)) if isinstance(token, str) and token else None
+    if not link:
+        raise Refused(403, 'Expired or invalid invite')
+    return {'school': c.execute('SELECT name FROM schools WHERE id=?', (link['school'],)).fetchone()['name']}
+
+
+def enrol(c, key, uid):
+    """Use the link up and put the account in its school. Returns the school, or None for another kind of link."""
+    link = waiting(c, key)
+    if not link:
+        return None
+    c.execute('UPDATE school_links SET used=1 WHERE hash=?', (key,))
+    c.execute('UPDATE invites SET used=1 WHERE hash=?', (key,))
+    c.execute('INSERT INTO school_members(id,school,uid,name,roles,joined) VALUES(?,?,?,?,?,?)', (str(uuid.uuid4()), link['school'], uid, link['name'], link['roles'], int(time.time())))
+    return link['school']
 
 
 def join(app, c, u, data):
@@ -214,15 +245,12 @@ def join(app, c, u, data):
     if not app.rate('school-join:' + str(u['id']), 20, 300):
         raise Refused(429, 'Try again later')
     raw = data.get('invite')
-    link = c.execute('SELECT l.* FROM school_links l JOIN users i ON i.id=l.issuer WHERE l.hash=? AND l.used=0 AND l.expires>? AND i.active=1', (app.digest(raw), int(time.time()))).fetchone() if isinstance(raw, str) and raw else None
-    # Whoever issued it must still run the school.
-    issuer = link and c.execute('SELECT roles FROM school_members WHERE school=? AND uid=?', (link['school'], link['issuer'])).fetchone()
-    if not link or not issuer or 'admin' not in split(issuer['roles']):
+    link = waiting(c, app.digest(raw)) if isinstance(raw, str) and raw else None
+    if not link:
         raise Refused(403, 'Expired or invalid invite')
     if c.execute('SELECT 1 FROM school_members WHERE school=? AND uid=?', (link['school'], u['id'])).fetchone():
         raise Refused(409, 'You are already in this school')
-    c.execute('UPDATE school_links SET used=1 WHERE hash=?', (link['hash'],))
-    c.execute('INSERT INTO school_members(id,school,uid,name,roles,joined) VALUES(?,?,?,?,?,?)', (str(uuid.uuid4()), link['school'], u['id'], link['name'], link['roles'], int(time.time())))
+    enrol(c, link['hash'], u['id'])
     found = view(c, u)
     found['schools'].sort(key=lambda s: s['id'] != link['school'])
     return found

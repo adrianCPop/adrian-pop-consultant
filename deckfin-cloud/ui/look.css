@@ -148,7 +148,7 @@ progress,#passportGoals progress,.mate progress{appearance:none;-webkit-appearan
 .cinemaNumbers b{font:700 26px/1.1 var(--display);font-variant-numeric:tabular-nums}#cinema .cinemaNumbers small{color:#b9cdd2}
 
 /* Dialogs come up from the bottom on a phone */
-.sheet,#planDialog,#accessDialog,#photoDialog,#crewDialog{border:0;border-radius:22px;background:var(--bg);padding:20px 18px 22px;box-shadow:0 30px 80px #0006;color:var(--text)}.sheet::backdrop,:is(#planDialog,#accessDialog,#photoDialog,#crewDialog,#photoView)::backdrop{background:var(--shade)}
+.sheet,#planDialog,#accessDialog,#schoolDialog,#photoDialog,#crewDialog{border:0;border-radius:22px;background:var(--bg);padding:20px 18px 22px;box-shadow:0 30px 80px #0006;color:var(--text)}.sheet::backdrop,:is(#planDialog,#accessDialog,#schoolDialog,#photoDialog,#crewDialog,#photoView)::backdrop{background:var(--shade)}
 dialog>.sidehead{flex-wrap:nowrap;align-items:flex-start;margin-bottom:10px}dialog>.sidehead h2,#planDialog h2,dialog h2{font:800 27px/1.08 var(--display);letter-spacing:0}dialog>.sidehead>button:last-child{width:44px;height:44px;padding:0;border-radius:50%;flex:none}
 .choice{border:0;border-radius:14px;background:var(--panel);justify-content:stretch;justify-items:start;padding:13px 16px}.choice strong{font-weight:600;font-size:17px}.choice small{font-size:14px}
 #prepareItems{max-height:none;background:none}.prepareLine{padding:11px 0}.prepareLine>div span{font-size:17px}.prepareLine input{width:24px;height:24px}.prepareLine small{font-size:14px}
@@ -195,7 +195,7 @@ dialog>.sidehead{flex-wrap:nowrap;align-items:flex-start;margin-bottom:10px}dial
 @media(max-width:700px){
   #viewTabs{background:var(--panel);backdrop-filter:none;-webkit-backdrop-filter:none;padding-top:3px}#viewTabs button,#viewTabs button[aria-pressed=true]{font-size:13px;box-shadow:none;min-height:54px;background:none}.tabIcon{width:24px;height:24px}#viewTabs button[aria-pressed=true] .tabIcon{stroke-width:2.4}
   #message{bottom:calc(76px + env(safe-area-inset-bottom))}
-  .sheet,#planDialog,#accessDialog,#photoDialog,#crewDialog,#photoView{width:100vw!important;max-width:none;margin:auto 0 0;border-radius:22px 22px 0 0;max-height:90dvh;overflow-y:auto;padding-bottom:calc(22px + env(safe-area-inset-bottom))}#photoView{padding:0}
+  .sheet,#planDialog,#accessDialog,#schoolDialog,#photoDialog,#crewDialog,#photoView{width:100vw!important;max-width:none;margin:auto 0 0;border-radius:22px 22px 0 0;max-height:90dvh;overflow-y:auto;padding-bottom:calc(22px + env(safe-area-inset-bottom))}#photoView{padding:0}
   dialog[open]{animation:rise .24s cubic-bezier(.2,.8,.2,1)}@keyframes rise{from{transform:translateY(40px)}}
   #passportWorld{margin-inline:calc(-1*var(--pad));border-radius:0;height:270px}.auth{margin:0 calc(-1*var(--pad));border-radius:0;box-shadow:none;background:none}body:has(#auth:not([hidden])) header{position:absolute;z-index:2;inset:0 0 auto}body:has(#auth:not([hidden])) main{padding-top:0}body:has(#auth:not([hidden])) .brand,body:has(#auth:not([hidden])) .brand span{color:#fff}.doorBox{background:var(--bg)}
   .menu>div{left:auto;right:0}#addAny,#addLog{width:46px;height:46px;border-radius:50%;padding:0;font-size:0;min-width:0}#addAny .icon,#addLog .icon{width:24px;height:24px;margin:0!important}
@@ -231,3 +231,53 @@ details.explain{margin:14px 0 0}details.explain>summary{font-size:14px;font-weig
 .state{font-size:12px}
 /* Lab tools sit behind one line of the Account page. */
 #nav .labs{margin-top:0}#nav .labs a{display:block;background:none;border:0;border-top:1px solid var(--border);border-radius:0;margin:0;padding:12px 0;min-height:0}#nav .labs a small{display:block;font-weight:400;color:var(--muted)}
+
+/* A long passage: what it waits for, and the planned distance given in place. */
+.passageRow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px 12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--border)}
+.passageRow strong,.passageRow small{display:block}.passageRow small{color:var(--muted)}
+.passageRow .counts{color:var(--teal);font-weight:600}.passageRow .notYet{color:var(--muted)}
+.plannedForm{display:flex;gap:8px;align-items:center}
+.plannedForm input{width:128px;min-height:44px;padding:8px 10px;font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--border);border-radius:10px}
+#passportGoals .goalAsk{text-align:left;line-height:1.3;white-space:normal}
+@media(max-width:700px){.passageRow{grid-template-columns:minmax(0,1fr) auto}.passageRow>div{grid-column:1/-1}}
+/* Where a place is, in the form that names it. */
+.placeFrame{position:relative;border-radius:12px;overflow:hidden;border:1px solid var(--border)}
+#placeMap{display:block;width:100%;height:240px}
+.placeFrame .tools{top:8px;right:8px}
+#placeWhere .hint{margin:8px 0 0}
+/* Sailing school */
+#schoolPage{max-width:820px;margin:auto}
+.schoolHead{display:flex;justify-content:space-between;align-items:end;gap:16px;flex-wrap:wrap}
+#schoolRole{margin:4px 0 0}
+#schoolPickLabel{display:grid;gap:4px;font-size:13px;color:var(--muted)}#schoolPickLabel[hidden]{display:none}
+#schoolPick{min-height:44px;font:inherit;padding:8px 10px}
+#schoolTabs{margin:16px 0 4px}#schoolTabs button{min-height:44px}
+#schoolMsg:empty{display:none}
+#schoolBody h2{font:800 22px/1.15 var(--display);margin:24px 0 10px}
+#schoolBody>.actions{margin:14px 0}
+.schoolTrip{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:14px 16px;margin-bottom:10px}
+.schoolTrip p{margin:4px 0 0}
+.schoolTripHead{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.schoolTripHead strong{font-size:17px;overflow-wrap:anywhere}
+.schoolWhen{flex:none;font-size:13px;font-weight:600;color:var(--teal)}
+.schoolTrip .actions{margin-top:10px}
+.schoolCount{color:var(--muted);font-size:14px;margin:6px 0}
+.schoolNote{margin:22px 0 0;padding:12px 14px;border-radius:12px;background:var(--raise);color:var(--muted);font-size:14px;line-height:1.5}
+.schoolList{list-style:none;margin:12px 0;padding:0;background:var(--panel);border:1px solid var(--border);border-radius:14px;overflow:hidden}
+.schoolList li{display:flex;align-items:center;gap:12px;padding:12px 14px;border-top:1px solid var(--border)}
+.schoolList li:first-child{border-top:0}
+.schoolList li>div{flex:1;min-width:0}
+.schoolList strong,.schoolList small{display:block;overflow-wrap:anywhere}.schoolList small{color:var(--muted)}
+.schoolFoot{margin-top:24px}
+.schoolMark{margin:6px 0 0;font-size:14px;font-weight:600;color:var(--teal)}.schoolMark[hidden]{display:none}
+#schoolDialog{width:min(520px,94vw);max-height:90dvh;overflow-y:auto;overflow-wrap:anywhere}
+#schoolDialogBody,#schoolDialogBody form{display:grid;gap:12px}
+#schoolDialogBody p{margin:0;line-height:1.5}
+#schoolDialogBody label{display:grid;gap:5px;font-size:13px}#schoolDialogBody label[hidden]{display:none}
+#schoolDialogBody :is(input:not([type=checkbox]),select){width:100%;min-width:0;min-height:44px;padding:10px;font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--border);border-radius:10px}
+.schoolRoles{border:1px solid var(--border);border-radius:12px;padding:8px 14px 12px;margin:0;display:grid;gap:2px}
+.schoolRoles legend{font-size:13px;color:var(--muted);padding:0 4px}
+#schoolDialogBody .schoolRoles label{display:flex;align-items:center;gap:10px;min-height:44px;font-size:16px}
+.schoolRoles input{width:20px;height:20px}.schoolRoles small{color:var(--muted);line-height:1.45}
+.schoolLead{font-weight:700;font-size:17px}
+#schoolDialogMsg{color:var(--warm);margin:10px 0 0}#schoolDialogMsg:empty{display:none}

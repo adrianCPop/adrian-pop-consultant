@@ -2852,6 +2852,323 @@ const Together=(()=>{
 
 ;
 'use strict';
+// A sailing school: its people, and the trips its staff gave to it.
+// A school is a link between accounts. Nothing here reads a personal logbook, and the server decides what each role sees.
+const School=(()=>{
+  let data=null,at=null,tab='today',room=null;
+  const NAMES={admin:'Admin',instructor:'Instructor',student:'Student'},ROLES=Object.keys(NAMES);
+  const day=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}),short=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',timeZone:'UTC'}),month=new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'UTC'});
+  // The page before this release has no school in it: then every door here stays shut.
+  const ready=()=>!!$('schoolPage')&&!!$('schoolTab')&&!!$('schoolDialog');
+  const school=()=>data?.schools.find(s=>s.id===at)||data?.schools[0]||null;
+  const staff=s=>s.roles.some(r=>r!=='student');
+  const roles=list=>list.map(r=>NAMES[r]).join(', ');
+  const now=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+  const last=t=>t.end||t.start;
+  const visible=()=>ready()&&!$('schoolPage').hidden;
+  function hide(){if(ready())$('schoolPage').hidden=true}
+
+  function take(next){
+    data={schools:next.schools,create:next.create};
+    if(!data.schools.some(s=>s.id===at))at=data.schools[0]?.id||null;
+    $('schoolTab').hidden=!data.schools.length||!!viewing;
+    if($('schoolNew'))$('schoolNew').hidden=!data.create;
+    mark();
+    if(!visible())return;
+    if(school())draw();else Shell.home().catch(msg);
+  }
+  const send=async(name,body)=>{const next=await api(name,{account:user.email,...body});take(next);return next};
+  // Someone looking at another account, or at the offline copy, has no school here. A server from before this release answers 404: stay quiet.
+  async function load(){
+    if(!ready()||viewing||archive)return;
+    try{take(await api('schools'))}catch{}
+  }
+  async function show(id,name){
+    if(!ready())return;
+    if(!data)await load();
+    if(id&&data?.schools.some(s=>s.id===id))at=id;
+    if(!school())return Shell.home();
+    if(name)tab=name;
+    Shell.leave();Passport.hide();stop();views.hidden=$('replayView').hidden=true;$('schoolPage').hidden=false;
+    draw();Shell.sync();
+    // Someone else may have added a trip or a person since.
+    load();
+  }
+
+  // Dialog ----------------------------------------------------------------------
+  function dialog(title,nodes,over='Sailing school'){
+    $('schoolDialogOver').textContent=over;$('schoolDialogTitle').textContent=title;$('schoolDialogMsg').textContent='';
+    $('schoolDialogBody').replaceChildren(...nodes);
+    if(!$('schoolDialog').open)$('schoolDialog').showModal();
+  }
+  const close=()=>{if($('schoolDialog').open)$('schoolDialog').close()};
+  // A press that asks the server: one at a time, and a refusal is said inside the dialog.
+  function act(text,fn,cls){
+    const b=el('button',text,cls);b.type='button';
+    b.onclick=async()=>{
+      b.disabled=true;$('schoolDialogMsg').textContent='';
+      try{await fn()}catch(e){$('schoolDialogMsg').textContent=e.message}finally{b.disabled=false}
+    };
+    return b;
+  }
+  const row=(...nodes)=>{const n=el('div','','actions');n.append(...nodes);return n};
+  const field=(text,input)=>{const l=el('label',text);l.append(input);return l};
+  function boxes(chosen){
+    const set=el('fieldset','','schoolRoles');set.append(el('legend','Roles'));
+    for(const r of ROLES){
+      const l=el('label',''),b=el('input','');b.type='checkbox';b.name='role';b.value=r;b.checked=chosen.includes(r);
+      l.append(b,el('span',NAMES[r]));set.append(l);
+    }
+    set.append(el('small',"An admin runs the school and its people. An instructor adds trips. A student sees the school trips they are on."));
+    return set;
+  }
+  const ticked=set=>[...set.querySelectorAll('input:checked')].map(b=>b.value);
+  function need(list){if(!list.length)throw Error('Keep at least one role.');return list}
+
+  // Trips -----------------------------------------------------------------------
+  function span(t){
+    if(!t.start)return 'Dates open';
+    const a=Date.parse(t.start),b=Date.parse(last(t));
+    return t.start===last(t)?day.format(a):short.format(a)+' to '+day.format(b);
+  }
+  function when(t){
+    const today=now();
+    if(!t.start)return 'Dates open';
+    if(t.start>today){const d=Math.round((Date.parse(t.start)-Date.parse(today))/864e5);return d===1?'Tomorrow':'In '+d+' days'}
+    if(last(t)>=today)return 'Under way';
+    return t.planned?'Ended':'Sailed';
+  }
+  function open(t){
+    if(t.mine)return Shell.trip(t.id);
+    location.assign(location.pathname+'?view='+encodeURIComponent(Together.viewKey(t)));
+  }
+  function card(s,t){
+    const box=el('article','','schoolTrip'),head=el('div','','schoolTripHead'),admin=s.roles.includes('admin');
+    head.append(el('strong',t.name||'Trip without a name'),el('span',when(t),'schoolWhen'));
+    const route=[t.from,t.to].filter(Boolean).join(' to '),lead=t.lead.length?'led by '+t.lead.join(' and '):'';
+    box.append(head,el('p',[span(t),route].filter(Boolean).join(' · ')),
+      el('p',[t.boat,lead,t.people?t.people+' aboard':''].filter(Boolean).join(' · ')||'No boat or crew yet','hint'));
+    const acts=row();
+    if(t.open)acts.append(button('Open the trip',()=>open(t)));
+    if(t.mine&&t.planned)acts.append(button('Take back',()=>takeBack(s,t)));
+    else if(admin&&!t.mine&&t.planned)acts.append(button('Take off the season',()=>takeOff(s,t)));
+    if(acts.children.length)box.append(acts);
+    if(!t.open&&staff(s))box.append(el('p','To open it, ask '+(t.by||'its skipper')+' for an invitation to the trip.','hint'));
+    return box;
+  }
+  function adder(s){
+    const b=button('Add a trip to the school',()=>pick(s));b.className='primary';b.dataset.icon='plus';
+    return row(b);
+  }
+  function todayPage(s){
+    const today=now(),out=s.trips.filter(t=>t.start&&t.start<=today&&last(t)>=today),next=s.trips.filter(t=>!t.start||t.start>today).slice(0,3),nodes=[];
+    nodes.push(el('h2','At sea now'));
+    if(out.length)nodes.push(...out.map(t=>card(s,t)));else nodes.push(el('p','No school trip is at sea today.','hint'));
+    nodes.push(el('h2','Coming up'));
+    if(next.length)nodes.push(...next.map(t=>card(s,t)));
+    else nodes.push(el('p',staff(s)?'Nothing is planned yet. Plan a trip as you always do, then add it to the school.':'No school trip is planned for you yet.','hint'));
+    if(staff(s)){
+      const count=r=>s.people.filter(p=>p.roles.includes(r)).length,many=(n,word)=>n+' '+word+(n===1?'':'s');
+      nodes.push(adder(s),el('p',[many(s.people.length,'person').replace('persons','people'),many(count('instructor'),'instructor'),many(count('student'),'student'),many(s.trips.length,'trip')].join(' · '),'schoolCount'));
+    }
+    nodes.push(el('p',staff(s)
+      ?'The school sees only the trips given to it. Personal trips and logbooks stay with each person.'
+      :'Your logbook is yours. The school sees only the school trips you are on. If you leave, all of it stays with you.','schoolNote'));
+    return nodes;
+  }
+  function seasonPage(s){
+    const today=now(),ahead=s.trips.filter(t=>!t.start||last(t)>=today),past=s.trips.filter(t=>t.start&&last(t)<today).reverse(),nodes=[];
+    if(staff(s))nodes.push(adder(s));
+    let title='';
+    for(const t of ahead){
+      const name=t.start?month.format(Date.parse(t.start)):'Dates open';
+      if(name!==title){title=name;nodes.push(el('h2',name))}
+      nodes.push(card(s,t));
+    }
+    if(past.length)nodes.push(el('h2','Sailed'),...past.map(t=>card(s,t)));
+    if(!s.trips.length)nodes.push(el('p',staff(s)?'The season is empty. A trip comes here when its skipper adds it to the school, before it leaves.':'You are on no school trip yet.','hint'));
+    return nodes;
+  }
+
+  // Giving a trip to the school, and taking it back --------------------------------
+  const startOf=r=>r.planned?.start??r.start??'';
+  const leftAlready=r=>{const a=startOf(r);return !!a&&a<=now()};
+  // Before anything is shared: say who will see it, and what stays with the crew.
+  function give(r,can,chosen){
+    const select=el('select','');select.append(...can.map(s=>new Option(s.name,s.id)));select.value=(chosen||can[0]).id;
+    const who=el('p',''),what=el('p','');
+    const say=()=>{
+      const s=can.find(x=>x.id===select.value),names=s.people.filter(p=>p.roles.some(x=>x!=='student')).map(p=>p.name);
+      what.textContent=s.name+' will see this trip in its season: the name, the dates, the route, the boat, who leads it and how many are aboard.';
+      who.textContent='Who will see it: '+names.join(', ')+', and the students who are on this trip.';
+    };
+    select.onchange=say;say();
+    const pickRow=field('School',select);pickRow.hidden=can.length<2;
+    dialog('Make it a school trip?',[el('p',r.name,'schoolLead'),pickRow,what,who,
+      el('p','Notes, photos, costs and each logbook stay with the crew of the trip.'),
+      el('p','You can do this only before departure. Until the trip leaves, you can take it back.','hint'),
+      row(act('Add to the school',async()=>{at=select.value;await send('school-trip',{school:select.value,id:r.id,on:true});close();msg('Added to '+can.find(x=>x.id===select.value).name+'.')},'primary'),act('Keep it personal',close))]);
+  }
+  function takeBack(s,t){
+    dialog('Take this trip back?',[el('p',t.name,'schoolLead'),el('p','It leaves the season of '+s.name+' and is a personal trip again. Nothing in the trip changes.'),
+      row(act('Take it back',async()=>{await send('school-trip',{school:s.id,id:t.id,on:false});close();msg('The trip is personal again.')},'primary'),act('Keep it in the school',close))]);
+  }
+  function takeOff(s,t){
+    dialog('Take this trip off the season?',[el('p',t.name,'schoolLead'),el('p','It stays with '+(t.by||'its skipper')+' as a personal trip. Nothing in the trip changes.'),
+      row(act('Take it off',async()=>{await send('school-untrip',{school:s.id,host:t.owner,id:t.id});close()},'primary'),act('Keep it',close))]);
+  }
+  // From the school: the person's own plans that have not left yet.
+  function pick(s){
+    const taken=new Set(data.schools.flatMap(x=>x.trips.filter(t=>t.mine).map(t=>t.id)));
+    const plans=Planner.list().filter(p=>!taken.has(p.id)&&!leftAlready(p.row)),list=el('ul','','schoolList');
+    for(const p of plans){
+      const line=el('li',''),text=el('div','');
+      text.append(el('strong',p.row.name),el('small',span(p.row)));
+      line.append(text,button('Add',()=>give({id:p.id,name:p.row.name,start:p.row.start},[s])));list.append(line);
+    }
+    dialog('Add a trip to the school',[plans.length?list:el('p','You have no planned trip that has not left yet.','hint'),
+      el('p','A trip joins the school before it leaves. Plan it as you always do; it stays yours, with your crew.','hint'),
+      row(act('Plan a new trip',()=>{close();Planner.open()}),act('Close',close))],s.name);
+  }
+  // On the page of a trip: whose it is, and the way in or out for its owner.
+  function mark(){
+    const sign=$('roomSchool'),more=$('moreSchool');if(!sign||!more)return;
+    const r=room,owner=viewing?.adventure?viewing.id:null;
+    const found=r&&data?data.schools.find(s=>s.trips.some(t=>t.id===r.id&&(owner===null?t.mine:t.owner===owner))):null;
+    sign.hidden=!found;if(found)sign.textContent='School trip · '+found.name;
+    const ahead=!!r&&r.access==='owner'&&!viewing&&!!r.planned&&!r.legs.length&&!r.manual.length&&!leftAlready(r),can=(data?.schools||[]).filter(staff);
+    more.hidden=!(ahead&&(found||can.length));
+    if(more.hidden)return;
+    more.textContent=found?'Take back from '+found.name:'Add to '+(can.length===1?can[0].name:'a school');
+    more.onclick=()=>found?takeBack(found,r):give(r,can);
+  }
+
+  // People ----------------------------------------------------------------------
+  function peoplePage(s){
+    const admin=s.roles.includes('admin'),nodes=[],list=el('ul','','schoolList');
+    if(admin){const b=button('Invite a person',()=>invite(s));b.className='primary';b.dataset.icon='plus';nodes.push(row(b))}
+    for(const p of s.people){
+      const line=el('li',''),face=el('span',p.name.trim().split(/\s+/).map(w=>Array.from(w)[0]).slice(0,2).join('').toUpperCase(),'crewFace'),text=el('div','');
+      face.setAttribute('aria-hidden','true');
+      text.append(el('strong',p.name+(p.me?' · you':'')),el('small',[roles(p.roles),p.email,p.active===false?'account disabled':''].filter(Boolean).join(' · ')));
+      line.append(face,text);
+      if(admin)line.append(button('Change',()=>person(s,p)));
+      list.append(line);
+    }
+    nodes.push(list);
+    if(!staff(s))nodes.push(el('p','You see who runs the school and who teaches. Other students are not listed.','hint'));
+    if(admin&&s.links.length){
+      const waiting=el('ul','','schoolList');
+      for(const x of s.links){
+        const line=el('li',''),text=el('div','');
+        text.append(el('strong',x.name),el('small',roles(x.roles)+' · link not opened yet · works until '+day.format(x.expires*1000)));
+        line.append(text,button('Cancel',()=>send('school-uninvite',{school:s.id,link:x.id})));waiting.append(line);
+      }
+      nodes.push(el('h2','Invited'),waiting);
+    }
+    const foot=row();foot.classList.add('schoolFoot');
+    if(admin)foot.append(button('Rename the school',()=>rename(s)));
+    foot.append(button('Leave the school',()=>leave(s)));
+    nodes.push(foot);
+    return nodes;
+  }
+  function invite(s){
+    const form=el('form',''),name=el('input',''),set=boxes(['student']),go=el('button','Create the link','primary');
+    name.name='name';name.maxLength=100;name.required=true;name.autocomplete='off';
+    form.append(field('Name',name),set,row(go));
+    form.onsubmit=async e=>{
+      e.preventDefault();go.disabled=true;$('schoolDialogMsg').textContent='';
+      try{
+        const made=await send('school-invite',{school:s.id,name:name.value.trim(),roles:need(ticked(set))});
+        link(s,name.value.trim(),made);
+      }catch(err){$('schoolDialogMsg').textContent=err.message}finally{go.disabled=false}
+    };
+    dialog('Invite a person',[el('p','You get a link to send. The person joins with it, under the name and roles you give here.','hint'),form],s.name);
+    name.focus();
+  }
+  function link(s,name,made){
+    const out=el('input','');out.readOnly=true;out.value=made.link;out.setAttribute('aria-label','Invitation link for '+name);
+    const copy=el('button','Copy link','primary');copy.type='button';
+    copy.onclick=async()=>{
+      try{await navigator.clipboard.writeText(made.link);Icon.on(copy,'check','Copied')}
+      catch{out.select();copy.textContent='Copy the selected link'}
+    };
+    const acts=row(copy);
+    if(navigator.share){
+      const share=el('button','Share');share.type='button';
+      share.onclick=()=>navigator.share({title:'Deckfin · '+s.name,text:'Join '+s.name+' on Deckfin.',url:made.link}).catch(()=>{});
+      acts.append(share);
+    }
+    acts.append(act('Done',close));
+    dialog('Link for '+name,[out,acts,
+      el('p',made.opens?'Works once, for 7 days. They can create an account or use the one they have.':'Works once, for 7 days. They need a Deckfin account.','hint')],s.name);
+    copy.focus({preventScroll:true});
+  }
+  function person(s,p){
+    const set=boxes(p.roles),gone=act('Remove from the school',async()=>{
+      if(!gone.dataset.sure){gone.dataset.sure='1';gone.textContent='Yes, remove '+p.name;return}
+      await send('school-remove',{school:s.id,member:p.id});close();
+    });
+    dialog(p.name,[set,row(act('Save',async()=>{await send('school-roles',{school:s.id,member:p.id,roles:need(ticked(set))});close()},'primary'),act('Cancel',close)),
+      el('p','Removing someone ends the link to the school. Their logbook, miles and photos stay theirs.','hint'),row(gone)],s.name);
+  }
+  function rename(s){
+    const name=el('input','');name.maxLength=80;name.value=s.name;
+    dialog('Rename the school',[field('Name',name),row(act('Save',async()=>{await send('school-rename',{school:s.id,name:name.value.trim()});close()},'primary'),act('Cancel',close))]);
+    name.focus();
+  }
+  function leave(s){
+    dialog('Leave '+s.name+'?',[el('p','Your logbook, miles, photos and skills stay yours.'),
+      el('p','Trips you planned that have not left become personal again. Trips already sailed with the school stay in its season.','hint'),
+      row(act('Leave the school',async()=>{await send('school-leave',{school:s.id});close();msg('You left '+s.name+'.')},'primary'),act('Stay',close))]);
+  }
+  function create(){
+    const form=el('form',''),name=el('input',''),me=el('input',''),go=el('button','Create the school','primary');
+    name.maxLength=80;name.required=true;name.autocomplete='off';me.maxLength=100;me.required=true;me.autocomplete='name';
+    form.append(field('Name of the school',name),field('Your name, as the school will see it',me),row(go));
+    form.onsubmit=async e=>{
+      e.preventDefault();go.disabled=true;$('schoolDialogMsg').textContent='';
+      try{const made=await send('school-create',{name:name.value.trim(),me:me.value.trim()});close();await show(made.schools[0].id,'people')}
+      catch(err){$('schoolDialogMsg').textContent=err.message}finally{go.disabled=false}
+    };
+    dialog('Create a school',[el('p','You become its first admin. Then invite instructors and students from People.','hint'),form]);
+    name.focus();
+  }
+  // Someone signed in opens a link from a school: ask before their name goes anywhere.
+  async function offer(token){
+    if(!ready())return;
+    let asked;
+    try{asked=await api('invitation',{invite:token})}catch{msg(Error('This invitation has expired or was already used. Ask the school for a new link.'));return}
+    if(!asked?.school)return;
+    dialog('Join '+asked.school+'?',[el('p','The school will see your name and the school trips you are on.'),
+      el('p','Your logbook, your own trips and your photos stay yours. You can leave at any time.','hint'),
+      row(act('Join as '+user.email,async()=>{
+        const made=await send('school-join',{invite:token});close();
+        if(viewing)msg('You joined '+asked.school+'. Open your own account to see it.');else await show(made.schools[0].id,'today');
+      },'primary'),act('Not now',close))]);
+  }
+
+  function draw(){
+    const s=school();if(!s)return;
+    $('schoolName').textContent=s.name;$('schoolRole').textContent='Your role here: '+roles(s.roles);
+    const pickSchool=$('schoolPick');$('schoolPickLabel').hidden=data.schools.length<2;
+    pickSchool.replaceChildren(...data.schools.map(x=>new Option(x.name,x.id)));pickSchool.value=s.id;
+    for(const b of $('schoolTabs').children)b.setAttribute('aria-pressed',String(b.dataset.school===tab));
+    $('schoolBody').replaceChildren(...({today:todayPage,season:seasonPage,people:peoplePage})[tab](s));
+  }
+  function mount(){
+    if(!ready())return;
+    $('schoolTab').onclick=()=>show().catch(msg);
+    for(const b of $('schoolTabs').children)b.onclick=()=>{tab=b.dataset.school;draw()};
+    $('schoolPick').onchange=()=>{at=$('schoolPick').value;draw();Shell.sync()};
+    $('schoolDialogClose').onclick=close;
+    if($('schoolCreate'))$('schoolCreate').onclick=create;
+  }
+  return {mount,load,show,hide,visible,offer,at:()=>at,room:r=>{room=r;mark()}};
+})();
+
+;
+'use strict';
 // Debrief markers on one voyage. The adventure owner places them, the crew follows them.
 const Debrief=(()=>{
   let editing=null,at=null,spots=[];
@@ -4084,20 +4401,20 @@ const Shell=(()=>{
   // Someone's whole account and the offline archive have no shared room: a map and a list of legs instead.
   const plain=()=>!!archive||!!viewing&&!viewing.adventure;
   const tripId=()=>viewing?.adventure||$('tripFilter')?.value||'';
-  const page=()=>settings?'settings':Passport.visible()?($('logbookPage').hidden?'passport':'logbook'):!$('replayView').hidden?'leg':tripId()?'trip':'trips';
+  const page=()=>settings?'settings':School.visible()?'school':Passport.visible()?($('logbookPage').hidden?'passport':'logbook'):!$('replayView').hidden?'leg':tripId()?'trip':'trips';
 
   // One attribute decides what is on screen. The browser's Back button follows the same steps.
   function sync(quiet=false){
     const now=page(),root=$('dashboard');
     root.dataset.page=now;root.toggleAttribute('data-plain',plain());root.toggleAttribute('data-offline',!!archive);
     $('settingsPage').hidden=now!=='settings';
-    for(const [id,on] of [['overviewTab',['trips','trip','leg']],['logbookTab',['logbook']],['passportTab',['passport']],['accountTab',['settings']]])$(id).setAttribute('aria-pressed',String(on.includes(now)));
+    for(const [id,on] of [['overviewTab',['trips','trip','leg']],['logbookTab',['logbook']],['passportTab',['passport']],['schoolTab',['school']],['accountTab',['settings']]])$(id)?.setAttribute('aria-pressed',String(on.includes(now)));
     const group=now==='leg'&&current&&!viewing?Passage.groupOf(current):null;
     $('goBack').hidden=!(now==='leg'||now==='trip'&&(!viewing?.adventure||!!user));
     const up=now==='leg'?viewing?.adventure?viewing.name:group?.name||'Trips':'Trips';
     $('goBack').replaceChildren(Icon.of('back'),el('span',up));$('goBack').title='Back to '+up;
     if(now==='leg'){legTabs();chips()}
-    const state={page:now,trip:now==='trip'?tripId():null,leg:now==='leg'&&current?[current.source,current.trip]:null},key=JSON.stringify(state);
+    const state={page:now,trip:now==='trip'?tripId():null,leg:now==='leg'&&current?[current.source,current.trip]:null,...(now==='school'?{school:School.at()}:{})},key=JSON.stringify(state);
     if(quiet||key===last)return;
     if(last)BigMap.close(false); // Another page: its map goes with it.
     const first=!last;last=key;
@@ -4106,7 +4423,7 @@ const Shell=(()=>{
   }
   // Opening a voyage shows the page first and reads the track after. It is one step back, not two.
   const settle=()=>{if(last&&!busy)sync()};
-  function leave(){settle();settings=false}
+  function leave(){settle();settings=false;School.hide()}
   async function home(){leave();$('tripFilter').value='';wantedTrip=null;await showOverview(true);
     // A device may have sent a voyage since. Look again without holding up the list.
     const before=JSON.stringify(trips);await loadTrips();
@@ -4134,6 +4451,7 @@ const Shell=(()=>{
     restoring=true;
     try{
       if(to.page==='settings')account();
+      else if(to.page==='school')await School.show(to.school);
       else if(to.page==='logbook'||to.page==='passport'){leave();await Passport.show(to.page)}
       else if(to.page==='leg'&&to.leg){const t=[...trips,...(localRecord?[localRecord]:[])].find(t=>t.source===to.leg[0]&&t.trip===to.leg[1]);if(!t)await home();else if(await voyage(t)===false)history.pushState({deckfin:JSON.parse(last)},'')}
       else if(to.page==='trip'&&!viewing?.adventure)await trip(to.trip);
@@ -4170,7 +4488,7 @@ const Shell=(()=>{
     const w=ahead?Planner.when({start:r.planned.start,end:r.planned.end}):null;
     $('roomWhen').hidden=!w;if(w)Planner.badge($('roomWhen'),w);
     if($('roomScene').dataset.of!==r.name){$('roomScene').dataset.of=r.name;$('roomScene').replaceChildren(Scene.of(r.name))}
-    people(r);Prepare.hub(r,$('prepareHub'));
+    people(r);Prepare.hub(r,$('prepareHub'));School.room(r);
     const acts=Planner.acts(r.id)||Adventures.acts.get(r.id);
     for(const [id,act] of [['moreGpx','gpx'],['moreEdit','edit'],['moreCopy','copy']]){$(id).hidden=!acts?.[act];$(id).onclick=()=>Promise.resolve(acts[act]()).catch(msg)}
     $('legAdd').hidden=r.access!=='owner';
@@ -4304,7 +4622,7 @@ const Shell=(()=>{
     $('addDialog').showModal();
   }
   function account(){
-    settle();Passport.hide();stop();views.hidden=$('replayView').hidden=true;settings=true;sync();Ai.settings();
+    settle();Passport.hide();School.hide();stop();views.hidden=$('replayView').hidden=true;settings=true;sync();Ai.settings();
   }
   function mount(){
     $('goBack').onclick=()=>Promise.resolve(back()).catch(msg);
@@ -4589,10 +4907,11 @@ const Passport=(()=>{
     const all=new Map();
     for(const l of counted(legs)){
       if(!l.boat)continue;
-      const id=l.boat.trim().toLowerCase()+'|'+l.boatModel.trim().toLowerCase(),b=all.get(id)||{name:l.boat,model:l.boatModel,length:l.boatLength,miles:0,voyages:0,cover:null};
-      b.miles+=sailed(l);b.voyages+=once(l);b.cover||=l.adventure?.cover||null;all.set(id,b);
+      const id=l.boat.trim().toLowerCase()+'|'+l.boatModel.trim().toLowerCase(),b=all.get(id)||{name:l.boat,model:l.boatModel,length:l.boatLength,miles:0,voyages:0,cover:null,last:''};
+      b.miles+=sailed(l);b.voyages+=once(l);b.cover||=l.adventure?.cover||null;if(String(l.date||'')>b.last)b.last=String(l.date);all.set(id,b);
     }
-    return [...all.values()].sort((a,b)=>b.miles-a.miles);
+    // The boat sailed last comes first.
+    return [...all.values()].sort((a,b)=>b.last.localeCompare(a.last)||b.miles-a.miles);
   }
   function crew(legs){
     const all=new Map();
@@ -4743,20 +5062,44 @@ const Passport=(()=>{
     const held=DeckLog.tidalReview(legs.filter(l=>l.past&&!only(l)&&l.aboard&&!l.counts&&l.log?.tidal)
       .map(l=>({...l.log,date:l.date,confirmed:true}))).declared;
     if($('confirmLengths'))$('confirmLengths').hidden=!unknownLengths().length;
+    // A passage counts by its planned distance. One that still lacks it says so, and takes the number right here.
+    const passages=legs.filter(only),waiting=passages.filter(l=>!l.row.planned);
     if($('longPassages')){
-      const list=legs.filter(only),long=list.filter(l=>l.row.miles>65);
-      $('longPassages').textContent=long.length+' passage'+(long.length===1?'':'s')+' over 65 NM logged · '+list.length+(list.length===1?' separate entry':' separate entries');
-      $('passageReview').replaceChildren(...list.map(l=>{
-        const row=el('div','','sidehead'),r=l.row;
-        row.append(el('span',[l.date,l.title,r.miles+' NM logged',r.planned?r.planned+' NM planned':'Plan unverified',r.role,r.overnight?'Overnight':''].filter(Boolean).join(' · ')),button('Review',()=>openPast(l)));
+      const good=passages.filter(l=>l.row.planned>60).length;
+      $('longPassages').textContent=good+' of '+passages.length+(passages.length===1?' logged passage counts':' logged passages count')+(waiting.length?' · '+waiting.length+(waiting.length===1?' waits':' wait')+' for a planned distance':'');
+      $('passageReview').replaceChildren(...passages.map(l=>{
+        const row=el('div','','passageRow'),r=l.row,text=el('div','');
+        text.append(el('strong',[Date.parse(l.date)?span.format(Date.parse(l.date)):l.date,l.title].filter(Boolean).join(' · ')),
+          el('small',[r.miles+' NM logged',r.role,r.overnight?'Overnight':''].filter(Boolean).join(' · ')));
+        row.append(text);
+        if(r.planned)row.append(el('span',r.planned+' NM planned · '+(r.planned>60?'counts':'not over 60 NM, so it does not count'),r.planned>60?'counts':'notYet'));
+        else{
+          const form=el('form','','plannedForm'),input=el('input',''),save=el('button','Save');
+          input.type='number';input.step='any';input.min='0.1';input.max='50000';input.required=true;input.placeholder='Planned NM';input.inputMode='decimal';
+          input.setAttribute('aria-label','Planned NM for '+(l.title||'this passage'));
+          form.append(input,save);
+          form.onsubmit=async e=>{
+            e.preventDefault();save.disabled=true;
+            try{await savePast([{id:l.leg,version:l.version,row:{...r,planned:+input.value}}])}catch(err){msg(err)}finally{save.disabled=false}
+          };
+          row.append(form);
+        }
+        row.append(button('Edit',()=>openPast(l)));
         return row;
       }));
+      // What holds the count back is shown once, not left behind a closed line.
+      if(waiting.length&&!$('passageBox').dataset.shown){$('passageBox').dataset.shown='1';$('passageBox').open=true}
     }
     if($('passportTides'))$('passportTides').textContent=DeckLog.explain(rowsForGoals)+(held?' · Another '+Number(held.toFixed(2))+' tidal NM held for overlapping dates. Review the matching trips below.':'');
     $('passportGoals').replaceChildren(...DeckLog.targets(mine).map(([name,key,max])=>{
       const cell=el('div',''),bar=el('progress','');bar.max=max;bar.value=progress[key];bar.setAttribute('aria-label',name);
       const n=el('b',String(Number(progress[key].toFixed(2)))),left=Math.max(0,max-progress[key]),up=key==='miles'||key==='tidal'?Math.ceil(left):Number(left.toFixed(2));n.append(el('em',' / '+max));
-      cell.append(el('small',name),n,bar,el('span',left>0?up.toLocaleString('en-US')+' to go':'Done','toGo'));return cell;
+      cell.append(el('small',name),n,bar,el('span',left>0?up.toLocaleString('en-US')+' to go':'Done','toGo'));
+      if(key==='passages'&&left>0&&waiting.length){
+        const ask=button(waiting.length+(waiting.length===1?' logged passage waits for its planned distance':' logged passages wait for their planned distance'),()=>{$('passageBox').open=true;$('passageBox').scrollIntoView?.({block:'start',behavior:'smooth'})});
+        ask.className='plain goalAsk';cell.append(ask);
+      }
+      return cell;
     }));
     if(!fitted&&legs.some(l=>l.line.length)){fitMap();fitted=true}
     map();paper(t,progress);
@@ -4821,7 +5164,35 @@ const Passport=(()=>{
       f.country.append(...codes.sort((a,b)=>a[1].localeCompare(b[1])).map(([c,n])=>new Option(n,c)));
     }
     f.namedItem('name').value=p.place?.name||p.hint;f.island.value=p.place?.island||'';f.country.value=p.place?.country||'';
-    $('removePlace').hidden=!p.place;$('placeMsg').textContent='';$('placeDialog').showModal();f.namedItem('name').focus();
+    $('removePlace').hidden=!p.place;$('placeMsg').textContent='';$('placeDialog').showModal();
+    // Where it is, before what it is called.
+    if($('placeWhere')){
+      placeZoom=13;$('placeWhere').hidden=false;
+      $('placeAt').textContent=p.at.map(v=>v.toFixed(3)+'°').join(', ')+' · '+p.visits.size+(p.visits.size===1?' visit':' visits');
+      $('placeCredit').hidden=!$('passportTiles').checked;drawPlace();
+    }
+    f.namedItem('name').focus({preventScroll:true});
+  }
+  let placeZoom=13;
+  function drawPlace(){
+    const c=$('placeMap');if(!c||!editing||!$('placeDialog').open||!data)return;
+    const {pen:g,w,h}=surface(c);if(!w||!h)return;
+    const [px,py]=proj(...editing.at),scale=256*2**placeZoom,ox=px*scale-w/2,oy=py*scale-h/2;
+    basemap(g,w,h,ox,oy,placeZoom,$('passportTiles').checked,[]);
+    tracks(g,([lat,lon])=>{let [x,y]=proj(lat,lon);x+=Math.round(px-x);return [x*scale-ox,y*scale-oy]});
+    g.beginPath();g.arc(w/2,h/2,13,0,Math.PI*2);g.fillStyle='#ff854c40';g.fill();
+    g.beginPath();g.arc(w/2,h/2,6,0,Math.PI*2);g.fillStyle='#ff854c';g.fill();g.lineWidth=2.5;g.strokeStyle='#fff';g.stroke();
+  }
+  // Every leg the person was aboard, as lines.
+  function tracks(g,at){
+    g.lineJoin=g.lineCap='round';
+    data.legs.forEach((l,i)=>{
+      if(!l.aboard)return;
+      for(const [color,width] of [[casing(),5],[routeColor(i),2.6]]){
+        g.beginPath();for(const part of l.line)part.forEach((p,j)=>{const [x,y]=at(p);if(j)g.lineTo(x,y);else g.moveTo(x,y)});
+        g.strokeStyle=color;g.lineWidth=width;g.stroke();
+      }
+    });
   }
   const guarded=(form,out,fn)=>async e=>{
     e.preventDefault();out.textContent='';form.inert=true;
@@ -4838,19 +5209,13 @@ const Passport=(()=>{
     zoomTo=Math.max(1,Math.min(14,Math.floor(Math.log2(Math.min((w-70)/Math.max(r-l,1e-6),(h-70)/Math.max(b-t,1e-6))/256))));
   }
   function map(){
+    drawPlace(); // A map picture that arrives late belongs to whichever map is open.
     if(!onPage()||!data)return;
     const {pen:g,w,h}=surface(canvas());if(!w||!h)return;
     const scale=256*2**zoomTo,ox=middle[0]*scale-w/2,oy=middle[1]*scale-h/2,on=$('passportTiles').checked;
     basemap(g,w,h,ox,oy,zoomTo,on,layersOn('passportTiles'));
     const at=([lat,lon])=>{let [x,y]=proj(lat,lon);x+=Math.round(middle[0]-x);return [x*scale-ox,y*scale-oy]};
-    g.lineJoin=g.lineCap='round';
-    data.legs.forEach((l,i)=>{
-      if(!l.aboard)return;
-      for(const [color,width] of [[casing(),5],[routeColor(i),2.6]]){
-        g.beginPath();for(const part of l.line)part.forEach((p,j)=>{const [x,y]=at(p);if(j)g.lineTo(x,y);else g.moveTo(x,y)});
-        g.strokeStyle=color;g.lineWidth=width;g.stroke();
-      }
-    });
+    tracks(g,at);
     g.font='600 12px system-ui';g.textAlign='left';g.textBaseline='middle';
     const used=[];
     for(const p of stops(data.legs,data.places)){
@@ -5067,6 +5432,7 @@ const Passport=(()=>{
     });
     $('unclaim').onclick=()=>guarded($('claimForm'),$('claimMsg'),async()=>{await send('passport-leg',{leg:claiming.leg,version:claiming.version,aboard:true,log:null,journal:claiming.journal});$('claimDialog').close();offer()})(new Event('click'));
     $('cancelClaim').onclick=()=>$('claimDialog').close();$('cancelPlace').onclick=()=>$('placeDialog').close();
+    if($('placePlus')){$('placePlus').onclick=()=>{placeZoom=Math.min(17,placeZoom+1);drawPlace()};$('placeMinus').onclick=()=>{placeZoom=Math.max(3,placeZoom-1);drawPlace()}}
     $('placeForm').onsubmit=guarded($('placeForm'),$('placeMsg'),async f=>{
       await send('place-save',{place:{id:editing.place?.id||null,lat:editing.at[0],lon:editing.at[1],name:f.namedItem('name').value,island:f.island.value,country:f.country.value}});$('placeDialog').close();
     });
@@ -5081,7 +5447,7 @@ const Passport=(()=>{
     BigMap.hands(c,{zoom:step,pan(dx,dy){const s=256*2**zoomTo;middle=[middle[0]-dx/s,Math.max(0,Math.min(1,middle[1]-dy/s))];map()}});
     new ResizeObserver(map).observe(c);
   }
-  return {...pure,mount,goal:()=>data?goal():null,data:()=>data,confirmLengths,lengths:()=>unknownLengths(),load,row:historyRow,openPast,savePast,confirmLeg:l=>l.own&&!l.manual?inLogbook(l):openClaim(l),offer,log,logged,rescue,restore,busy,show,hide,map,repaint:redraw,visible:()=>!$('passport').hidden,onMap:onPage};
+  return {...pure,mount,goal:()=>data?goal():null,data:()=>data,confirmLengths,lengths:()=>unknownLengths(),load,row:historyRow,openPast,savePast,confirmLeg:l=>l.own&&!l.manual?inLogbook(l):openClaim(l),offer,log,logged,rescue,restore,busy,show,hide,map,repaint:redraw,visible:()=>!$('passport').hidden,onMap:onPage,placeZoom:()=>placeZoom};
 })();
 if(typeof module!=='undefined')module.exports=Passport;
 
@@ -5295,11 +5661,11 @@ const $=id=>document.getElementById(id);
 // During a release this script can meet the previous page. What that page lacks gets a hidden stand-in, so all else works.
 {
   const box=el('div','');box.hidden=true;
-  for(const [id,tag] of Object.entries({newMemory:'button',editLog:'button',logView:'div',routeEdit:'button',roomScene:'div',legChips:'div',sharedPlans:'section',sharedAhead:'div',expenseAsk:'span',expenseSelfSave:'button',whenLabel:'label',whenNote:'p',ownerNameLabel:'label',authEyebrow:'div',passwordForm:'form',passwordNote:'p',signOutOthers:'button',nowSpeed:'b',nowCourse:'b',nowPoint:'small',nowTime:'b',nowMiles:'b',stripAt:'i',goalTitle:'h3',goalLevel:'select',goalCourseRow:'label',goalCourse:'input',goalNote:'span',goalSource:'a',passageBox:'details',pastMore:'details',groupSingles:'button'}))if(!$(id)){const n=el(tag,'');n.id=id;box.append(n)}
+  for(const [id,tag] of Object.entries({newMemory:'button',editLog:'button',logView:'div',routeEdit:'button',roomScene:'div',legChips:'div',sharedPlans:'section',sharedAhead:'div',expenseAsk:'span',expenseSelfSave:'button',whenLabel:'label',whenNote:'p',ownerNameLabel:'label',authEyebrow:'div',passwordForm:'form',passwordNote:'p',signOutOthers:'button',nowSpeed:'b',nowCourse:'b',nowPoint:'small',nowTime:'b',nowMiles:'b',stripAt:'i',goalTitle:'h3',goalLevel:'select',goalCourseRow:'label',goalCourse:'input',goalNote:'span',goalSource:'a',passageBox:'details',pastMore:'details',groupSingles:'button',roomSchool:'p',moreSchool:'button'}))if(!$(id)){const n=el(tag,'');n.id=id;box.append(n)}
   if($('photoPick')&&!$('photoPick').elements.when){const when=el('select','');when.name='when';when.setAttribute('form','photoPick');box.append(when)}
   if(box.children.length){document.body.append(box);setTimeout(()=>msg('Deckfin was updated. Reload the page to get the new version.'))}
 }
-let invite=new URLSearchParams(location.hash.slice(1)).get('invite'),joining=new URLSearchParams(location.hash.slice(1)).get('join'),newAccount=true, user, trips=[],points=[],current=null,seq=0;
+let invite=new URLSearchParams(location.hash.slice(1)).get('invite'),joining=new URLSearchParams(location.hash.slice(1)).get('join'),schooling=new URLSearchParams(location.hash.slice(1)).get('school'),newAccount=true, user, trips=[],points=[],current=null,seq=0;
 if(invite){history.replaceState(null,'',location.pathname);$('authTitle').textContent='Accept your invitation.';$('authCopy').textContent='Choose your account email and password (at least 12 characters).';$('authButton').textContent='Create account';$('password').autocomplete='new-password'}
 if(joining){
   let asked='';
@@ -5319,6 +5685,24 @@ if(joining){
     asked=i.owner+' invites you to '+i.trip+'.';$('authTitle').textContent=asked;$('authEyebrow').textContent='Join the trip';
     $('doorArt')?.replaceChildren(Scene.of(i.trip));
   }).catch(e=>{if(!$('auth').hidden&&/invite/.test(e.message))$('authError').textContent='This invitation has expired or was already used. Ask for a new link.'}));
+}
+// A link from a sailing school: the same door, with the name of the school on it.
+if(schooling){
+  let asked='';
+  history.replaceState(null,'',location.pathname);
+  const mode=()=>{
+    $('authTitle').textContent=asked||'Join the school.';
+    $('authCopy').textContent=newAccount?'Choose your account email and password (at least 12 characters).':'Sign in to join the school with your account.';
+    $('authButton').textContent=newAccount?'Create account & join':'Sign in & join';
+    $('password').autocomplete=newAccount?'new-password':'current-password';
+    $('authSwitch').textContent=newAccount?'I already have an account':'I need a new account';
+    $('authError').textContent='';
+  };
+  $('authSwitch').hidden=false;$('authSwitch').onclick=()=>{newAccount=!newAccount;mode()};mode();
+  setTimeout(()=>api('invitation',{invite:schooling}).then(i=>{
+    if(!i?.school||$('auth').hidden)return;
+    asked=i.school+' invites you.';$('authTitle').textContent=asked;$('authEyebrow').textContent='Sailing school';
+  }).catch(e=>{if(!$('auth').hidden&&/invite/.test(e.message))$('authError').textContent='This invitation has expired or was already used. Ask the school for a new link.'}));
 }
 let viewing=null;
 function scoped(name,params={}){
@@ -5353,7 +5737,7 @@ if($('showPassword'))$('showPassword').onclick=()=>{
 };
 function el(tag,text,cls){let n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n}
 function button(text,fn){let n=el('button',text);n.onclick=()=>Promise.resolve(fn()).catch(msg);return n}
-$('authForm').onsubmit=async e=>{e.preventDefault();$('authError').textContent='';$('authButton').disabled=true;try{const signup=invite||(joining&&newAccount);await api(signup?'register':'login',{email:$('email').value,password:$('password').value,invite:signup?invite||joining:null});$('password').value='';const token=joining;invite=joining=null;if(token&&!signup){user=await api('me');try{await Together.join(token);return}catch(err){await start();msg(err);return}}await start(signup&&!!token)}catch(e){$('authError').textContent=e.message}finally{$('authButton').disabled=false}};
+$('authForm').onsubmit=async e=>{e.preventDefault();$('authError').textContent='';$('authButton').disabled=true;try{const signup=invite||((joining||schooling)&&newAccount);await api(signup?'register':'login',{email:$('email').value,password:$('password').value,invite:signup?invite||joining||schooling:null});$('password').value='';const token=joining,enrolled=!!signup&&!!schooling;invite=joining=null;if(enrolled)schooling=null;if(token&&!signup){user=await api('me');try{await Together.join(token);return}catch(err){await start();msg(err);return}}await start(signup&&!!token);if(enrolled)School.show().catch(msg)}catch(e){$('authError').textContent=e.message}finally{$('authButton').disabled=false}};
 async function start(joined=false){
   user=await api('me');
   const grants=user.sharedBy||[],requested=new URLSearchParams(location.search).get('view');
@@ -5381,9 +5765,11 @@ async function start(joined=false){
   }
   Passport.restore();
   if(joining){const token=joining;joining=null;Together.offer(token)}
+  if(schooling){const token=schooling;schooling=null;School.offer(token)}
   try{
     await Passage.sync();
     await loadTrips();if(!viewing?.adventure)await loadDevices();
+    School.load(); // Behind the rest: the trips do not wait for it.
     if(!$('admin').hidden)await admin();
     if(viewing&&!viewing.adventure)$('passportTab').hidden=true;
     // Someone who opened the Logbook, Passport or Account while this was reading stays there. A shared view always opens on what was shared.
@@ -6276,6 +6662,7 @@ if($('passage'))Passage.mount();
 if($('planDialog'))Planner.mount();
 if($('room')){Together.mount();Debrief.mount();Cinema.mount();Prepare.mount();Expenses.mount();Route.mount();Ai.mount();Itinerary.mount();Gallery.mount()}
 if(archive)$('passportTab').hidden=true;else{Passport.mount();Logbook.mount()}
+School.mount();
 $('localGoals').hidden=!archive;
 if(archive){
   $('auth').hidden=true;$('dashboard').hidden=false;

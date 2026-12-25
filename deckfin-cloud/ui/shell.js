@@ -6,20 +6,20 @@ const Shell=(()=>{
   // Someone's whole account and the offline archive have no shared room: a map and a list of legs instead.
   const plain=()=>!!archive||!!viewing&&!viewing.adventure;
   const tripId=()=>viewing?.adventure||$('tripFilter')?.value||'';
-  const page=()=>settings?'settings':Passport.visible()?($('logbookPage').hidden?'passport':'logbook'):!$('replayView').hidden?'leg':tripId()?'trip':'trips';
+  const page=()=>settings?'settings':School.visible()?'school':Passport.visible()?($('logbookPage').hidden?'passport':'logbook'):!$('replayView').hidden?'leg':tripId()?'trip':'trips';
 
   // One attribute decides what is on screen. The browser's Back button follows the same steps.
   function sync(quiet=false){
     const now=page(),root=$('dashboard');
     root.dataset.page=now;root.toggleAttribute('data-plain',plain());root.toggleAttribute('data-offline',!!archive);
     $('settingsPage').hidden=now!=='settings';
-    for(const [id,on] of [['overviewTab',['trips','trip','leg']],['logbookTab',['logbook']],['passportTab',['passport']],['accountTab',['settings']]])$(id).setAttribute('aria-pressed',String(on.includes(now)));
+    for(const [id,on] of [['overviewTab',['trips','trip','leg']],['logbookTab',['logbook']],['passportTab',['passport']],['schoolTab',['school']],['accountTab',['settings']]])$(id)?.setAttribute('aria-pressed',String(on.includes(now)));
     const group=now==='leg'&&current&&!viewing?Passage.groupOf(current):null;
     $('goBack').hidden=!(now==='leg'||now==='trip'&&(!viewing?.adventure||!!user));
     const up=now==='leg'?viewing?.adventure?viewing.name:group?.name||'Trips':'Trips';
     $('goBack').replaceChildren(Icon.of('back'),el('span',up));$('goBack').title='Back to '+up;
     if(now==='leg'){legTabs();chips()}
-    const state={page:now,trip:now==='trip'?tripId():null,leg:now==='leg'&&current?[current.source,current.trip]:null},key=JSON.stringify(state);
+    const state={page:now,trip:now==='trip'?tripId():null,leg:now==='leg'&&current?[current.source,current.trip]:null,...(now==='school'?{school:School.at()}:{})},key=JSON.stringify(state);
     if(quiet||key===last)return;
     if(last)BigMap.close(false); // Another page: its map goes with it.
     const first=!last;last=key;
@@ -28,7 +28,7 @@ const Shell=(()=>{
   }
   // Opening a voyage shows the page first and reads the track after. It is one step back, not two.
   const settle=()=>{if(last&&!busy)sync()};
-  function leave(){settle();settings=false}
+  function leave(){settle();settings=false;School.hide()}
   async function home(){leave();$('tripFilter').value='';wantedTrip=null;await showOverview(true);
     // A device may have sent a voyage since. Look again without holding up the list.
     const before=JSON.stringify(trips);await loadTrips();
@@ -56,6 +56,7 @@ const Shell=(()=>{
     restoring=true;
     try{
       if(to.page==='settings')account();
+      else if(to.page==='school')await School.show(to.school);
       else if(to.page==='logbook'||to.page==='passport'){leave();await Passport.show(to.page)}
       else if(to.page==='leg'&&to.leg){const t=[...trips,...(localRecord?[localRecord]:[])].find(t=>t.source===to.leg[0]&&t.trip===to.leg[1]);if(!t)await home();else if(await voyage(t)===false)history.pushState({deckfin:JSON.parse(last)},'')}
       else if(to.page==='trip'&&!viewing?.adventure)await trip(to.trip);
@@ -92,7 +93,7 @@ const Shell=(()=>{
     const w=ahead?Planner.when({start:r.planned.start,end:r.planned.end}):null;
     $('roomWhen').hidden=!w;if(w)Planner.badge($('roomWhen'),w);
     if($('roomScene').dataset.of!==r.name){$('roomScene').dataset.of=r.name;$('roomScene').replaceChildren(Scene.of(r.name))}
-    people(r);Prepare.hub(r,$('prepareHub'));
+    people(r);Prepare.hub(r,$('prepareHub'));School.room(r);
     const acts=Planner.acts(r.id)||Adventures.acts.get(r.id);
     for(const [id,act] of [['moreGpx','gpx'],['moreEdit','edit'],['moreCopy','copy']]){$(id).hidden=!acts?.[act];$(id).onclick=()=>Promise.resolve(acts[act]()).catch(msg)}
     $('legAdd').hidden=r.access!=='owner';
@@ -226,7 +227,7 @@ const Shell=(()=>{
     $('addDialog').showModal();
   }
   function account(){
-    settle();Passport.hide();stop();views.hidden=$('replayView').hidden=true;settings=true;sync();Ai.settings();
+    settle();Passport.hide();School.hide();stop();views.hidden=$('replayView').hidden=true;settings=true;sync();Ai.settings();
   }
   function mount(){
     $('goBack').onclick=()=>Promise.resolve(back()).catch(msg);

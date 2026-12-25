@@ -111,6 +111,39 @@ class SchoolTests(SchoolBase):
         for bad in ({'name': '', 'roles': ['student']}, {'name': 'A', 'roles': []}, {'name': 'A', 'roles': ['owner']}, {'name': 'A', 'roles': 'student'}, {'name': 'A', 'roles': ['student', 'student']}):
             self.assertEqual(self.post('school-invite', 'admin', school=school, **bad)[0], 400, bad)
 
+    def test_a_link_from_the_administrator_of_deckfin_also_opens_an_account(self):
+        school = self.make()
+        token = self.link(school, 'New Nina', ['student'])
+        ask = lambda value: self.call('POST', 'invitation', None, {'invite': value})
+        new = lambda email, value: self.call('POST', 'register', None, {'email': email, 'password': 'a long password 1', 'invite': value})
+        self.assertEqual(ask(token), (200, {'school': 'Blue Water School'}), 'The page says which school invites, and no more')
+        self.assertEqual(new('nina@test.invalid', token)[0], 200)
+        self.assertEqual([(p['name'], p['roles'], p['email']) for p in self.school('admin')['people']][1:], [('New Nina', ['student'], 'nina@test.invalid')])
+        with self.app.db() as c:
+            self.assertEqual(c.execute("SELECT role FROM users WHERE email='nina@test.invalid'").fetchone()['role'], 'member')
+        self.assertEqual(ask(token)[0], 403, 'Used')
+        self.assertEqual(new('twice@test.invalid', token)[0], 403)
+        self.assertEqual(self.post('school-join', 'member', invite=token)[0], 403)
+        # Used by someone with an account, it opens no account after.
+        token = self.link(school, 'Maria Coach', ['admin', 'instructor'])
+        self.assertEqual(self.post('school-join', 'teacher', invite=token)[0], 200)
+        self.assertEqual(new('late@test.invalid', token)[0], 403)
+        # Cancelled, it opens nothing.
+        token = self.link(school, 'Gone', ['student'])
+        self.assertEqual(self.post('school-uninvite', 'admin', school=school, link=self.school('admin')['links'][0]['id'])[0], 200)
+        self.assertEqual(ask(token)[0], 403)
+        self.assertEqual(new('gone@test.invalid', token)[0], 403)
+        # An admin of the school who does not run Deckfin invites people who have an account.
+        status, data = self.post('school-invite', 'teacher', school=school, name='Otto', roles=['student'])
+        self.assertEqual((status, data['opens']), (200, False))
+        plain = data['link'].split('=', 1)[1]
+        self.assertEqual(ask(plain), (200, {'school': 'Blue Water School'}))
+        self.assertEqual(new('otto@test.invalid', plain)[0], 403)
+        self.assertEqual(self.post('school-join', 'member', invite=plain)[0], 200)
+        self.assertEqual(self.post('school-invite', 'admin', school=school, name='Pia', roles=['student'])[1]['opens'], True)
+        for bad in ('', None, 7, 'x' * 43):
+            self.assertEqual(ask(bad)[0], 403, bad)
+
     def test_each_role_sees_what_it_needs_and_no_more(self):
         school = self.staffed()
         admin, teacher, student = self.school('admin'), self.school('teacher'), self.school('student')
