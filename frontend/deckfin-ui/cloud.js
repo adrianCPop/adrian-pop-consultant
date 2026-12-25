@@ -888,7 +888,19 @@ if(typeof module!=='undefined')module.exports=VoyageCard;
 'use strict';
 const DeckLog=(()=>{
   const moods=['All smiles','In sync','All hands','Quiet watch','In awe','Worn out'];
-  const goals=[['Miles','miles',2500],['Tidal NM · under 24 m','tidal',1250],['Sea days','days',50],['Skipper days','skipperDays',5],['Passages >60 NM','passages',5],['Of these, overnight','overnights',2],['Of these, skipper','skipper',2]];
+  // One goal at a time: the RYA level a person works toward. Figures as published on rya.org.uk, read on 2026-12-25.
+  // A course gives the experience asked before the practical course. An exam gives the minimum sea time of the last 10 years.
+  // held: what the Coastal exam asks of someone with the Coastal Skipper practical course certificate.
+  const labels={miles:'Miles',tidal:'Tidal NM · under 24 m',days:'Sea days',skipperDays:'Skipper days',night:'Night hours',passages:'Passages >60 NM',overnights:'Of these, overnight',skipper:'Of these, skipper'};
+  const levels=[
+    {id:'day-skipper',name:'Day Skipper',exam:false,source:'https://www.rya.org.uk/course-finder/day-skipper-practical-sailing/',need:{days:5,miles:100,night:4}},
+    {id:'coastal-skipper',name:'Coastal Skipper',exam:false,source:'https://www.rya.org.uk/course-finder/coastal-skipper-practical-sailing-course/',need:{days:15,skipperDays:2,miles:300,night:8}},
+    {id:'yachtmaster-coastal',name:'Yachtmaster Coastal',exam:true,source:'https://www.rya.org.uk/training/certificates-of-competence/yachtmaster-coastal-exam/',need:{miles:800,tidal:400,days:30,skipperDays:2,night:12},held:{miles:400,tidal:200,days:12}},
+    {id:'yachtmaster-offshore',name:'Yachtmaster Offshore',exam:true,source:'https://www.rya.org.uk/training/certificates-of-competence/yachtmaster-offshore-exam/',need:{miles:2500,tidal:1250,days:50,skipperDays:5,passages:5,overnights:2,skipper:2}}];
+  // No goal chosen, or one this page does not know: Yachtmaster Offshore, as it always was.
+  const level=goal=>levels.find(l=>l.id===goal?.level)||levels[3];
+  const targets=goal=>{const l=level(goal),need={...l.need,...(goal?.course?l.held:null)};return Object.keys(l.need).map(k=>[labels[k],k,need[k]])};
+  const goalName=goal=>level(goal).name,goals=targets(null);
   function clean(r){
     const text=k=>String(r[k]??'').trim().slice(0, k==='notes'?1500:100);
     const date=text('date');
@@ -915,11 +927,13 @@ const DeckLog=(()=>{
     return {date,crewMood,crewMoment:crewMoment.trim(),sailingTrip:sailingTrip?{id:sailingTrip.id,name:sailingTrip.name.trim()}:null,boatModel:text('boatModel'),boatLength,registration:text('registration'),crew:members,boat:text('boat'),from:text('from'),to:text('to'),notes:text('notes'),role:['Crew','Watch leader','Skipper'].includes(r.role)?r.role:'Crew',
       days:r.days,miles:r.miles,planned:r.planned,tidal:r.tidal===true,small:boatLength>0?boatLength<24:r.small===true,overnight:r.overnight===true,confirmed:r.confirmed===true};
   }
-  function* recent(rows,now){
+  // all: a course asks for experience, whenever it was. An exam asks for the last 10 years.
+  function* recent(rows,now,all=false){
     const lower=new Date(now);lower.setUTCHours(0,0,0,0);lower.setUTCFullYear(lower.getUTCFullYear()-10);
     for(const row of rows){
       const r=clean(row),ts=Date.parse(r.date);
-      if(r.confirmed&&ts>=lower.getTime()&&ts<=now)yield r;
+      // Night hours are not part of a log entry: the Passport adds them from the track or from what was typed.
+      if(r.confirmed&&(all||ts>=lower.getTime())&&ts<=now)yield {...r,night:Number.isFinite(row.night)&&row.night>0?row.night:0};
     }
   }
   function tidalReview(rows,now=Date.now()){
@@ -945,12 +959,13 @@ const DeckLog=(()=>{
       lengthControl(f);
     };
   }
-  function progress(rows,now=Date.now()){
-    const out={miles:0,tidal:0,days:0,skipperDays:0,passages:0,overnights:0,skipper:0};
-    for(const r of recent(rows,now)){
-      out.miles+=r.miles;out.days+=r.days;
+  function progress(rows,now=Date.now(),goal=null){
+    const out={miles:0,tidal:0,days:0,skipperDays:0,night:0,passages:0,overnights:0,skipper:0};
+    const exam=level(goal).exam; // A course does not ask how long the boat was.
+    for(const r of recent(rows,now,!exam)){
+      out.miles+=r.miles;out.days+=r.days;out.night+=r.night;
       if(r.tidal&&r.small)out.tidal+=r.miles;
-      if(r.role==='Skipper'&&r.small)out.skipperDays+=r.days;
+      if(r.role==='Skipper'&&(r.small||!exam))out.skipperDays+=r.days;
       if(r.planned>60){
         out.passages++;if(r.overnight)out.overnights++;if(r.role==='Skipper')out.skipper++;
       }
@@ -979,7 +994,7 @@ const DeckLog=(()=>{
     return result;
   }
   function weatherAt(data,ts){return data?.get(Math.floor(ts/3600000)*3600000)??null}
-  return {moods,goals,recent,progress,tidalReview,explain,lengthControl,clean,weather,weatherURL,weatherAt};
+  return {moods,goals,levels,level,targets,goalName,recent,progress,tidalReview,explain,lengthControl,clean,weather,weatherURL,weatherAt};
 })();
 if(typeof module!=='undefined')module.exports=DeckLog;
 
@@ -1466,9 +1481,12 @@ const Passage=(()=>{
     const saved=book.get(logKey());
     $('aboard').hidden=!saved?.boat;
     $('aboard').textContent=saved?[saved.sailingTrip?.name,saved.boat,saved.boatModel,saved.boatLength?saved.boatLength+' m':'',saved.crew.length?saved.crew.length+' crew':''].filter(Boolean).join(' · '):'';
-    const totals=DeckLog.progress([...book.values()]);
+    // The goal this person chose in the Passport. Another person's logbook is read against the Offshore targets.
+    const goal=viewing?null:Passport.goal(),totals=DeckLog.progress([...book.values()],Date.now(),goal),title=$('localGoals')?.querySelector('h3'),link=$('localGoals')?.querySelector('a');
+    if(title)title.textContent=DeckLog.goalName(goal)+' · Sail';if(link)link.href=DeckLog.level(goal).source;
     if($('logTides'))$('logTides').textContent=DeckLog.explain([...book.values()]);
-    $('progressLog').replaceChildren(...DeckLog.goals.map(([label,key,max])=>{
+    // Night hours are not in a log entry, so they are counted in the Passport only.
+    $('progressLog').replaceChildren(...DeckLog.targets(goal).filter(([,key])=>key!=='night').map(([label,key,max])=>{
       const cell=el('div',''),bar=el('progress','');
       bar.max=max;bar.value=totals[key];bar.setAttribute('aria-label',label);
       cell.append(el('small',label),el('b',Number(totals[key].toFixed(2))+' / '+max),bar);return cell;
@@ -4610,10 +4628,11 @@ const Passport=(()=>{
     for(const l of [...counted(legs),...legs.filter(l=>l.aboard&&only(l))]){
       if(!l.log)continue;
       const key=JSON.stringify([l.date,l.endDate||(l.end?new Date(l.end).toISOString().slice(0,10):l.date),l.boat,l.from,l.to].map(s=>String(s||'').trim().toLowerCase()));
-      const r={...l.log,boatLength:l.boatLength||0,date:l.date,confirmed:true,miles:l.confirmed};
+      // Night hours: from the track by the sun, or as typed for a past trip. Each hour was already counted once by the service.
+      const r={...l.log,boatLength:l.boatLength||0,date:l.date,confirmed:true,miles:l.confirmed,night:(l.nightMs||0)/3600000};
       if(only(l)){
         if(seen.has(key))continue;
-        r.days=r.miles=0;
+        r.days=r.miles=r.night=0;
       }else if(!l.counts)r.days=r.planned=0;
       if(r.planned>60)seen.add(key);
       rows.push(r);
@@ -4637,6 +4656,29 @@ const Passport=(()=>{
   const flag=code=>String.fromCodePoint(...[...code].map(c=>127397+c.charCodeAt(0)));
   const nm=v=>v.toFixed(2)+' NM',time=ms=>Math.floor(ms/3600000)+' h '+String(Math.floor(ms/60000)%60).padStart(2,'0')+' min';
   const send=async(name,body)=>{data=await api(name,{account:user.email,...body});redraw()};
+  // The goal: the RYA level this person chose. Kept with the account; a copy in this browser serves the page of a leg before the Passport is read.
+  const goalKey=()=>'deckfin.goal.'+(user?.email||'');
+  function goal(){
+    if(data)return data.goal||null;
+    try{const g=JSON.parse(localStorage.getItem(goalKey()));return g&&typeof g.level==='string'?{level:g.level,course:g.course===true}:null}catch{return null}
+  }
+  let goalShown;
+  function drawGoal(g){
+    const l=DeckLog.level(g),pick=$('goalLevel'),has=k=>k in l.need;
+    if(!pick.options.length)pick.append(...DeckLog.levels.map(x=>new Option(x.name,x.id)));
+    pick.value=l.id;$('goalTitle').textContent=l.name;$('goalCourse').checked=!!g?.course;$('goalCourseRow').hidden=!l.held;
+    $('goalNote').textContent=(l.exam?'Personal targets from the minimum sea time of the exam. They count only what you confirmed in the past 10 years.':'What the RYA asks before the practical course. Everything you confirmed counts, whenever it was.')+(has('night')?' Night hours of a GPS track are estimated from the sun.':'');
+    $('goalSource').href=l.source;$('passageBox').hidden=!has('passages');$('passportTides').hidden=!has('tidal');$('yachtmaster').classList.toggle('noTides',!has('tidal'));
+    try{if(g)localStorage.setItem(goalKey(),JSON.stringify(g));else localStorage.removeItem(goalKey())}catch{}
+    // The page of a leg shows the same goal.
+    const now=JSON.stringify(g);if(now!==goalShown){goalShown=now;if(current&&current.source!=='local'&&!viewing)Passage.showProgress()}
+  }
+  async function saveGoal(){
+    const pick=$('goalLevel'),box=$('goalCourse');pick.disabled=box.disabled=true;$('passportMsg').textContent='';
+    try{await send('passport-goal',{goal:pick.value,course:box.checked})}
+    catch(e){$('passportMsg').textContent=e.message||'The goal was not saved. Try again.';drawGoal(goal())}
+    finally{pick.disabled=box.disabled=false}
+  }
   function stamp(a,i){
     const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),add=(tag,attrs,text)=>{
       const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(text)n.textContent=text;svg.append(n);
@@ -4686,7 +4728,7 @@ const Passport=(()=>{
       const edit=button(p.place?'Edit':'Name it',()=>openPlace(p));edit.setAttribute('aria-label',(p.place?'Edit ':'Name ')+text.firstChild.textContent);
       row.append(text,edit);return row;
     }));
-    const rowsForGoals=logRows(legs),progress=DeckLog.progress(rowsForGoals);
+    const mine=goal(),rowsForGoals=logRows(legs),progress=DeckLog.progress(rowsForGoals,Date.now(),mine);drawGoal(mine);
     Logbook.ymTable($('ymMileage'));
     const held=DeckLog.tidalReview(legs.filter(l=>l.past&&!only(l)&&l.aboard&&!l.counts&&l.log?.tidal)
       .map(l=>({...l.log,date:l.date,confirmed:true}))).declared;
@@ -4701,7 +4743,7 @@ const Passport=(()=>{
       }));
     }
     if($('passportTides'))$('passportTides').textContent=DeckLog.explain(rowsForGoals)+(held?' · Another '+Number(held.toFixed(2))+' tidal NM held for overlapping dates. Review the matching trips below.':'');
-    $('passportGoals').replaceChildren(...DeckLog.goals.map(([name,key,max])=>{
+    $('passportGoals').replaceChildren(...DeckLog.targets(mine).map(([name,key,max])=>{
       const cell=el('div',''),bar=el('progress','');bar.max=max;bar.value=progress[key];bar.setAttribute('aria-label',name);
       const n=el('b',String(Number(progress[key].toFixed(2)))),left=Math.max(0,max-progress[key]),up=key==='miles'||key==='tidal'?Math.ceil(left):Number(left.toFixed(2));n.append(el('em',' / '+max));
       cell.append(el('small',name),n,bar,el('span',left>0?up.toLocaleString('en-US')+' to go':'Done','toGo'));return cell;
@@ -4818,8 +4860,8 @@ const Passport=(()=>{
     out.replaceChildren(el('h1',data.name||'Sailing CV'),el('p','Sailing CV · '+span.format(Date.now())),
       table(['Total NM','Of which by GPS','Sailing days','Hours at sea','Night hours','Logbook entries'],[[t.total.toFixed(2),t.recorded.toFixed(2),String(t.days),t.hours.toFixed(1),t.night.toFixed(1),String(t.voyages)]]),
       el('h2','Boats'),table(['Boat','Model','LOA','NM'],b.map(x=>[x.name,x.model,x.length?x.length+' m':'',x.miles.toFixed(2)])),
-      el('h2','Mileage by trip'),(()=>{const box=el('div','');return Logbook.ymTable(box,DeckLog.progress(logRows(data.legs))).rows.length?box:el('p','No trips yet.')})(),
-      el('h2','Yachtmaster Offshore · Sail, personal targets'),table(['Target','Confirmed','Goal'],DeckLog.goals.map(([n,k,m])=>[n,String(Number(progress[k].toFixed(2))),String(m)])),
+      el('h2','Mileage by trip'),(()=>{const box=el('div','');return Logbook.ymTable(box,progress,goal()).rows.length?box:el('p','No trips yet.')})(),
+      el('h2',DeckLog.goalName(goal())+' · Sail, personal targets'),table(['Target','Confirmed','Goal'],DeckLog.targets(goal()).map(([n,k,m])=>[n,String(Number(progress[k].toFixed(2))),String(m)])),
       el('h2','Logbook'),table(['Date','Trip','Boat','From – to','Role','Skipper / instructor','GPS NM','Confirmed NM','Status'],rows.map(l=>[l.date,[l.adventure?.name,l.title].filter(Boolean).join(' · '),l.boat,[l.from,l.to].filter(Boolean).join(' – '),l.role,[l.role==='Skipper'?'Self':'',...l.crew.filter(p=>['Skipper','Instructor'].includes(p.role)).map(p=>p.name+' ('+p.role+')')].filter(Boolean).join(', '),l.past||l.manual?'':l.distance.toFixed(2),l.log?l.confirmed.toFixed(2):'',only(l)?status(l)+' · '+l.row.miles+' NM logged':status(l)])),
       el('p','Self-declared record from Deckfin. Confirmed figures were reviewed by the holder. GPS figures are automatic estimates and may include motoring. Each hour counts once.'));
   }
@@ -5000,6 +5042,7 @@ const Passport=(()=>{
     $('removePage').onclick=async()=>{if(!confirm('Remove this photo? Trips you copied from it stay.'))return;try{await send('page-delete',{id:pastPage});$('pageDialog').close()}catch(err){$('pageMsg').textContent=err.message}};
     $('passportTab').onclick=()=>show().catch(err=>{$('passportMsg').textContent=err.message});
     $('renamePassport').onclick=()=>{$('nameForm').hidden=!$('nameForm').hidden;$('nameForm').elements.holder.value=data?.name||'';if(!$('nameForm').hidden)$('nameForm').elements.holder.focus()};
+    $('goalLevel').onchange=$('goalCourse').onchange=saveGoal;
     $('nameForm').onsubmit=guarded($('nameForm'),$('passportMsg'),async f=>{await send('passport-name',{name:f.holder.value});$('nameForm').hidden=true});
     $('claimForm').onsubmit=guarded($('claimForm'),$('claimMsg'),async f=>{
       const log={role:f.role.value,days:+f.days.value,miles:+f.miles.value,planned:+f.planned.value,tidal:f.tidal.checked,small:f.small.checked,overnight:f.overnight.checked};
@@ -5023,7 +5066,7 @@ const Passport=(()=>{
     BigMap.hands(c,{zoom:step,pan(dx,dy){const s=256*2**zoomTo;middle=[middle[0]-dx/s,Math.max(0,Math.min(1,middle[1]-dy/s))];map()}});
     new ResizeObserver(map).observe(c);
   }
-  return {...pure,mount,data:()=>data,confirmLengths,lengths:()=>unknownLengths(),load,row:historyRow,openPast,savePast,confirmLeg:l=>l.own&&!l.manual?inLogbook(l):openClaim(l),offer,log,logged,rescue,restore,busy,show,hide,map,repaint:redraw,visible:()=>!$('passport').hidden,onMap:onPage};
+  return {...pure,mount,goal,data:()=>data,confirmLengths,lengths:()=>unknownLengths(),load,row:historyRow,openPast,savePast,confirmLeg:l=>l.own&&!l.manual?inLogbook(l):openClaim(l),offer,log,logged,rescue,restore,busy,show,hide,map,repaint:redraw,visible:()=>!$('passport').hidden,onMap:onPage};
 })();
 if(typeof module!=='undefined')module.exports=Passport;
 
@@ -5152,7 +5195,7 @@ const Logbook=(()=>{
     for(const {leg,trip:t} of r.overlap)items.push(note('Your logbook line “'+leg.title+'”, '+whole(leg.row.miles)+' NM, covers the same days as '+(t?.adventure?t.title:'a recorded trip')+'. It is not added again.',
       [button('Yes, same trip',()=>mark(leg,{included:true})),button('No, count both',()=>mark(leg,{separate:true,included:false}))]));
     if(r.unconfirmed.length)items.push(note(plural(r.unconfirmed.length,'entry').replace('entrys','entries')+' not confirmed by you yet: '+r.unconfirmed.slice(0,3).map(l=>l.title).join(', ')+(r.unconfirmed.length>3?'…':'')+'.',[button('Review first',()=>Passport.confirmLeg(r.unconfirmed[0]))]));
-    if(r.noDays.length)items.push(note(plural(r.noDays.length,'entry').replace('entrys','entries')+' without sea days. They add miles but no days to your Yachtmaster target.',[button('Add days',()=>r.noDays[0].past?Passport.openPast(r.noDays[0]):Passport.confirmLeg(r.noDays[0]))]));
+    if(r.noDays.length)items.push(note(plural(r.noDays.length,'entry').replace('entrys','entries')+' without sea days. They add miles but no days to your goal.',[button('Add days',()=>r.noDays[0].past?Passport.openPast(r.noDays[0]):Passport.confirmLeg(r.noDays[0]))]));
     const boats=Passport.lengths();
     if(boats.length)items.push(note('Boat length is missing on '+plural(boats.length,'trip')+', so tidal miles and skipper days under 24 m are not counted there.',[button('All under 24 m',Passport.confirmLengths),button('Enter a length',()=>Passport.openPast(boats[0]))]));
     if(r.noPeople.length)items.push(note(plural(r.noPeople.length,'trip')+' without people aboard.',[button('Add people',()=>openPeople(r.noPeople[0]))]));
@@ -5217,12 +5260,12 @@ const Logbook=(()=>{
     $('pastPerson').onclick=()=>addPerson($('pastCrew'))?.focus();
   }
   // counted: what the targets accept, for the printed CV where they do not stand beside it.
-  function ymTable(target,counted=null){
+  function ymTable(target,counted=null,goal=null){
     const m=mileage(data().legs),t=el('table',''),line=(cells,tag='td')=>{const r=el('tr','');r.append(...cells.map(c=>el(tag,String(c))));return r},nm=v=>whole(v)+' NM';
     t.append(line(['Year','Boat','Miles','Tidal'],'th'),...m.rows.map(r=>line([r.year,r.boat,whole(r.miles),r.mark==='Partly'?'Partly · '+whole(r.tidal):r.mark])),line(['','Total',whole(m.total),whole(m.tidal)+' tidal'],'th'));
     const sum=el('ul','','ymSum');
     // On the page the targets stand right above, so only the split of these trips is said here.
-    sum.append(...[['Tidal',nm(m.tidal)],['Non-tidal',nm(m.other)],...(counted?[['Still to sail',counted.miles<2500?nm(2500-counted.miles)+' of 2,500':'Done'],['Tidal still to sail · under 24 m',counted.tidal<1250?nm(1250-counted.tidal)+' of 1,250':'Done']]:[])].map(([k,v])=>{const n=el('li','');n.append(el('small',k),el('b',v));return n}));
+    sum.append(...[['Tidal',nm(m.tidal)],['Non-tidal',nm(m.other)],...(counted?DeckLog.targets(goal).filter(([,k])=>k==='miles'||k==='tidal').map(([,k,max])=>[k==='miles'?'Still to sail':'Tidal still to sail · under 24 m',counted[k]<max?nm(max-counted[k])+' of '+max.toLocaleString('en-US'):'Done']):[])].map(([k,v])=>{const n=el('li','');n.append(el('small',k),el('b',v));return n}));
     target.replaceChildren(sum,t);
     return m;
   }
@@ -5236,7 +5279,7 @@ const $=id=>document.getElementById(id);
 // During a release this script can meet the previous page. What that page lacks gets a hidden stand-in, so all else works.
 {
   const box=el('div','');box.hidden=true;
-  for(const [id,tag] of Object.entries({newMemory:'button',editLog:'button',logView:'div',routeEdit:'button',roomScene:'div',legChips:'div',sharedPlans:'section',sharedAhead:'div',expenseAsk:'span',expenseSelfSave:'button',whenLabel:'label',whenNote:'p',ownerNameLabel:'label',authEyebrow:'div',passwordForm:'form',passwordNote:'p',signOutOthers:'button',nowSpeed:'b',nowCourse:'b',nowPoint:'small',nowTime:'b',nowMiles:'b',stripAt:'i'}))if(!$(id)){const n=el(tag,'');n.id=id;box.append(n)}
+  for(const [id,tag] of Object.entries({newMemory:'button',editLog:'button',logView:'div',routeEdit:'button',roomScene:'div',legChips:'div',sharedPlans:'section',sharedAhead:'div',expenseAsk:'span',expenseSelfSave:'button',whenLabel:'label',whenNote:'p',ownerNameLabel:'label',authEyebrow:'div',passwordForm:'form',passwordNote:'p',signOutOthers:'button',nowSpeed:'b',nowCourse:'b',nowPoint:'small',nowTime:'b',nowMiles:'b',stripAt:'i',goalTitle:'h3',goalLevel:'select',goalCourseRow:'label',goalCourse:'input',goalNote:'span',goalSource:'a',passageBox:'details'}))if(!$(id)){const n=el(tag,'');n.id=id;box.append(n)}
   if($('photoPick')&&!$('photoPick').elements.when){const when=el('select','');when.name='when';when.setAttribute('form','photoPick');box.append(when)}
   if(box.children.length){document.body.append(box);setTimeout(()=>msg('Deckfin was updated. Reload the page to get the new version.'))}
 }

@@ -122,7 +122,7 @@ const Logbook=(()=>{
     for(const {leg,trip:t} of r.overlap)items.push(note('Your logbook line “'+leg.title+'”, '+whole(leg.row.miles)+' NM, covers the same days as '+(t?.adventure?t.title:'a recorded trip')+'. It is not added again.',
       [button('Yes, same trip',()=>mark(leg,{included:true})),button('No, count both',()=>mark(leg,{separate:true,included:false}))]));
     if(r.unconfirmed.length)items.push(note(plural(r.unconfirmed.length,'entry').replace('entrys','entries')+' not confirmed by you yet: '+r.unconfirmed.slice(0,3).map(l=>l.title).join(', ')+(r.unconfirmed.length>3?'…':'')+'.',[button('Review first',()=>Passport.confirmLeg(r.unconfirmed[0]))]));
-    if(r.noDays.length)items.push(note(plural(r.noDays.length,'entry').replace('entrys','entries')+' without sea days. They add miles but no days to your Yachtmaster target.',[button('Add days',()=>r.noDays[0].past?Passport.openPast(r.noDays[0]):Passport.confirmLeg(r.noDays[0]))]));
+    if(r.noDays.length)items.push(note(plural(r.noDays.length,'entry').replace('entrys','entries')+' without sea days. They add miles but no days to your goal.',[button('Add days',()=>r.noDays[0].past?Passport.openPast(r.noDays[0]):Passport.confirmLeg(r.noDays[0]))]));
     const boats=Passport.lengths();
     if(boats.length)items.push(note('Boat length is missing on '+plural(boats.length,'trip')+', so tidal miles and skipper days under 24 m are not counted there.',[button('All under 24 m',Passport.confirmLengths),button('Enter a length',()=>Passport.openPast(boats[0]))]));
     if(r.noPeople.length)items.push(note(plural(r.noPeople.length,'trip')+' without people aboard.',[button('Add people',()=>openPeople(r.noPeople[0]))]));
@@ -187,12 +187,12 @@ const Logbook=(()=>{
     $('pastPerson').onclick=()=>addPerson($('pastCrew'))?.focus();
   }
   // counted: what the targets accept, for the printed CV where they do not stand beside it.
-  function ymTable(target,counted=null){
+  function ymTable(target,counted=null,goal=null){
     const m=mileage(data().legs),t=el('table',''),line=(cells,tag='td')=>{const r=el('tr','');r.append(...cells.map(c=>el(tag,String(c))));return r},nm=v=>whole(v)+' NM';
     t.append(line(['Year','Boat','Miles','Tidal'],'th'),...m.rows.map(r=>line([r.year,r.boat,whole(r.miles),r.mark==='Partly'?'Partly · '+whole(r.tidal):r.mark])),line(['','Total',whole(m.total),whole(m.tidal)+' tidal'],'th'));
     const sum=el('ul','','ymSum');
     // On the page the targets stand right above, so only the split of these trips is said here.
-    sum.append(...[['Tidal',nm(m.tidal)],['Non-tidal',nm(m.other)],...(counted?[['Still to sail',counted.miles<2500?nm(2500-counted.miles)+' of 2,500':'Done'],['Tidal still to sail · under 24 m',counted.tidal<1250?nm(1250-counted.tidal)+' of 1,250':'Done']]:[])].map(([k,v])=>{const n=el('li','');n.append(el('small',k),el('b',v));return n}));
+    sum.append(...[['Tidal',nm(m.tidal)],['Non-tidal',nm(m.other)],...(counted?DeckLog.targets(goal).filter(([,k])=>k==='miles'||k==='tidal').map(([,k,max])=>[k==='miles'?'Still to sail':'Tidal still to sail · under 24 m',counted[k]<max?nm(max-counted[k])+' of '+max.toLocaleString('en-US'):'Done']):[])].map(([k,v])=>{const n=el('li','');n.append(el('small',k),el('b',v));return n}));
     target.replaceChildren(sum,t);
     return m;
   }

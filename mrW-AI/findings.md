@@ -293,3 +293,9 @@ The review of the redesign found old gaps made easy: leg chips above an open for
 **Context**: On a phone the tabs of a leg (Analysis, Charts, Moments, Details) came after the totals, about two screens down, and three long paragraphs of explanation stood on every tab.
 **Rule**: What changes the page stands right under the title and stays in reach (sticky on a phone). A press on a tab that sits low brings its content into view. A long explanation is folded behind one quiet line that says what it is; a warning such as "Never for navigation" stays in that line, in sight.
 **Also**: A tab with nothing to show is not offered: Polar and sea is hidden for a plain GPS track.
+
+### FINDING-42: A figure from a rule book is read at its source, dated, and kept in one place
+**Context**: The owner asked for all RYA levels (Day Skipper, Coastal Skipper, Yachtmaster) with only his own goal on screen. The Offshore figures were scattered: a list in `ui/log.js`, and 2500 and 1250 typed again in `ui/logbook.js` and in two headings.
+**Rule**: The figures of every level stand once, in `ui/log.js`, with the address of the RYA page and the day they were read. Every screen asks `DeckLog.targets(goal)`. Do not write a figure from memory: two course addresses given from memory answered 404, and the Offshore page states no night hours.
+**Also**: Do not offer a level whose rule the app cannot count. Yachtmaster Ocean asks for 200 miles more than 50 miles from land; Deckfin does not record that, so the level is not in the list.
+**Also**: Right after sign-in the app settles on Trips and closes a page opened meanwhile; a Passport opened in that second can stay on "Reading your trips". Seen in the test of the goal, not fixed yet.

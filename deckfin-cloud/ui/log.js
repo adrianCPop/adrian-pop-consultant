@@ -1,7 +1,19 @@
 'use strict';
 const DeckLog=(()=>{
   const moods=['All smiles','In sync','All hands','Quiet watch','In awe','Worn out'];
-  const goals=[['Miles','miles',2500],['Tidal NM · under 24 m','tidal',1250],['Sea days','days',50],['Skipper days','skipperDays',5],['Passages >60 NM','passages',5],['Of these, overnight','overnights',2],['Of these, skipper','skipper',2]];
+  // One goal at a time: the RYA level a person works toward. Figures as published on rya.org.uk, read on 2026-12-25.
+  // A course gives the experience asked before the practical course. An exam gives the minimum sea time of the last 10 years.
+  // held: what the Coastal exam asks of someone with the Coastal Skipper practical course certificate.
+  const labels={miles:'Miles',tidal:'Tidal NM · under 24 m',days:'Sea days',skipperDays:'Skipper days',night:'Night hours',passages:'Passages >60 NM',overnights:'Of these, overnight',skipper:'Of these, skipper'};
+  const levels=[
+    {id:'day-skipper',name:'Day Skipper',exam:false,source:'https://www.rya.org.uk/course-finder/day-skipper-practical-sailing/',need:{days:5,miles:100,night:4}},
+    {id:'coastal-skipper',name:'Coastal Skipper',exam:false,source:'https://www.rya.org.uk/course-finder/coastal-skipper-practical-sailing-course/',need:{days:15,skipperDays:2,miles:300,night:8}},
+    {id:'yachtmaster-coastal',name:'Yachtmaster Coastal',exam:true,source:'https://www.rya.org.uk/training/certificates-of-competence/yachtmaster-coastal-exam/',need:{miles:800,tidal:400,days:30,skipperDays:2,night:12},held:{miles:400,tidal:200,days:12}},
+    {id:'yachtmaster-offshore',name:'Yachtmaster Offshore',exam:true,source:'https://www.rya.org.uk/training/certificates-of-competence/yachtmaster-offshore-exam/',need:{miles:2500,tidal:1250,days:50,skipperDays:5,passages:5,overnights:2,skipper:2}}];
+  // No goal chosen, or one this page does not know: Yachtmaster Offshore, as it always was.
+  const level=goal=>levels.find(l=>l.id===goal?.level)||levels[3];
+  const targets=goal=>{const l=level(goal),need={...l.need,...(goal?.course?l.held:null)};return Object.keys(l.need).map(k=>[labels[k],k,need[k]])};
+  const goalName=goal=>level(goal).name,goals=targets(null);
   function clean(r){
     const text=k=>String(r[k]??'').trim().slice(0, k==='notes'?1500:100);
     const date=text('date');
@@ -28,11 +40,13 @@ const DeckLog=(()=>{
     return {date,crewMood,crewMoment:crewMoment.trim(),sailingTrip:sailingTrip?{id:sailingTrip.id,name:sailingTrip.name.trim()}:null,boatModel:text('boatModel'),boatLength,registration:text('registration'),crew:members,boat:text('boat'),from:text('from'),to:text('to'),notes:text('notes'),role:['Crew','Watch leader','Skipper'].includes(r.role)?r.role:'Crew',
       days:r.days,miles:r.miles,planned:r.planned,tidal:r.tidal===true,small:boatLength>0?boatLength<24:r.small===true,overnight:r.overnight===true,confirmed:r.confirmed===true};
   }
-  function* recent(rows,now){
+  // all: a course asks for experience, whenever it was. An exam asks for the last 10 years.
+  function* recent(rows,now,all=false){
     const lower=new Date(now);lower.setUTCHours(0,0,0,0);lower.setUTCFullYear(lower.getUTCFullYear()-10);
     for(const row of rows){
       const r=clean(row),ts=Date.parse(r.date);
-      if(r.confirmed&&ts>=lower.getTime()&&ts<=now)yield r;
+      // Night hours are not part of a log entry: the Passport adds them from the track or from what was typed.
+      if(r.confirmed&&(all||ts>=lower.getTime())&&ts<=now)yield {...r,night:Number.isFinite(row.night)&&row.night>0?row.night:0};
     }
   }
   function tidalReview(rows,now=Date.now()){
@@ -58,12 +72,13 @@ const DeckLog=(()=>{
       lengthControl(f);
     };
   }
-  function progress(rows,now=Date.now()){
-    const out={miles:0,tidal:0,days:0,skipperDays:0,passages:0,overnights:0,skipper:0};
-    for(const r of recent(rows,now)){
-      out.miles+=r.miles;out.days+=r.days;
+  function progress(rows,now=Date.now(),goal=null){
+    const out={miles:0,tidal:0,days:0,skipperDays:0,night:0,passages:0,overnights:0,skipper:0};
+    const exam=level(goal).exam; // A course does not ask how long the boat was.
+    for(const r of recent(rows,now,!exam)){
+      out.miles+=r.miles;out.days+=r.days;out.night+=r.night;
       if(r.tidal&&r.small)out.tidal+=r.miles;
-      if(r.role==='Skipper'&&r.small)out.skipperDays+=r.days;
+      if(r.role==='Skipper'&&(r.small||!exam))out.skipperDays+=r.days;
       if(r.planned>60){
         out.passages++;if(r.overnight)out.overnights++;if(r.role==='Skipper')out.skipper++;
       }
@@ -92,6 +107,6 @@ const DeckLog=(()=>{
     return result;
   }
   function weatherAt(data,ts){return data?.get(Math.floor(ts/3600000)*3600000)??null}
-  return {moods,goals,recent,progress,tidalReview,explain,lengthControl,clean,weather,weatherURL,weatherAt};
+  return {moods,goals,levels,level,targets,goalName,recent,progress,tidalReview,explain,lengthControl,clean,weather,weatherURL,weatherAt};
 })();
 if(typeof module!=='undefined')module.exports=DeckLog;

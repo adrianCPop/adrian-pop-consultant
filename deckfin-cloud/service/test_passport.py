@@ -153,6 +153,16 @@ class PassportTests(Sailed):
         self.assertEqual(data['legs'][0]['crew'][0]['id'], data['legs'][1]['crew'][0]['id'])
         self.assertEqual([p['name'] for p in self.passport('member')['legs'][0]['crew']], ['Adi'])
 
+    def test_a_goal_is_one_of_the_levels_and_belongs_to_one_person(self):
+        self.assertIsNone(self.passport()['goal'])
+        code, data = self.post('passport-goal', 'admin', goal='coastal-skipper', course=False)
+        self.assertEqual((code, data['goal']), (200, {'level': 'coastal-skipper', 'course': False}))
+        self.assertEqual(self.post('passport-goal', 'admin', goal='yachtmaster-coastal', course=True)[1]['goal'], {'level': 'yachtmaster-coastal', 'course': True})
+        self.assertIsNone(self.passport('member')['goal'], 'The goal of one person says nothing about another')
+        for bad in ({'goal': 'admiral', 'course': False}, {'goal': 'day-skipper', 'course': 1}, {'goal': 'day-skipper'}, {'goal': ['day-skipper'], 'course': False}, {'goal': 'day-skipper', 'course': False, 'uid': 1}):
+            self.assertEqual(self.post('passport-goal', 'admin', **bad)[0], 400, bad)
+        self.assertEqual(self.passport()['goal'], {'level': 'yachtmaster-coastal', 'course': True})
+
     def test_places_belong_to_one_person(self):
         place = {'id': None, 'lat': 28.0, 'lon': -16.0, 'name': 'San Miguel', 'island': 'Tenerife', 'country': 'ES'}
         status, data = self.post('place-save', 'admin', place=place)

@@ -30,6 +30,7 @@ RAD = math.pi / 180
 def init(c):
     c.executescript("""
   CREATE TABLE IF NOT EXISTS passports(uid INTEGER PRIMARY KEY REFERENCES users(id),name TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS passport_goals(uid INTEGER PRIMARY KEY REFERENCES users(id),goal TEXT NOT NULL,course INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS passport_legs(uid INTEGER NOT NULL REFERENCES users(id),leg TEXT NOT NULL,aboard INTEGER NOT NULL,log TEXT,kept TEXT,journal TEXT,version INTEGER NOT NULL,PRIMARY KEY(uid,leg));
   CREATE TABLE IF NOT EXISTS places(id TEXT PRIMARY KEY,uid INTEGER NOT NULL REFERENCES users(id),lat REAL NOT NULL,lon REAL NOT NULL,name TEXT NOT NULL,island TEXT NOT NULL,country TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS place_owner ON places(uid);
@@ -325,7 +326,8 @@ def view(c, u):
             covers[a['owner'], a['id']] = row['photo'] if row else None
         if a:
             item['adventure'] = {**a, 'cover': covers[a['owner'], a['id']]}
-    return {'name': name, 'legs': result, 'places': [dict(x) for x in c.execute('SELECT id,lat,lon,name,island,country FROM places WHERE uid=? ORDER BY name', (u['id'],))], 'pages': journal.pages(c, u)}
+    goal = c.execute('SELECT goal,course FROM passport_goals WHERE uid=?', (u['id'],)).fetchone()
+    return {'name': name, 'goal': {'level': goal['goal'], 'course': bool(goal['course'])} if goal else None, 'legs': result, 'places': [dict(x) for x in c.execute('SELECT id,lat,lon,name,island,country FROM places WHERE uid=? ORDER BY name', (u['id'],))], 'pages': journal.pages(c, u)}
 
 
 def hours(runs):
@@ -391,6 +393,18 @@ def rename(app, c, u, data):
     if not isinstance(data['name'], str) or len(data['name'].strip()) > 100:
         raise ValueError()
     c.execute('INSERT INTO passports VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET name=excluded.name', (u['id'], data['name'].strip()))
+    return after(c, u)
+
+
+GOALS = ('day-skipper', 'coastal-skipper', 'yachtmaster-coastal', 'yachtmaster-offshore')
+
+
+def set_goal(app, c, u, data):
+    """The RYA level this person works toward, and whether they hold the Coastal Skipper course certificate. The page holds the figures."""
+    only(data, 'goal', 'course')
+    if not isinstance(data['goal'], str) or data['goal'] not in GOALS or not isinstance(data['course'], bool):
+        raise ValueError()
+    c.execute('INSERT INTO passport_goals VALUES(?,?,?) ON CONFLICT(uid) DO UPDATE SET goal=excluded.goal,course=excluded.course', (u['id'], data['goal'], int(data['course'])))
     return after(c, u)
 
 
@@ -496,4 +510,4 @@ def delete_place(app, c, u, data):
     return after(c, u)
 
 
-WRITES = {'passport-name': rename, 'passport-leg': save_leg, 'place-save': save_place, 'place-delete': delete_place}
+WRITES = {'passport-name': rename, 'passport-goal': set_goal, 'passport-leg': save_leg, 'place-save': save_place, 'place-delete': delete_place}

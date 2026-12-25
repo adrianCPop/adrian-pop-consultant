@@ -178,7 +178,7 @@ Create a one-use invitation in Administration. After the friend registers, refre
 
 ## Deployment
 
-Run `python3 -B deckfin-cloud/service/test_sharing.py`, `python3 -B deckfin-cloud/service/test_adventures.py`, `python3 -B deckfin-cloud/service/test_photos.py`, `python3 -B deckfin-cloud/service/test_passport.py`, `python3 -B deckfin-cloud/service/test_journal.py`, `python3 -B deckfin-cloud/test_package.py` and `node deckfin-cloud/test_sharing.cjs`, `node deckfin-cloud/test_crew.cjs` and `node deckfin-cloud/test_trip.cjs` with jsdom 26 on NODE_PATH. Use DeployDeckfinTogether.command from the generated archive. It requires the existing SSH host configuration, the previous matching release of both the UI and standalone Deckfin Cloud container. It stops before migration if the expected configuration differs.
+Run `python3 -B deckfin-cloud/service/test_sharing.py`, `python3 -B deckfin-cloud/service/test_adventures.py`, `python3 -B deckfin-cloud/service/test_photos.py`, `python3 -B deckfin-cloud/service/test_passport.py`, `python3 -B deckfin-cloud/service/test_journal.py`, `python3 -B deckfin-cloud/test_package.py` and `node deckfin-cloud/test_sharing.cjs`, `node deckfin-cloud/test_crew.cjs`, `node deckfin-cloud/test_trip.cjs` and `node deckfin-cloud/test_goal.cjs` with jsdom 26 on NODE_PATH. Use DeployDeckfinTogether.command from the generated archive. It requires the existing SSH host configuration, the previous matching release of both the UI and standalone Deckfin Cloud container. It stops before migration if the expected configuration differs.
 
 The launcher verifies the running Cloud software, builds a replacement from the deployed image and tests schema initialization on a temporary database, then rehearses the migration on a copy of the live data. It saves an integrity-checked SQLite backup in the private VPS release directory and retains the old stopped container. The new service reuses the same volume. Only the dedicated Deckfin service restarts. A graceful frontend nginx reload refreshes its upstream address. The static release checks the existing UI, nginx configuration, tagged image and public routes before and after the swap.
 
@@ -195,6 +195,21 @@ The optional Depth switch works the same way with EMODnet Bathymetry (CC BY 4.0,
 In Passport, confirmed tidal miles are split by length. An entered LOA takes priority. For a missing LOA only confirm Under 24 m when verified. The batch action updates up to 100 unknown historical entries at a time without changing their tidal status. The passage log shows its own recorded entries. Passport includes historical and shared records and applies overlap checks.
 
 Use + Passage only to record a passage whose mileage belongs to a longer trip. It adds no voyage, miles, days or night hours. Logged passages over 65 NM have a separate count. The personal Yachtmaster target uses planned distance strictly over 60 NM, see https://www.rya.org.uk/training/certificates-of-competence/qualifying-passages. This is not a determination of eligibility.
+
+## My goal
+
+The Passport shows one goal: the RYA level the person chose under My goal. Day Skipper and Coastal Skipper show what the RYA asks before the practical course; Yachtmaster Coastal and Yachtmaster Offshore show the minimum sea time of the exam. With no choice the goal is Yachtmaster Offshore, as it always was. Only the targets of that level are drawn, also on the page of a leg and in the printed CV.
+
+| Level | Sea days | Skipper days | Miles | Night hours | Passages over 60 NM |
+|---|---|---|---|---|---|
+| Day Skipper, before the course | 5 | | 100 | 4 | |
+| Coastal Skipper, before the course | 15 | 2 | 300 | 8 | |
+| Yachtmaster Coastal, exam | 30 (12 with the Coastal Skipper course certificate) | 2 | 800 (400) | 12 | |
+| Yachtmaster Offshore, exam | 50 | 5 | 2500 | | 5, of which 2 overnight and 2 as skipper |
+
+The figures were read on rya.org.uk on 2026-12-25 and stand in `ui/log.js` with the address of each page; check them there when the RYA changes its pages. Half of the miles of an exam are asked in tidal waters on boats under 24 m. An exam counts what was confirmed in the past 10 years; a course counts everything confirmed and does not ask for the length of the boat. Night hours come from the track, by the position of the sun, or from what was typed for a past trip. Yachtmaster Ocean is not offered: its qualifying passage asks for things Deckfin does not record, such as the distance from land.
+
+The choice is kept with the account in the table `passport_goals` (new, added on start) and saved by `passport-goal`. A copy in the browser serves the page of a leg before the Passport is read. This is a personal record, not an RYA certificate. `test_goal.cjs`, `tests/deckfin-log.test.mjs` and `service/test_passport.py` check it.
 
 Optional CSV columns include Under 24 m and Passage only (yes/no), plus Passage NM for the actual passage distance. For a passage-only row set Miles and Days to zero, enter Passage NM, and leave Planned NM at zero unless the shortest planned navigable route is known. Missing dates are reported and skipped. A duplicate import leaves the existing entry unchanged.
 

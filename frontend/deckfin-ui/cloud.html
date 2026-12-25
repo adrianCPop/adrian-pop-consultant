@@ -124,12 +124,14 @@
       <div class="tools"><button id="worldFit">Fit</button><button id="worldIn" aria-label="Zoom in">+</button><button id="worldOut" aria-label="Zoom out">−</button></div>
       <span id="passportCredit"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a><span id="passportTilesSource" hidden> · <a href="https://openseamap.org/en/imprint" target="_blank" rel="noopener">OpenSeaMap</a> <a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC BY-SA 2.0</a></span><span id="passportTilesDepthSource" hidden> · Depths in metres: <a href="https://emodnet.ec.europa.eu/en/bathymetry" target="_blank" rel="noopener">EMODnet Bathymetry</a> <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, not for navigation</span></span></div>
     <div id="stamps" tabindex="0" role="group" aria-label="Stamps of your trips"></div>
-    <section id="yachtmaster"><h3>Yachtmaster Offshore</h3><p class="hint">Personal targets. They count only what you confirmed in the past 10 years.</p><div id="passportGoals"></div><p class="hint" id="passportTides"></p>
+    <section id="yachtmaster"><div class="sidehead"><h3 id="goalTitle">Yachtmaster Offshore</h3><label class="goalPick">My goal <select id="goalLevel"></select></label></div>
+      <label id="goalCourseRow" class="goalCourse" hidden><input type="checkbox" id="goalCourse"> I hold the Coastal Skipper practical course certificate</label>
+      <p class="hint"><span id="goalNote">Personal targets. They count only what you confirmed in the past 10 years.</span> <a id="goalSource" href="https://www.rya.org.uk/training/certificates-of-competence/yachtmaster-offshore-exam/" target="_blank" rel="noopener noreferrer">What the RYA asks</a></p><div id="passportGoals"></div><p class="hint" id="passportTides"></p>
       <button id="confirmLengths" hidden>Confirm boats under 24 m</button>
       <details class="passageSummary"><summary>Every trip, as the RYA asks for it</summary><p class="hint">All trips in your Logbook, also those the targets above do not count.</p><div id="ymMileage"></div></details>
-      <details class="passageSummary"><summary id="longPassages"></summary><div id="passageReview"></div>
+      <details class="passageSummary" id="passageBox"><summary id="longPassages"></summary><div id="passageReview"></div>
         <p class="hint">Logged distance is separate from the shortest navigable route used for RYA planning. Only planned distances over 60 NM advance the target above.</p>
-      </details><p class="hint">Days that two entries share count once. Tidal waters are marked by you. A known boat length takes precedence over the checkbox. Check your eligibility against the RYA requirements.</p></section>
+      </details><p class="hint">Days that two entries share count once. <span class="tidesNote">Tidal waters are marked by you. A known boat length takes precedence over the checkbox.</span> Check your eligibility against the RYA requirements.</p></section>
     <div class="passportGrid">
       <section><h3>Records</h3><div id="recordList" class="tiles"></div></section>
       <section><h3>Sailed together</h3><div id="mates"></div></section>

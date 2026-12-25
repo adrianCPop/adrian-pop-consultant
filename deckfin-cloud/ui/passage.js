@@ -480,9 +480,12 @@ const Passage=(()=>{
     const saved=book.get(logKey());
     $('aboard').hidden=!saved?.boat;
     $('aboard').textContent=saved?[saved.sailingTrip?.name,saved.boat,saved.boatModel,saved.boatLength?saved.boatLength+' m':'',saved.crew.length?saved.crew.length+' crew':''].filter(Boolean).join(' · '):'';
-    const totals=DeckLog.progress([...book.values()]);
+    // The goal this person chose in the Passport. Another person's logbook is read against the Offshore targets.
+    const goal=viewing?null:Passport.goal(),totals=DeckLog.progress([...book.values()],Date.now(),goal),title=$('localGoals')?.querySelector('h3'),link=$('localGoals')?.querySelector('a');
+    if(title)title.textContent=DeckLog.goalName(goal)+' · Sail';if(link)link.href=DeckLog.level(goal).source;
     if($('logTides'))$('logTides').textContent=DeckLog.explain([...book.values()]);
-    $('progressLog').replaceChildren(...DeckLog.goals.map(([label,key,max])=>{
+    // Night hours are not in a log entry, so they are counted in the Passport only.
+    $('progressLog').replaceChildren(...DeckLog.targets(goal).filter(([,key])=>key!=='night').map(([label,key,max])=>{
       const cell=el('div',''),bar=el('progress','');
       bar.max=max;bar.value=totals[key];bar.setAttribute('aria-label',label);
       cell.append(el('small',label),el('b',Number(totals[key].toFixed(2))+' / '+max),bar);return cell;

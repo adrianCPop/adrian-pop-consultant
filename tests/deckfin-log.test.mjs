@@ -1,11 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-const {progress,weather,weatherURL,weatherAt,clean}=createRequire(import.meta.url)('../deckfin-cloud/ui/log.js');
+const L=createRequire(import.meta.url)('../deckfin-cloud/ui/log.js'),{progress,weather,weatherURL,weatherAt,clean}=L;
 const now=Date.UTC(2026,11,20),row={date:'2026-01-02',miles:83,planned:60,confirmed:true,overnight:true,role:'Skipper',tidal:true,small:true,days:2};
 test('progress uses confirmed recent records and planned route over 60, not GPS length',()=>{
  const a=progress([row,{...row,confirmed:false},{...row,date:'2015-03-04'},{...row,date:'2027-01-01'}],now);
- assert.deepEqual(a,{miles:83,tidal:83,days:2,skipperDays:2,passages:0,overnights:0,skipper:0});
+ assert.deepEqual(a,{miles:83,tidal:83,days:2,skipperDays:2,night:0,passages:0,overnights:0,skipper:0});
  assert.deepEqual(progress([{...row,planned:60.1}],now),{...a,passages:1,overnights:1,skipper:1});
  assert.equal(progress([{...row,role:'Crew'}],now).skipperDays,0);
  assert.equal(progress([{...row,small:false}],now).skipperDays,0);
@@ -35,4 +35,31 @@ test('tidal review splits unknown length, eligible and large boats without conve
  rows.push({...row,confirmed:false},{...row,date:'2015-01-01'},{...row,tidal:false});
  assert.deepEqual(tidalReview(rows,now),{declared:1043,pending:185,large:264,eligible:594});
  assert.equal(progress(rows,now).tidal,594);
+});
+
+// Figures read on rya.org.uk on 2026-12-25: the course finder pages of Day Skipper and Coastal Skipper practical (sail), and the pre-requisites of the Yachtmaster Coastal and Offshore exams.
+test('a goal is one RYA level with its own targets',()=>{
+ const of=(level,course=false)=>Object.fromEntries(L.targets({level,course}).map(([,k,m])=>[k,m]));
+ assert.deepEqual(L.levels.map(l=>l.id),['day-skipper','coastal-skipper','yachtmaster-coastal','yachtmaster-offshore']);
+ assert.deepEqual(of('day-skipper'),{days:5,miles:100,night:4});
+ assert.deepEqual(of('coastal-skipper'),{days:15,skipperDays:2,miles:300,night:8});
+ assert.deepEqual(of('yachtmaster-coastal'),{miles:800,tidal:400,days:30,skipperDays:2,night:12});
+ assert.deepEqual(of('yachtmaster-coastal',true),{miles:400,tidal:200,days:12,skipperDays:2,night:12},'With the Coastal Skipper course certificate: 12 days and 400 miles');
+ assert.deepEqual(of('yachtmaster-offshore'),{miles:2500,tidal:1250,days:50,skipperDays:5,passages:5,overnights:2,skipper:2});
+ assert.deepEqual(of('yachtmaster-offshore',true),of('yachtmaster-offshore'),'The course certificate shortens only the Coastal exam');
+ assert.deepEqual(L.targets(null),L.targets({level:'yachtmaster-offshore'}),'No goal chosen: the Offshore targets, as before');
+ assert.deepEqual(L.targets({level:'admiral'}),L.targets(null));
+ assert.equal(L.goalName({level:'coastal-skipper'}),'Coastal Skipper');assert.equal(L.goalName(null),'Yachtmaster Offshore');
+ for(const l of L.levels)assert.match(l.source,/^https:\/\/www\.rya\.org\.uk\//);
+});
+test('night hours count, and a course also counts what is older than ten years',()=>{
+ const old={...row,date:'2012-06-01',night:3};
+ assert.equal(progress([{...row,night:2.5},old],now).night,2.5);
+ assert.equal(progress([{...row,night:2.5},old],now,{level:'day-skipper'}).night,5.5);
+ assert.equal(progress([row,old],now,{level:'coastal-skipper'}).days,4);
+ assert.equal(progress([row,old],now,{level:'yachtmaster-coastal'}).days,2,'An exam asks for the last 10 years');
+ assert.equal(progress([{...row,night:-1},{...row,night:'x'}],now).night,0);
+ assert.equal(progress([{...row,small:false}],now,{level:'coastal-skipper'}).skipperDays,2,'A course does not ask how long the boat was');
+ assert.equal(progress([{...row,small:false}],now,{level:'yachtmaster-coastal'}).skipperDays,0);
+ assert.equal(progress([{...row,date:'2027-01-01'}],now,{level:'day-skipper'}).days,0,'Never a day that has not come');
 });

@@ -60,10 +60,11 @@ const Passport=(()=>{
     for(const l of [...counted(legs),...legs.filter(l=>l.aboard&&only(l))]){
       if(!l.log)continue;
       const key=JSON.stringify([l.date,l.endDate||(l.end?new Date(l.end).toISOString().slice(0,10):l.date),l.boat,l.from,l.to].map(s=>String(s||'').trim().toLowerCase()));
-      const r={...l.log,boatLength:l.boatLength||0,date:l.date,confirmed:true,miles:l.confirmed};
+      // Night hours: from the track by the sun, or as typed for a past trip. Each hour was already counted once by the service.
+      const r={...l.log,boatLength:l.boatLength||0,date:l.date,confirmed:true,miles:l.confirmed,night:(l.nightMs||0)/3600000};
       if(only(l)){
         if(seen.has(key))continue;
-        r.days=r.miles=0;
+        r.days=r.miles=r.night=0;
       }else if(!l.counts)r.days=r.planned=0;
       if(r.planned>60)seen.add(key);
       rows.push(r);
@@ -87,6 +88,29 @@ const Passport=(()=>{
   const flag=code=>String.fromCodePoint(...[...code].map(c=>127397+c.charCodeAt(0)));
   const nm=v=>v.toFixed(2)+' NM',time=ms=>Math.floor(ms/3600000)+' h '+String(Math.floor(ms/60000)%60).padStart(2,'0')+' min';
   const send=async(name,body)=>{data=await api(name,{account:user.email,...body});redraw()};
+  // The goal: the RYA level this person chose. Kept with the account; a copy in this browser serves the page of a leg before the Passport is read.
+  const goalKey=()=>'deckfin.goal.'+(user?.email||'');
+  function goal(){
+    if(data)return data.goal||null;
+    try{const g=JSON.parse(localStorage.getItem(goalKey()));return g&&typeof g.level==='string'?{level:g.level,course:g.course===true}:null}catch{return null}
+  }
+  let goalShown;
+  function drawGoal(g){
+    const l=DeckLog.level(g),pick=$('goalLevel'),has=k=>k in l.need;
+    if(!pick.options.length)pick.append(...DeckLog.levels.map(x=>new Option(x.name,x.id)));
+    pick.value=l.id;$('goalTitle').textContent=l.name;$('goalCourse').checked=!!g?.course;$('goalCourseRow').hidden=!l.held;
+    $('goalNote').textContent=(l.exam?'Personal targets from the minimum sea time of the exam. They count only what you confirmed in the past 10 years.':'What the RYA asks before the practical course. Everything you confirmed counts, whenever it was.')+(has('night')?' Night hours of a GPS track are estimated from the sun.':'');
+    $('goalSource').href=l.source;$('passageBox').hidden=!has('passages');$('passportTides').hidden=!has('tidal');$('yachtmaster').classList.toggle('noTides',!has('tidal'));
+    try{if(g)localStorage.setItem(goalKey(),JSON.stringify(g));else localStorage.removeItem(goalKey())}catch{}
+    // The page of a leg shows the same goal.
+    const now=JSON.stringify(g);if(now!==goalShown){goalShown=now;if(current&&current.source!=='local'&&!viewing)Passage.showProgress()}
+  }
+  async function saveGoal(){
+    const pick=$('goalLevel'),box=$('goalCourse');pick.disabled=box.disabled=true;$('passportMsg').textContent='';
+    try{await send('passport-goal',{goal:pick.value,course:box.checked})}
+    catch(e){$('passportMsg').textContent=e.message||'The goal was not saved. Try again.';drawGoal(goal())}
+    finally{pick.disabled=box.disabled=false}
+  }
   function stamp(a,i){
     const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),add=(tag,attrs,text)=>{
       const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(text)n.textContent=text;svg.append(n);
@@ -136,7 +160,7 @@ const Passport=(()=>{
       const edit=button(p.place?'Edit':'Name it',()=>openPlace(p));edit.setAttribute('aria-label',(p.place?'Edit ':'Name ')+text.firstChild.textContent);
       row.append(text,edit);return row;
     }));
-    const rowsForGoals=logRows(legs),progress=DeckLog.progress(rowsForGoals);
+    const mine=goal(),rowsForGoals=logRows(legs),progress=DeckLog.progress(rowsForGoals,Date.now(),mine);drawGoal(mine);
     Logbook.ymTable($('ymMileage'));
     const held=DeckLog.tidalReview(legs.filter(l=>l.past&&!only(l)&&l.aboard&&!l.counts&&l.log?.tidal)
       .map(l=>({...l.log,date:l.date,confirmed:true}))).declared;
@@ -151,7 +175,7 @@ const Passport=(()=>{
       }));
     }
     if($('passportTides'))$('passportTides').textContent=DeckLog.explain(rowsForGoals)+(held?' · Another '+Number(held.toFixed(2))+' tidal NM held for overlapping dates. Review the matching trips below.':'');
-    $('passportGoals').replaceChildren(...DeckLog.goals.map(([name,key,max])=>{
+    $('passportGoals').replaceChildren(...DeckLog.targets(mine).map(([name,key,max])=>{
       const cell=el('div',''),bar=el('progress','');bar.max=max;bar.value=progress[key];bar.setAttribute('aria-label',name);
       const n=el('b',String(Number(progress[key].toFixed(2)))),left=Math.max(0,max-progress[key]),up=key==='miles'||key==='tidal'?Math.ceil(left):Number(left.toFixed(2));n.append(el('em',' / '+max));
       cell.append(el('small',name),n,bar,el('span',left>0?up.toLocaleString('en-US')+' to go':'Done','toGo'));return cell;
@@ -268,8 +292,8 @@ const Passport=(()=>{
     out.replaceChildren(el('h1',data.name||'Sailing CV'),el('p','Sailing CV · '+span.format(Date.now())),
       table(['Total NM','Of which by GPS','Sailing days','Hours at sea','Night hours','Logbook entries'],[[t.total.toFixed(2),t.recorded.toFixed(2),String(t.days),t.hours.toFixed(1),t.night.toFixed(1),String(t.voyages)]]),
       el('h2','Boats'),table(['Boat','Model','LOA','NM'],b.map(x=>[x.name,x.model,x.length?x.length+' m':'',x.miles.toFixed(2)])),
-      el('h2','Mileage by trip'),(()=>{const box=el('div','');return Logbook.ymTable(box,DeckLog.progress(logRows(data.legs))).rows.length?box:el('p','No trips yet.')})(),
-      el('h2','Yachtmaster Offshore · Sail, personal targets'),table(['Target','Confirmed','Goal'],DeckLog.goals.map(([n,k,m])=>[n,String(Number(progress[k].toFixed(2))),String(m)])),
+      el('h2','Mileage by trip'),(()=>{const box=el('div','');return Logbook.ymTable(box,progress,goal()).rows.length?box:el('p','No trips yet.')})(),
+      el('h2',DeckLog.goalName(goal())+' · Sail, personal targets'),table(['Target','Confirmed','Goal'],DeckLog.targets(goal()).map(([n,k,m])=>[n,String(Number(progress[k].toFixed(2))),String(m)])),
       el('h2','Logbook'),table(['Date','Trip','Boat','From – to','Role','Skipper / instructor','GPS NM','Confirmed NM','Status'],rows.map(l=>[l.date,[l.adventure?.name,l.title].filter(Boolean).join(' · '),l.boat,[l.from,l.to].filter(Boolean).join(' – '),l.role,[l.role==='Skipper'?'Self':'',...l.crew.filter(p=>['Skipper','Instructor'].includes(p.role)).map(p=>p.name+' ('+p.role+')')].filter(Boolean).join(', '),l.past||l.manual?'':l.distance.toFixed(2),l.log?l.confirmed.toFixed(2):'',only(l)?status(l)+' · '+l.row.miles+' NM logged':status(l)])),
       el('p','Self-declared record from Deckfin. Confirmed figures were reviewed by the holder. GPS figures are automatic estimates and may include motoring. Each hour counts once.'));
   }
@@ -450,6 +474,7 @@ const Passport=(()=>{
     $('removePage').onclick=async()=>{if(!confirm('Remove this photo? Trips you copied from it stay.'))return;try{await send('page-delete',{id:pastPage});$('pageDialog').close()}catch(err){$('pageMsg').textContent=err.message}};
     $('passportTab').onclick=()=>show().catch(err=>{$('passportMsg').textContent=err.message});
     $('renamePassport').onclick=()=>{$('nameForm').hidden=!$('nameForm').hidden;$('nameForm').elements.holder.value=data?.name||'';if(!$('nameForm').hidden)$('nameForm').elements.holder.focus()};
+    $('goalLevel').onchange=$('goalCourse').onchange=saveGoal;
     $('nameForm').onsubmit=guarded($('nameForm'),$('passportMsg'),async f=>{await send('passport-name',{name:f.holder.value});$('nameForm').hidden=true});
     $('claimForm').onsubmit=guarded($('claimForm'),$('claimMsg'),async f=>{
       const log={role:f.role.value,days:+f.days.value,miles:+f.miles.value,planned:+f.planned.value,tidal:f.tidal.checked,small:f.small.checked,overnight:f.overnight.checked};
@@ -473,6 +498,6 @@ const Passport=(()=>{
     BigMap.hands(c,{zoom:step,pan(dx,dy){const s=256*2**zoomTo;middle=[middle[0]-dx/s,Math.max(0,Math.min(1,middle[1]-dy/s))];map()}});
     new ResizeObserver(map).observe(c);
   }
-  return {...pure,mount,data:()=>data,confirmLengths,lengths:()=>unknownLengths(),load,row:historyRow,openPast,savePast,confirmLeg:l=>l.own&&!l.manual?inLogbook(l):openClaim(l),offer,log,logged,rescue,restore,busy,show,hide,map,repaint:redraw,visible:()=>!$('passport').hidden,onMap:onPage};
+  return {...pure,mount,goal,data:()=>data,confirmLengths,lengths:()=>unknownLengths(),load,row:historyRow,openPast,savePast,confirmLeg:l=>l.own&&!l.manual?inLogbook(l):openClaim(l),offer,log,logged,rescue,restore,busy,show,hide,map,repaint:redraw,visible:()=>!$('passport').hidden,onMap:onPage};
 })();
 if(typeof module!=='undefined')module.exports=Passport;

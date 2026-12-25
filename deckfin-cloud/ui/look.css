@@ -217,3 +217,7 @@ dialog>.sidehead{flex-wrap:nowrap;align-items:flex-start;margin-bottom:10px}dial
 #replayView:is([data-leg=charts],[data-leg=moments]) #myLog{display:none}
 details.explain{margin:14px 0 0}details.explain>summary{font-size:14px;font-weight:400;color:var(--muted)}details.explain>p{margin:0 0 8px}
 @media(max-width:900px){#dashboard[data-page=leg] #player{position:sticky;top:0;z-index:6;background:var(--bg);margin:0 calc(-1*var(--pad));padding:0 var(--pad)}}
+/* The goal: one RYA level, chosen beside its name. */
+#yachtmaster>.sidehead{align-items:center;flex-wrap:wrap;gap:8px 14px}.goalPick{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted);margin:0}.goalPick select{min-height:40px;font-size:15px;max-width:60vw}
+.goalCourse{display:flex;align-items:center;gap:10px;margin:8px 0 0;min-height:44px;font-size:15px}
+.noTides :is(#confirmLengths,.tidesNote){display:none!important}

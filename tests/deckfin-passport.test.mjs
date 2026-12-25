@@ -56,7 +56,7 @@ test('a passage inside the trip adds only passage credit, once',()=>{
  const trip=leg({confirmed:185,log}),only=leg({past:true,counts:false,distance:0,confirmed:0,row:{passageOnly:true},log:{...log,planned:67}});
  const rows=P.logRows([trip,only,only]);
  assert.deepEqual(P.totals([trip,only]),P.totals([trip]));
- assert.deepEqual(L.progress(rows,Date.UTC(2026,11,20)),{miles:185,tidal:185,days:7,skipperDays:7,passages:1,skipper:1,overnights:1});
+ assert.deepEqual(L.progress(rows,Date.UTC(2026,11,20)),{miles:185,tidal:185,days:7,skipperDays:7,night:0,passages:1,skipper:1,overnights:1});
  assert.equal(L.progress(P.logRows([{...trip,log:only.log},only]),Date.UTC(2026,11,20)).passages,1);
 });
 test('round trip preserves passage date, overnight and length; planned takes precedence',()=>{
