@@ -2870,7 +2870,7 @@ const School=(()=>{
   function hide(){if(ready())$('schoolPage').hidden=true}
 
   function take(next){
-    data={schools:next.schools,create:next.create,stranded:next.stranded||[]};
+    data={schools:next.schools,create:next.create,stranded:next.stranded||[],skills:next.skills||null};
     if(!data.schools.some(s=>s.id===at))at=data.schools[0]?.id||null;
     $('schoolTab').hidden=!data.schools.length||!!viewing;
     if($('schoolNew'))$('schoolNew').hidden=!data.create||!!viewing;
@@ -2967,10 +2967,20 @@ const School=(()=>{
       el('p',[t.boat,lead,t.people?t.people+' aboard':''].filter(Boolean).join(' · ')||'No boat or crew yet','hint'));
     const o=t.offer,acts=row();
     if(o){
-      box.append(el('p',placesLine(s,t),'schoolPlaces'));
+      if(placesLine(s,t))box.append(el('p',placesLine(s,t),'schoolPlaces'));
       if(o.mine){
         box.append(el('p',mineLine(o),'schoolMine'));
         if(o.mine.state==='in'&&o.price)box.append(el('p','You pay the school directly. Deckfin only shows what the school recorded.','hint'));
+        const c=o.mine.confirmed;
+        if(c){
+          const logged=Passport.data()?.legs.some(l=>l.confirmation===c.id)??!!c.logged;
+          box.append(el('p',c.by+' confirmed '+milesWords(c)+'.','schoolMine'),el('p',(logged?'They are in your logbook. ':'They are not in your logbook until you add them. ')+NOT_RYA,'hint'));
+          if(!logged)acts.append(keyed(button('Add to my logbook',()=>toLogbook(c.id)),tripKey(t)+'|log'));
+        }
+      }
+      if(t.left&&o.signups){
+        const aboard=o.signups.filter(x=>x.state==='in');
+        if(aboard.length)box.append(el('p',aboard.filter(x=>x.confirmed).length+' of '+aboard.length+' with confirmed miles','schoolPlaces'));
       }
     }
     if(t.open)acts.append(button('Open the trip',()=>open(t)));
@@ -3002,6 +3012,14 @@ const School=(()=>{
       if(asked.length)waits.push([asked.length===1?asked[0].name+' asks for a place on '+name:asked.length+' people ask for a place on '+name,t]);
       else if(waiting.length&&free>0)waits.push([waiting[0].name+' is first on the waiting list of '+name+', and '+count(free,'place is','places are')+' free',t]);
     }
+    // Asked once the trip is over, and for a month: a school that confirms no miles is not asked for ever.
+    const month=new Date(Date.now()-30*86400000).toISOString().slice(0,10);
+    const owed=s.trips.map(t=>[t,(t.left&&last(t)&&last(t)<today&&last(t)>=month&&t.offer?.signups||[]).filter(x=>x.can&&!x.confirmed)]).filter(x=>x[1].length);
+    if(owed.length){
+      const list=el('ul','','schoolList');
+      for(const [t,people] of owed){const line=el('li',''),words=el('div','');words.append(el('strong',(people.length===1?people[0].name+' has':people.length+' people have')+' no confirmed miles on '+(t.name||'a trip')));line.append(words,keyed(button('Confirm miles',()=>openTrip(t,'miles')),tripKey(t)+'|miles'));list.append(line)}
+      nodes.push(el('h2','Miles to confirm'),list);
+    }
     if(waits.length){
       const list=el('ul','','schoolList');
       for(const [text,t] of waits){const line=el('li',''),words=el('div','');words.append(el('strong',text));line.append(words,keyed(button('Open the list',()=>openTrip(t)),tripKey(t)+'|list'));list.append(line)}
@@ -3018,7 +3036,7 @@ const School=(()=>{
     }
     nodes.push(el('p',staff(s)
       ?'The school sees only the trips given to it. Personal trips and logbooks stay with each person.'
-      :'Your logbook is yours. The school sees only the school trips you are on. If you leave, all of it stays with you.','schoolNote'));
+      :'Your logbook is yours. The school sees only the school trips you are on. If you leave, all of it stays with you. Miles and skills an instructor confirmed for you are in your Passport.','schoolNote'));
     return nodes;
   }
   function seasonPage(s){
@@ -3037,6 +3055,17 @@ const School=(()=>{
 
   // Places, sign-ups and recorded payments -----------------------------------------
   // Deckfin records what the school says it received. It takes no money.
+  const NOT_RYA='A confirmation from an instructor is not an RYA certificate.',SAILING=['Crew','Watch leader','Skipper'];
+  const milesWords=c=>c.miles+' NM, '+count(c.days,'sea day','sea days')+(c.night?', '+c.night+' h at night':'')+', as '+c.role.toLowerCase()+(c.tidal?', tidal':'');
+  // The person's own logbook takes it from here: the school writes nothing there.
+  async function toLogbook(id){
+    $('logbookTab').click();
+    // Read again: the school may have corrected its figures since the logbook was last read, and a correction keeps the id.
+    await Passport.reload();
+    // The school changed its word since this card was read: the logbook shows what stands now, and the card is read again.
+    if(!(Passport.data()?.confirmations||[]).some(c=>c.id===id))return load();
+    Passport.addConfirmed(id);
+  }
   const RECORD='Deckfin records what the school received. It takes no money.',CURRENCIES=['EUR','GBP','USD','CHF','RON','SEK','NOK','DKK','PLN','TRY'];
   const sum=(n,o)=>n+' '+o.currency,count=(n,one,more)=>n+' '+(n===1?one:more);
   const boatName=b=>b.name||(b.model?b.model+', name to confirm':'Boat to be named');
@@ -3046,6 +3075,8 @@ const School=(()=>{
   const priceText=o=>o.price?sum(o.price,o)+(o.deposit?', deposit '+sum(o.deposit,o):''):'';
   function placesLine(s,t){
     const o=t.offer,left=o.places-o.taken;
+    // A trip that has left offers nothing more to a student: only who runs it still reads its places.
+    if(t.left&&!staff(s))return '';
     return [staff(s)?(o.open?'Sign-ups open':'Sign-ups closed'):'',o.boats>1?o.boats+' boats':'',
       !o.places?'No places set yet':staff(s)?o.taken+' of '+o.places+' places taken':left>0?count(left,'place left','places left'):'No place left',priceText(o)].filter(Boolean).join(' · ');
   }
@@ -3058,7 +3089,7 @@ const School=(()=>{
     const owed=!o.price?'':m.rest?' All paid.':m.deposit?' Deposit received, '+sum(o.price-o.deposit,o)+' left.':o.deposit?' Deposit of '+sum(o.deposit,o)+' is due.':' '+sum(o.price,o)+' is due.';
     return 'You have a place on '+m.boat+(m.lead?', with '+m.lead:'')+'.'+owed;
   }
-  function openTrip(t){inTrip=tripKey(t);part='people';tab='season';draw();$('schoolBody').querySelector('.schoolBack')?.focus({preventScroll:true})}
+  function openTrip(t,to='people'){inTrip=tripKey(t);part=to;tab='season';draw();$('schoolBody').querySelector('.schoolBack')?.focus({preventScroll:true})}
   const where=t=>({school:school().id,host:t.owner,id:t.id});
   // A press on the page that asks the server: one at a time, and a refusal is said.
   function does(x,text,fn){
@@ -3077,11 +3108,11 @@ const School=(()=>{
     top.append(el('h2',t.name||'Trip without a name'),el('p',[span(t),[t.from,t.to].filter(Boolean).join(' to ')].filter(Boolean).join(' · ')),el('p',placesLine(s,t),'schoolPlaces'));
     nodes.push(row(back),top);
     if(run)nodes.push(row(keyed(button('Boats, places and price',()=>offerForm(s,t)),'trip|offer')));
-    const parts=[['people','People'],['boats','Boats'],...(run?[['money','Payments']]:[])],seg=el('div','','switch schoolSeg');
+    const parts=[['people','People'],['boats','Boats'],...(run?[['money','Payments']]:[]),...(t.left||o.signups?.some(x=>x.confirmed)?[['miles','Sign off']]:[])],seg=el('div','','switch schoolSeg');
     if(!parts.some(x=>x[0]===part))part='people';
     seg.setAttribute('role','group');seg.setAttribute('aria-label','Parts of this trip');
     for(const [k,name] of parts){const b=keyed(button(name,()=>{part=k;draw()}),'part|'+k);b.setAttribute('aria-pressed',String(k===part));seg.append(b)}
-    nodes.push(seg,...({people:peoplePart,boats:boatsPart,money:moneyPart})[part](s,t,run));
+    nodes.push(seg,...({people:peoplePart,boats:boatsPart,money:moneyPart,miles:milesPart})[part](s,t,run));
     return nodes;
   }
   function peoplePart(s,t,run){
@@ -3132,6 +3163,90 @@ const School=(()=>{
     }
     nodes.push(aboard.length?list:el('p','Nobody has a place yet.','hint'),el('p',RECORD,'schoolNote'));
     return nodes;
+  }
+  // After the trip has left: who was aboard, and what the school confirms each of them sailed.
+  function milesPart(s,t){
+    const o=t.offer,aboard=o.signups.filter(x=>x.state==='in'||x.confirmed),fleet=new Map(o.fleet.map(b=>[b.id,b])),list=el('ul','','schoolList'),nodes=[];
+    for(const x of aboard){
+      const li=el('li',''),text=el('div',''),c=x.miles;
+      const seen=x.skills&&data.skills?Object.keys(x.skills).length:null;
+      text.append(el('strong',x.name),el('small',[boatName(fleet.get(x.boat)||{}),c?milesWords(c)+', confirmed by '+c.by+' on '+day.format(c.at*1000):x.confirmed?'Miles confirmed':'Miles not confirmed yet',
+        seen===null?'':seen?seen+' of '+data.skills.length+' skills marked':'No skill marked yet',x.member?'':'left the school'].filter(Boolean).join(' · ')));
+      li.append(text);
+      if(x.can)li.append(does(x,c?'Change miles':'Confirm miles',()=>milesForm(s,t,x)));
+      // What was said about someone who has since left the school stands as it is: it is theirs now.
+      if(x.confirmed&&x.member&&(x.can||o.manage))li.append(does(x,'Take back',()=>unconfirm(s,t,x)));
+      if(x.can){
+        if(seen!==null)li.append(does(x,'Skills',()=>skillsForm(s,t,x)));
+      }
+      list.append(li);
+    }
+    nodes.push(aboard.length?list:el('p','Nobody had a place on this trip, so there are no miles to confirm.','hint'));
+    if(aboard.length&&!aboard.some(x=>x.can))nodes.push(el('p','Miles are confirmed by an admin of the school, by '+(t.by||'the owner of the trip')+', or by the instructor who leads the boat.','hint'));
+    nodes.push(el('p','Each person adds their confirmed miles to their own logbook. Nothing is written there for them. '+(data.skills?'Skills show in their Passport. ':'')+NOT_RYA,'schoolNote'));
+    return nodes;
+  }
+  // The sheet of one person in this school: what an instructor who sailed with them saw them do.
+  const LEVELS=['Not yet','Practised','On their own'];
+  function skillsForm(s,t,x){
+    const form=el('form','','schoolSkills'),picks=new Map,go=el('button','Save','primary');
+    for(const k of data.skills){
+      const select=el('select','');select.name=k.id;select.append(...LEVELS.map((name,i)=>new Option(name,i)));select.value=String(x.skills[k.id]||0);
+      // What another instructor marked is theirs to change, or an admin's.
+      if(x.fixed?.includes(k.id)){select.disabled=true;select.title='Marked by another instructor'}
+      picks.set(k.id,select);form.append(field(k.name,select));
+    }
+    if(x.fixed?.length)form.append(el('p','The greyed lines were marked by another instructor. Only they or an admin of the school change them.','hint'));
+    form.append(el('p','Mark what you saw '+x.name+' do on the water. They read it in their Passport with your name, and keep it if they leave the school. A mark from an instructor is not an RYA certificate.','hint'),row(go,act('Cancel',close)));
+    form.onsubmit=async e=>{
+      e.preventDefault();$('schoolDialogMsg').textContent='';
+      const changed={};
+      for(const [id,select] of picks)if(+select.value!==(x.skills[id]||0))changed[id]=+select.value;
+      if(!Object.keys(changed).length)return close();
+      go.disabled=true;
+      try{await send('school-skills',{...where(t),member:x.member,skills:changed});close()}catch(err){$('schoolDialogMsg').textContent=err.message}finally{go.disabled=false}
+    };
+    dialog('Skills of '+x.name,[el('p',t.name,'schoolLead'),form],s.name);
+    form.querySelector('select').focus();
+  }
+  let lastMiles=null;
+  function milesForm(s,t,x){
+    const o=t.offer,was=x.miles||lastMiles?.[tripKey(t)]||{},form=el('form','','schoolOffer'),num=(v,step,max)=>{const i=el('input','');i.type='number';i.inputMode='decimal';i.min='0';i.max=String(max);i.step=step;i.value=v??'';return i};
+    const first=Date.parse(t.start),until=Date.parse(last(t)),span_=first&&until?Math.min(366,Math.round((until-first)/86400000)+1):1;
+    const miles=num(was.miles,'any',50000),days=num(was.days??span_,'1',366),night=num(was.night||'','any',8784),role=el('select',''),tidal=el('input',''),tick=el('label','','schoolTick');
+    miles.name='miles';days.name='days';night.name='night';role.name='role';tidal.name='tidal';tidal.type='checkbox';tidal.checked=!!was.tidal;
+    role.append(...SAILING.map(r=>new Option(r,r)));role.value=was.role||'Crew';tick.append(tidal,' Tidal waters');
+    // The others on the same boat who have nothing yet: one word from their instructor can cover them all.
+    const rest=o.signups.filter(y=>y!==x&&y.can&&!y.confirmed&&y.state==='in'&&y.boat===x.boat),all=el('input',''),also=el('label','','schoolTick');
+    all.type='checkbox';all.name='all';also.append(all,' Also for the '+(rest.length===1?'other person':rest.length+' others')+' on this boat who have no confirmation yet: '+rest.map(y=>y.name).join(', '));
+    const go=el('button',x.miles?'Save':'Confirm miles','primary');
+    form.noValidate=true;
+    form.append(field('Miles sailed',miles),field('Sea days',days),field('Night hours, if any',night),field('Role aboard',role),tick,...(rest.length&&!x.miles?[also]:[]),
+      el('p','You confirm what '+x.name+' sailed on this trip. They read it with your name and add it to their own logbook. '+NOT_RYA,'hint'),row(go,act('Cancel',close)));
+    form.onsubmit=async e=>{
+      e.preventDefault();$('schoolDialogMsg').textContent='';
+      const said={miles:+miles.value,days:+days.value,night:+night.value||0,role:role.value,tidal:tidal.checked};
+      if(!(said.miles>=.1&&said.miles<=50000)){$('schoolDialogMsg').textContent='Enter the miles sailed.';miles.focus();return}
+      if(days.value.trim()===''||!Number.isInteger(said.days)||said.days<0||said.days>366){$('schoolDialogMsg').textContent='Sea days are a whole number, 0 to 366.';days.focus();return}
+      if(!(said.night>=0&&said.night<=said.days*24+24)){$('schoolDialogMsg').textContent='Night hours cannot be more than the trip had.';night.focus();return}
+      go.disabled=true;
+      try{
+        const done=[];
+        try{for(const y of [x,...(all.checked?rest:[])]){await send('school-miles',{...where(t),member:y.member,...said});done.push(y.name)}}
+        catch(err){
+          // Said with who it was saved for. The list behind is read again, so the rest is done from what stands now.
+          if(!done.length)throw err;
+          lastMiles={[tripKey(t)]:said};close();msg('Confirmed for '+done.join(', ')+'. Then it stopped: '+err.message);return;
+        }
+        lastMiles={[tripKey(t)]:said};close();
+      }catch(err){$('schoolDialogMsg').textContent=err.message}finally{go.disabled=false}
+    };
+    dialog((x.miles?'Change the miles of ':'Confirm the miles of ')+x.name,[el('p',t.name,'schoolLead'),form],s.name);
+    miles.focus();
+  }
+  function unconfirm(s,t,x){
+    dialog('Take back the confirmation of '+x.name+'?',[el('p','Their logbook keeps what they wrote in it. It no longer says that the school confirmed it. Deckfin tells them nothing: let them know yourself.'),
+      row(act('Take back',async()=>{await send('school-miles-clear',{...where(t),member:x.member});close()},'primary'),act('Keep',close))],s.name);
   }
   // One boat with room, said with how much room: the person gets a place on it.
   function boatPick(o,x){
@@ -5300,6 +5415,28 @@ const Passport=(()=>{
     const r=records(legs),items=[['Longest passage',r.longest,l=>nm(passageNM(l))],['Longest time at sea',r.time,l=>time(l.elapsed)],['Highest GPS speed',r.fastest,l=>l.peak.toFixed(1)+' kn'],['Longest night',r.night,l=>time(l.nightMs)]];
     $('recordList').replaceChildren(...items.filter(([,l])=>l).map(([name,l,f])=>tile(name,f(l),l.title+' · '+(Date.parse(l.date)?span.format(Date.parse(l.date)):l.date))),...(t.hours?[tile('Recorded under way',time(t.hours*3600000),'GPS tracks only')]:[]));
     if(t.best)$('recordList').append(tile('Best day',nm(t.best[1]),span.format(Date.parse(t.best[0]))+' · UTC day'));
+    // What schools said about this person: miles confirmed after a trip, and skills seen on the water. Theirs to keep.
+    // One box for each school, by its key: a school that changed its name stays one, and two of one name stay two.
+    const said=marks(),sheets=data.skills||[],of=x=>x.key||x.school,schools=[...new Set([...sheets.map(of),...said.map(of)])];
+    $('schoolRecord').hidden=!schools.length;
+    $('schoolRecordBody').replaceChildren(...schools.map(key=>{
+      const box=el('article','','schoolSheet'),got=said.filter(c=>of(c)===key),sheet=sheets.find(p=>of(p)===key);
+      // Called as it was the last time it said something.
+      const last=[...got.map(c=>[c.at,c.school]),...(sheet?sheet.skills.map(k=>[k.at,sheet.school]):[])].sort((a,b)=>b[0]-a[0])[0];
+      box.append(el('h4',last[1]));
+      if(got.length){
+        box.append(el('p',nm(got.reduce((n,c)=>n+c.miles,0))+' confirmed on '+got.length+(got.length===1?' trip':' trips'),'schoolSum'));
+        const list=el('ul','','skillList');
+        for(const c of got){const li=el('li',''),text=el('div','');text.append(el('span',c.trip.name||'A school trip'),el('small',[Date.parse(c.trip.start)?span.format(Date.parse(c.trip.start)):'','confirmed by '+c.by,legs.some(l=>l.confirmation===c.id)?'in your logbook':'not in your logbook yet'].filter(Boolean).join(' · ')));li.append(text,el('b',nm(c.miles),'skillLevel'));list.append(li)}
+        box.append(list);
+      }
+      if(sheet){
+        const list=el('ul','','skillList');
+        for(const k of sheet.skills){const li=el('li',''),text=el('div','');text.append(el('span',k.name),el('small','seen by '+k.by+(k.trip?' on '+k.trip:'')));li.append(text,el('b',k.level===2?'On your own':'Practised','skillLevel'+(k.level===2?' own':'')));list.append(li)}
+        box.append(el('h5','Skills'),list);
+      }
+      return box;
+    }));
     $('fleet').replaceChildren(...boats(legs,data.tripPhotos||[]).map(b=>{
       const card=el('article','','boatCard');
       if(b.cover||b.shot){
@@ -5500,12 +5637,18 @@ const Passport=(()=>{
     text.append(el('small',[span.format(l.start),...(l.covered?[]:[l.adventure?.name,l.boat]),[l.from,l.to].filter(Boolean).join(' → '),l.role==='Skipper'&&!l.covered?'Skipper':''].filter(Boolean).join(' · ')));
     if(l.log?.tidal&&!only(l))text.append(el('small',!l.counts&&l.past?'Tidal · held for overlapping dates':l.boatLength>=24?'Tidal · 24 m or longer':l.boatLength>0||l.log.small?'Tidal · under 24 m':'Tidal · check length or confirm under 24 m'));
     if(l.kept)text.append(el('small','Your own entry. The leg itself is no longer in a trip you can open.'));
+    const c=l.past?markOf(l):null;
+    // The school's word and the person's line are two things: where they differ, both are said.
+    if(c){
+      const differs=Math.abs(c.miles-l.row.miles)>.006||c.days!==l.row.days||c.role!==l.row.role;
+      text.append(el('small','Confirmed by '+c.by+', '+c.school+': '+nm(c.miles)+', '+c.days+(c.days===1?' sea day':' sea days')+', as '+c.role.toLowerCase()+(differs?'. Your line says '+nm(l.row.miles)+', '+l.row.days+(l.row.days===1?' sea day':' sea days')+', as '+l.row.role.toLowerCase():'')+'. Not an RYA certificate.','schoolMark'));
+    }
     const miles=el('div','','historyMiles');miles.append(el('b',only(l)?nm(l.row.miles||l.row.planned):nm(l.covered?l.gps:sailed(l)||(l.past?l.row.miles:l.manual?l.typed.miles:0))),el('span',state,'state '+(['Confirmed','Logged by you'].includes(state)?'ok':state==='GPS estimate'||l.covered?'':'off')));
     if(l.past){
       if(!l.counts&&!only(l))actions.append(button('Count it anyway',()=>savePast([{id:l.leg,version:l.version,row:{...l.row,separate:true,included:false}}])));
       // The other way round is one press away: let the recordings count and this line wait.
       if(l.row.leads)actions.append(button('Let the recordings count',()=>savePast([{id:l.leg,version:l.version,row:{...l.row,leads:false}}])));
-      actions.append(button('Edit',()=>openPast(l)),...(!only(l)&&!l.row.included&&!l.row.leads&&homes().length?[button('Add to trip',()=>openMove(l))]:[]),button('Remove',()=>{if(confirm('Remove this past trip?'))return send('experience-delete',{id:l.leg})}));
+      actions.append(button('Edit',()=>openPast(l)),...(!only(l)&&!l.row.included&&!l.row.leads&&!c&&homes().length?[button('Add to trip',()=>openMove(l))]:[]),button('Remove',()=>{if(confirm('Remove this past trip?'))return send('experience-delete',{id:l.leg})}));
       row.append(text,miles,actions);return row;
     }
     if(l.journal?.notes)text.append(el('p',l.journal.notes,'reflection'));
@@ -5722,7 +5865,7 @@ const Passport=(()=>{
     $('pastForm').querySelector('.primary').textContent=on?'Save passage':'Save trip';
   }
   function openPast(l=null,page=null,passage=false,focus='start'){
-    pasting=l;const f=$('pastForm').elements,r=l?.row||{role:'Crew',days:1,miles:'',planned:'',night:'',page};
+    pasting=l;marking=null;$('pastMark')?.remove();const f=$('pastForm').elements,r=l?.row||{role:'Crew',days:1,miles:'',planned:'',night:'',page};
     $('pastForm').reset();$('pastMsg').textContent='';$('pastTitle').textContent=l?'Edit past trip':'Past trip';$('nextPast').hidden=!!l;
     for(const k of ['start','end','boat','boatModel','boatLength','role','from','to','days','miles','planned','night','notes'])f.namedItem(k).value=r[k]||(k==='days'||k==='miles')&&r[k]===0?r[k]:r[k]||'';
     for(const k of ['tidal','small','overnight'])f[k].checked=!!r[k];
@@ -5736,10 +5879,32 @@ const Passport=(()=>{
     pastPage=r.page||null;$('pastPage').hidden=!pastPage;if(pastPage)$('pastPage').firstElementChild.src=pageSrc(pastPage);
     if(!$('pastDialog').open)$('pastDialog').showModal();f.namedItem(focus).focus();
   }
+  // Miles a school confirmed for this person: the form opens with them, and the person saves the line as their own.
+  const marks=()=>data?.confirmations||[],markOf=l=>l.confirmation?marks().find(c=>c.id===l.confirmation)||null:null;
+  const unlogged=()=>marks().filter(c=>!data.legs.some(l=>l.confirmation===c.id));
+  // Lines the person typed for the same days: the mark belongs on one of them, so the miles are not counted twice.
+  const sameTrip=c=>data.legs.filter(l=>l.past&&!only(l)&&!markOf(l)&&l.row.start<=(c.trip.end||c.trip.start)&&l.row.end>=c.trip.start);
+  const markLine=(l,id)=>savePast([{id:l.leg,version:l.version,row:{...l.row,confirmation:id}}]);
+  function addConfirmed(id,fresh=false){
+    const x=marks().find(c=>c.id===id);if(!x||data.legs.some(l=>l.confirmation===id))return;
+    if(!fresh&&sameTrip(x).length){
+      // The choice is the person's: it is shown where the logbook asks, under Worth a look.
+      $('logbookReview').open=true;[...$('reviewList').children].find(n=>n.dataset.mark===id)?.querySelector('button')?.focus();return;
+    }
+    openPast(null);marking=id;
+    const note=el('p',x.by+' of '+x.school+' confirmed these figures. Change what you logged differently: the line is yours. A confirmation from an instructor is not an RYA certificate.','hint');
+    note.id='pastMark';$('pastTitle').after(note);
+    const f=$('pastForm').elements,t=x.trip;
+    for(const [k,v] of Object.entries({start:t.start,end:t.end||t.start,boat:t.boat,boatModel:t.model||'',from:t.from,to:t.to,role:x.role,days:x.days,miles:x.miles,night:x.night||''}))f.namedItem(k).value=v;
+    // Tidal miles count only with the length of the boat, so that field is shown.
+    f.tidal.checked=x.tidal;$('pastMore').open=x.tidal||!!t.model;$('pastTitle').textContent='Trip confirmed by '+x.school;$('nextPast').hidden=true;
+    DeckLog.lengthControl(f);
+  }
   const pageSrc=(id,size='full')=>'api/log-photo?'+new URLSearchParams({id,size});
   async function submitPast(f,again){
     const moved=pasting&&(pasting.row.start!==f.start.value||pasting.row.end!==f.end.value);
-    const row={separate:pasting?.row.separate||false,included:!moved&&(pasting?.row.included||false),page:pastPage,crew:Logbook.read($('pastCrew')),...(pasting?.row.leads?{leads:true}:{})};
+    const mark=pasting?.row.confirmation||marking;
+    const row={separate:pasting?.row.separate||false,included:!moved&&(pasting?.row.included||false),page:pastPage,crew:Logbook.read($('pastCrew')),...(pasting?.row.leads?{leads:true}:{}),...(mark?{confirmation:mark}:{})};
     for(const k of ['start','end','boat','boatModel','role','from','to','notes'])row[k]=f.namedItem(k).value;
     for(const k of ['boatLength','days','miles','planned','night'])row[k]=+f.namedItem(k).value||0;
     for(const k of ['tidal','small','overnight'])row[k]=f[k].checked;
@@ -5752,13 +5917,15 @@ const Passport=(()=>{
     }
     if(row.end<row.start)throw Error('End date must be on or after the start.');
     const twin=await savePast([{id:pasting?.leg||null,version:pasting?.version||0,row}]);
+    // The same trip was in the logbook already: the confirmation now marks that line, and nothing was added twice.
+    if(marking&&data.legs.some(l=>l.confirmation===marking)&&(twin||data.updated)){$('pastStatus').textContent='This trip was already in your logbook. It now says who confirmed it.';$('pastDialog').close();return}
     if(twin)throw Error('This trip is already in your logbook.');
     if(data.updated)throw Error('This trip is already in your logbook.');
     $('pastStatus').textContent=row.passageOnly?'Passage saved without adding mileage.':'Past trip saved.';
     if(again){const {boat,boatModel,boatLength,small}=row;openPast(null,pastPage,row.passageOnly);for(const [k,v] of Object.entries({boat,boatModel,boatLength}))f.namedItem(k).value=v||'';f.small.checked=small;DeckLog.lengthControl(f);if(boatModel||boatLength||small)$('pastMore').open=true}
     else $('pastDialog').close();
   }
-  let pasting=null,pastPage=null,loading=false,csvRows=[];
+  let pasting=null,pastPage=null,loading=false,csvRows=[],marking=null;
   async function readCsv(e){
     const file=e.target.files[0];e.target.value='';if(!file)return;
     csvRows=[];$('csvErrors').replaceChildren();$('csvPreview').replaceChildren();$('csvImport').disabled=true;
@@ -5855,7 +6022,7 @@ const Passport=(()=>{
     BigMap.hands(c,{zoom:step,pan(dx,dy){const s=256*2**zoomTo;middle=[middle[0]-dx/s,Math.max(0,Math.min(1,middle[1]-dy/s))];map()}});
     new ResizeObserver(map).observe(c);
   }
-  return {...pure,mount,goal:()=>data?goal():null,data:()=>data,send,confirmLengths,lengths:()=>unknownLengths(),load,reload,row:historyRow,openPast,savePast,confirmLeg:l=>l.own&&!l.manual?inLogbook(l):openClaim(l),offer,log,logged,rescue,restore,busy,show,hide,map,repaint:redraw,visible:()=>!$('passport').hidden,onMap:onPage,placeZoom:()=>placeZoom};
+  return {...pure,mount,goal:()=>data?goal():null,data:()=>data,send,confirmLengths,lengths:()=>unknownLengths(),load,reload,row:historyRow,openPast,addConfirmed,sameTrip,markLine,unlogged:()=>data?unlogged():[],savePast,confirmLeg:l=>l.own&&!l.manual?inLogbook(l):openClaim(l),offer,log,logged,rescue,restore,busy,show,hide,map,repaint:redraw,visible:()=>!$('passport').hidden,onMap:onPage,placeZoom:()=>placeZoom};
 })();
 if(typeof module!=='undefined')module.exports=Passport;
 
@@ -6171,18 +6338,26 @@ const Logbook=(()=>{
     if(l.crew.length){const names=el('ul','');names.append(...l.crew.map(p=>{const n=el('li',p.name);n.append(el('small',p.role));return n}));row.append(names)}
     row.append(button(l.crew.length?'Edit people':'+ Add people aboard',()=>openPeople(l)));return row;
   }
+  const marked=(id,n)=>{n.dataset.mark=id;return n};
   function note(text,actions){const n=el('div','','reviewItem'),box=el('div','','actions');box.append(...actions);n.append(el('p',text),box);return n}
   function reviewBox(){
     const r=review(data().legs),items=[],mark=(l,change)=>Passport.savePast([{id:l.leg,version:l.version,row:{...l.row,...change}}]);
     for(const {leg,trip:t} of r.overlap)items.push(note('Your logbook line “'+leg.title+'”, '+whole(leg.row.miles)+' NM, covers the same days as '+(t?.adventure?t.title:'a recorded trip')+'. It is not added again.',
       [button('Yes, same trip',()=>mark(leg,{included:true})),...(apart(leg.row.start,leg.row.end)<=92?[button('Same trip, keep my figures',()=>mark(leg,{leads:true,included:false,separate:false}))]:[]),button('No, count both',()=>mark(leg,{separate:true,included:false}))]));
+    // What a school confirmed and the person has not taken into their logbook yet. The school writes nothing here.
+    for(const c of Passport.unlogged())items.push(marked(c.id,note(c.school+' confirmed '+c.miles+' NM for you on '+(c.trip.name||'a trip')+(c.trip.start?', '+range({start:c.trip.start,end:c.trip.end||c.trip.start})+' '+c.trip.start.slice(0,4):'')+': '+plural(c.days,'sea day')+' as '+c.role.toLowerCase()+', by '+c.by+'. '+(Passport.sameTrip(c).length?'You logged these days already. If it is the same trip, mark your line: the miles are then counted once.':'It is not in your logbook yet.')+' A confirmation from an instructor is not an RYA certificate.',
+      [...Passport.sameTrip(c).slice(0,3).map(l=>button('It is my trip: '+l.title+', '+whole(l.row.miles)+' NM',()=>Passport.markLine(l,c.id))),
+       button(Passport.sameTrip(c).length?'Add as another trip':'Add to my logbook',()=>Passport.addConfirmed(c.id,true))])));
     if(r.unconfirmed.length)items.push(note(plural(r.unconfirmed.length,'entry').replace('entrys','entries')+' not confirmed by you yet: '+r.unconfirmed.slice(0,3).map(l=>l.title).join(', ')+(r.unconfirmed.length>3?'…':'')+'.',[button('Review first',()=>Passport.confirmLeg(r.unconfirmed[0]))]));
     if(r.noDays.length)items.push(note(plural(r.noDays.length,'entry').replace('entrys','entries')+' without sea days. They add miles but no days to your goal.',[button('Add days',()=>r.noDays[0].past?Passport.openPast(r.noDays[0]):Passport.confirmLeg(r.noDays[0]))]));
     const boats=Passport.lengths();
     // A course asks nothing about tides or the length of the boat.
     if(boats.length&&DeckLog.level(Passport.goal()).need.tidal)items.push(note('Boat length is missing on '+plural(boats.length,'trip')+', so tidal miles and skipper days under 24 m are not counted there.',[button('All under 24 m',Passport.confirmLengths),button('Enter a length',()=>Passport.openPast(boats[0],null,false,'boatLength'))]));
     if(r.noPeople.length)items.push(note(plural(r.noPeople.length,'trip')+' without people aboard.',[button('Add people',()=>openPeople(r.noPeople[0]))]));
-    $('reviewList').replaceChildren(...items);$('logbookReview').hidden=!items.length;$('reviewCount').textContent=String(items.length);
+    // The list is drawn again whenever the logbook is read: the keyboard stays on the question it was on.
+    const on=document.activeElement?.closest?.('#reviewList [data-mark]'),at=on?[on.dataset.mark,[...on.querySelectorAll('button')].indexOf(document.activeElement)]:null;
+    $('reviewList').replaceChildren(...items);$('logbookReview').hidden=!items.length;
+    if(at)items.find(n=>n.dataset.mark===at[0])?.querySelectorAll('button')[at[1]]?.focus();$('reviewCount').textContent=String(items.length);
   }
   function draw(){
     if(!data()||$('logbookPage').hidden)return;
@@ -6262,7 +6437,7 @@ const $=id=>document.getElementById(id);
 // During a release this script can meet the previous page. What that page lacks gets a hidden stand-in, so all else works.
 {
   const box=el('div','');box.hidden=true;
-  for(const [id,tag] of Object.entries({newMemory:'button',editLog:'button',logView:'div',routeEdit:'button',roomScene:'div',legChips:'div',sharedPlans:'section',sharedAhead:'div',expenseAsk:'span',expenseSelfSave:'button',whenLabel:'label',whenNote:'p',ownerNameLabel:'label',authEyebrow:'div',passwordForm:'form',passwordNote:'p',signOutOthers:'button',nowSpeed:'b',nowCourse:'b',nowPoint:'small',nowTime:'b',nowMiles:'b',stripAt:'i',goalTitle:'h3',goalLevel:'select',goalCourseRow:'label',goalCourse:'input',goalNote:'span',goalSource:'a',passageBox:'details',pastMore:'details',groupSingles:'button',roomSchool:'p',moreSchool:'button'}))if(!$(id)){const n=el(tag,'');n.id=id;box.append(n)}
+  for(const [id,tag] of Object.entries({newMemory:'button',editLog:'button',logView:'div',routeEdit:'button',roomScene:'div',legChips:'div',sharedPlans:'section',sharedAhead:'div',expenseAsk:'span',expenseSelfSave:'button',whenLabel:'label',whenNote:'p',ownerNameLabel:'label',authEyebrow:'div',passwordForm:'form',passwordNote:'p',signOutOthers:'button',nowSpeed:'b',nowCourse:'b',nowPoint:'small',nowTime:'b',nowMiles:'b',stripAt:'i',goalTitle:'h3',goalLevel:'select',goalCourseRow:'label',goalCourse:'input',goalNote:'span',goalSource:'a',passageBox:'details',pastMore:'details',groupSingles:'button',roomSchool:'p',moreSchool:'button',schoolRecord:'section',schoolRecordBody:'div'}))if(!$(id)){const n=el(tag,'');n.id=id;box.append(n)}
   if($('photoPick')&&!$('photoPick').elements.when){const when=el('select','');when.name='when';when.setAttribute('form','photoPick');box.append(when)}
   if(box.children.length){document.body.append(box);setTimeout(()=>msg('Deckfin was updated. Reload the page to get the new version.'))}
 }

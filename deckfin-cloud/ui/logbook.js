@@ -130,18 +130,26 @@ const Logbook=(()=>{
     if(l.crew.length){const names=el('ul','');names.append(...l.crew.map(p=>{const n=el('li',p.name);n.append(el('small',p.role));return n}));row.append(names)}
     row.append(button(l.crew.length?'Edit people':'+ Add people aboard',()=>openPeople(l)));return row;
   }
+  const marked=(id,n)=>{n.dataset.mark=id;return n};
   function note(text,actions){const n=el('div','','reviewItem'),box=el('div','','actions');box.append(...actions);n.append(el('p',text),box);return n}
   function reviewBox(){
     const r=review(data().legs),items=[],mark=(l,change)=>Passport.savePast([{id:l.leg,version:l.version,row:{...l.row,...change}}]);
     for(const {leg,trip:t} of r.overlap)items.push(note('Your logbook line “'+leg.title+'”, '+whole(leg.row.miles)+' NM, covers the same days as '+(t?.adventure?t.title:'a recorded trip')+'. It is not added again.',
       [button('Yes, same trip',()=>mark(leg,{included:true})),...(apart(leg.row.start,leg.row.end)<=92?[button('Same trip, keep my figures',()=>mark(leg,{leads:true,included:false,separate:false}))]:[]),button('No, count both',()=>mark(leg,{separate:true,included:false}))]));
+    // What a school confirmed and the person has not taken into their logbook yet. The school writes nothing here.
+    for(const c of Passport.unlogged())items.push(marked(c.id,note(c.school+' confirmed '+c.miles+' NM for you on '+(c.trip.name||'a trip')+(c.trip.start?', '+range({start:c.trip.start,end:c.trip.end||c.trip.start})+' '+c.trip.start.slice(0,4):'')+': '+plural(c.days,'sea day')+' as '+c.role.toLowerCase()+', by '+c.by+'. '+(Passport.sameTrip(c).length?'You logged these days already. If it is the same trip, mark your line: the miles are then counted once.':'It is not in your logbook yet.')+' A confirmation from an instructor is not an RYA certificate.',
+      [...Passport.sameTrip(c).slice(0,3).map(l=>button('It is my trip: '+l.title+', '+whole(l.row.miles)+' NM',()=>Passport.markLine(l,c.id))),
+       button(Passport.sameTrip(c).length?'Add as another trip':'Add to my logbook',()=>Passport.addConfirmed(c.id,true))])));
     if(r.unconfirmed.length)items.push(note(plural(r.unconfirmed.length,'entry').replace('entrys','entries')+' not confirmed by you yet: '+r.unconfirmed.slice(0,3).map(l=>l.title).join(', ')+(r.unconfirmed.length>3?'…':'')+'.',[button('Review first',()=>Passport.confirmLeg(r.unconfirmed[0]))]));
     if(r.noDays.length)items.push(note(plural(r.noDays.length,'entry').replace('entrys','entries')+' without sea days. They add miles but no days to your goal.',[button('Add days',()=>r.noDays[0].past?Passport.openPast(r.noDays[0]):Passport.confirmLeg(r.noDays[0]))]));
     const boats=Passport.lengths();
     // A course asks nothing about tides or the length of the boat.
     if(boats.length&&DeckLog.level(Passport.goal()).need.tidal)items.push(note('Boat length is missing on '+plural(boats.length,'trip')+', so tidal miles and skipper days under 24 m are not counted there.',[button('All under 24 m',Passport.confirmLengths),button('Enter a length',()=>Passport.openPast(boats[0],null,false,'boatLength'))]));
     if(r.noPeople.length)items.push(note(plural(r.noPeople.length,'trip')+' without people aboard.',[button('Add people',()=>openPeople(r.noPeople[0]))]));
-    $('reviewList').replaceChildren(...items);$('logbookReview').hidden=!items.length;$('reviewCount').textContent=String(items.length);
+    // The list is drawn again whenever the logbook is read: the keyboard stays on the question it was on.
+    const on=document.activeElement?.closest?.('#reviewList [data-mark]'),at=on?[on.dataset.mark,[...on.querySelectorAll('button')].indexOf(document.activeElement)]:null;
+    $('reviewList').replaceChildren(...items);$('logbookReview').hidden=!items.length;
+    if(at)items.find(n=>n.dataset.mark===at[0])?.querySelectorAll('button')[at[1]]?.focus();$('reviewCount').textContent=String(items.length);
   }
   function draw(){
     if(!data()||$('logbookPage').hidden)return;

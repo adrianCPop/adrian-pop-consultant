@@ -19,7 +19,7 @@ from adventures import Refused, identifier, whole, words
 ROLES = ('Crew', 'Watch leader', 'Skipper')
 ABOARD = ('Instructor', 'Skipper', 'Crew')
 # Added after the first release. Entries without them stay valid.
-LATER = {'passageOnly', 'crew', 'included', 'leads'}
+LATER = {'passageOnly', 'crew', 'included', 'leads', 'confirmation'}
 LONGEST_LEADING = 92  # Days. A line that covers years is a typing slip, and would silence every recording in them.
 TEXT = {'boat': 100, 'boatModel': 100, 'from': 100, 'to': 100, 'notes': 1500}
 FIELDS = {'start', 'end', *TEXT, 'boatLength', 'role', 'days', 'miles', 'planned', 'night', 'tidal', 'small', 'overnight', 'separate', 'page'}
@@ -90,6 +90,13 @@ def entry(c, u, row):
             people.append({'name': name, 'role': person['role']})
     if people:
         out['crew'] = people
+    # Miles a school confirmed for this person. A confirmation that is not theirs, or was taken back, is not kept on the line.
+    mark = row.get('confirmation')
+    if mark is not None:
+        if not isinstance(mark, str):
+            raise ValueError()
+        if c.execute('SELECT 1 FROM school_miles WHERE id=? AND uid=?', (mark, u['id'])).fetchone():
+            out['confirmation'] = mark
     out['page'] = row['page']
     if row['page'] is not None and not c.execute('SELECT 1 FROM log_pages WHERE id=? AND uid=?', (identifier(row['page']), u['id'])).fetchone():
         raise ValueError()
@@ -115,13 +122,21 @@ def save(app, c, u, data):
         if not isinstance(item, dict) or set(item) != {'id', 'version', 'row'}:
             raise ValueError()
         row, version = entry(c, u, item['row']), whole(item['version'])
+        if row.get('confirmation') and any(x['id'] != item['id'] and json.loads(x['row']).get('confirmation') == row['confirmation'] for x in c.execute('SELECT id,row FROM experience WHERE uid=?', (u['id'],))):
+            raise Refused(409, 'These confirmed miles are already on another trip in your logbook')
         twin = c.execute('SELECT id FROM experience WHERE uid=? AND digest=?', (u['id'], same(row))).fetchone()
         if item['id'] is None:
             # A row corrected after its import is still the same row of the same file.
-            known = c.execute('SELECT * FROM experience WHERE uid=? AND (digest=? OR origin=?)', (u['id'], same(row), same(row))).fetchone()
-            if known or c.execute('SELECT 1 FROM experience_moved WHERE uid=? AND digest=?', (u['id'], same(row))).fetchone():
+            mark = row.get('confirmation')
+            # What a school confirmed is no file read twice: only a line that says the same today is the same trip.
+            known = c.execute('SELECT * FROM experience WHERE uid=? AND (digest=? OR origin=?)', (u['id'], same(row), '' if mark else same(row))).fetchone()
+            if known or not mark and c.execute('SELECT 1 FROM experience_moved WHERE uid=? AND digest=?', (u['id'], same(row))).fetchone():
                 stored = json.loads(known['row']) if known else None
-                if data.get('fill') and stored and row.get('crew') and not stored.get('crew'):
+                if mark and stored is not None and stored.get('confirmation') != mark and not (stored.get('confirmation') and held(c, u, stored['confirmation'])):
+                    # The trip is in the logbook already: what the school confirmed marks that line, and nothing is added twice.
+                    c.execute('UPDATE experience SET row=?,version=version+1 WHERE id=?', (json.dumps({**stored, 'confirmation': mark}, allow_nan=False), known['id']))
+                    updated += 1
+                elif data.get('fill') and stored and row.get('crew') and not stored.get('crew'):
                     # The same file again, now with the people. Nothing else is touched.
                     c.execute('UPDATE experience SET row=?,version=version+1 WHERE id=?', (json.dumps({**stored, 'crew': row['crew']}, allow_nan=False), known['id']))
                     updated += 1
@@ -133,7 +148,7 @@ def save(app, c, u, data):
         old = c.execute('SELECT version,row FROM experience WHERE id=? AND uid=?', (identifier(item['id']), u['id'])).fetchone()
         if not old:
             raise Refused(404, 'Entry not found')
-        if any(json.loads(old['row']).get(k) and k not in item['row'] for k in LATER):
+        if any(json.loads(old['row']).get(k) and k not in item['row'] for k in LATER if k != 'confirmation' or held(c, u, json.loads(old['row']).get('confirmation'))):
             raise Refused(409, 'This page is out of date. Reload before saving.')
         if old['version'] != version:
             raise Refused(409, 'This entry changed. Reload before saving.')
@@ -164,8 +179,10 @@ def into_adventure(app, c, u, data):
     if set(data) != {'account', 'id', 'adventure'}:
         raise ValueError()
     ident = identifier(data['adventure'])
-    adventures.access(c, u, u['id'], ident)
     found = c.execute('SELECT * FROM experience WHERE id=? AND uid=?', (identifier(data['id']), u['id'])).fetchone()
+    if found and json.loads(found['row']).get('confirmation') and held(c, u, json.loads(found['row'])['confirmation']):
+        raise Refused(409, 'This line carries miles a school confirmed. It stays in your logbook as it is.')
+    adventures.access(c, u, u['id'], ident)
     if not found:
         raise Refused(404, 'Entry not found')
     row = json.loads(found['row'])
@@ -189,8 +206,13 @@ def into_adventure(app, c, u, data):
     return passport.after(c, u)
 
 
+def held(c, u, mark):
+    return bool(c.execute('SELECT 1 FROM school_miles WHERE id=? AND uid=?', (mark, u['id'])).fetchone())
+
+
 def past(c, u, legs, person):
     """Past voyages as passport items. Days that a recording already covers wait for a decision."""
+    marks = {x[0] for x in c.execute('SELECT id FROM school_miles WHERE uid=?', (u['id'],))}
     # A typed leg only stands in the way when it looks like the same passage.
     # A leg inside a trip that keeps its figures still stands in the way of every other line on its days.
     recorded = {d for x in legs if (x['counts'] or x.get('covered')) and not x['manual'] for d in covered_days(x)}
@@ -207,7 +229,8 @@ def past(c, u, legs, person):
         result.append({'leg': x['id'], 'own': False, 'kept': False, 'past': True, 'manual': False, 'typed': None, 'title': ' – '.join(v for v in (row['from'], row['to']) if v) or row['boat'] or 'Past trip', 'adventure': None, 'date': row['start'], 'endDate': row['end'],
                        **{k: row[k] for k in ('boat', 'boatModel', 'boatLength', 'from', 'to', 'role')}, 'crew': [x for x in (person(p) for p in row.get('crew', [])) if x], 'aboard': True, 'version': x['version'], 'row': row, 'sameDays': clash and not leads,
                        'log': {k: row[k] for k in ('role', 'days', 'miles', 'planned', 'tidal', 'small', 'overnight')}, 'journal': None, 'start': at, 'end': at + (last - first).days * 86400000, 'gps': 0, 'gpsDays': 0, 'overlap': None, 'counts': counts,
-                       'distance': 0, 'elapsed': 0, 'gpsNight': 0, 'nightMs': row['night'] * 3600000 if counts else 0, 'peak': None, 'days': {}, 'line': [], 'startAt': None, 'endAt': None, 'confirmed': row['miles'] if counts else 0})
+                       'distance': 0, 'elapsed': 0, 'gpsNight': 0, 'nightMs': row['night'] * 3600000 if counts else 0, 'peak': None, 'days': {}, 'line': [], 'startAt': None, 'endAt': None, 'confirmed': row['miles'] if counts else 0,
+                       'confirmation': row.get('confirmation') if row.get('confirmation') in marks else None})
     return result
 
 

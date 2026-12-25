@@ -115,7 +115,7 @@ class PlacesTests(PlacesBase):
         self.assertNotIn('SECRET', str(seen))
         status, data = self.ask(school)
         self.assertEqual(status, 200, data)
-        self.assertEqual(self.trip(school, 'student')['offer']['mine'], {'state': 'asked', 'boat': '', 'lead': '', 'deposit': False, 'rest': False})
+        self.assertEqual(self.trip(school, 'student')['offer']['mine'], {'state': 'asked', 'boat': '', 'lead': '', 'deposit': False, 'rest': False, 'confirmed': None})
         self.assertEqual(self.ask(school)[0], 200, 'Asking twice changes nothing')
         mine = self.signups(school)
         self.assertEqual([(x['name'], x['state'], x['boat'], x['deposit'], x['rest']) for x in mine.values()], [('Sam Student', 'asked', '', False, False)])
@@ -145,7 +145,7 @@ class PlacesTests(PlacesBase):
         lead = self.person_of(school, 'Maria Coach')['id']
         self.offer(school, boats=[{**seen['fleet'][0], 'lead': lead}, seen['fleet'][1]])
         mine = self.trip(school, 'second')['offer']
-        self.assertEqual(mine['mine'], {'state': 'in', 'boat': 'Pelican', 'lead': 'Maria Coach', 'deposit': False, 'rest': False})
+        self.assertEqual(mine['mine'], {'state': 'in', 'boat': 'Pelican', 'lead': 'Maria Coach', 'deposit': False, 'rest': False, 'confirmed': None})
         self.assertEqual(self.trip(school, 'student')['offer']['mine']['boat'], 'Boat to be named')
         self.assertNotIn('signups', mine)
         self.assertNotIn('fleet', mine)
@@ -179,7 +179,7 @@ class PlacesTests(PlacesBase):
         self.place(school, 'Sam Student')
         self.assertEqual(self.paid(school, 'Sam Student', False, True), (409, {'error': 'Record the deposit first'}))
         self.assertEqual(self.paid(school, 'Sam Student', True, False)[0], 200)
-        self.assertEqual(self.trip(school, 'student')['offer']['mine'], {'state': 'in', 'boat': 'Pelican', 'lead': '', 'deposit': True, 'rest': False})
+        self.assertEqual(self.trip(school, 'student')['offer']['mine'], {'state': 'in', 'boat': 'Pelican', 'lead': '', 'deposit': True, 'rest': False, 'confirmed': None})
         self.assertEqual(self.paid(school, 'Sam Student', True, True, who='teacher')[0], 200)
         self.assertEqual((self.signups(school)['Sam Student']['deposit'], self.signups(school)['Sam Student']['rest']), (True, True))
         # Another instructor sees who is aboard, never who paid. A student and an outsider record nothing.

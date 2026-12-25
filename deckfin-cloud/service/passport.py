@@ -330,7 +330,8 @@ def view(c, u):
         if a:
             item['adventure'] = {**a, 'cover': covers[a['owner'], a['id']]}
     goal = c.execute('SELECT goal,course FROM passport_goals WHERE uid=?', (u['id'],)).fetchone()
-    return {'name': name, 'goal': {'level': goal['goal'], 'course': bool(goal['course'])} if goal else None, 'legs': result, 'places': [dict(x) for x in c.execute('SELECT id,lat,lon,name,island,country FROM places WHERE uid=? ORDER BY name', (u['id'],))], 'pages': journal.pages(c, u), 'tripPhotos': journal.trip_photos(c, u)}
+    return {'name': name, 'goal': {'level': goal['goal'], 'course': bool(goal['course'])} if goal else None, 'legs': result, 'places': [dict(x) for x in c.execute('SELECT id,lat,lon,name,island,country FROM places WHERE uid=? ORDER BY name', (u['id'],))], 'pages': journal.pages(c, u), 'tripPhotos': journal.trip_photos(c, u),
+            'confirmations': adventures.school.confirmations(c, u), 'skills': adventures.school.skills_of(c, u)}
 
 
 def hours(runs):

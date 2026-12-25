@@ -277,7 +277,7 @@ The files sit beside the logbook pages on the server, so the daily backup alread
 
 ## Sailing schools
 
-A school is a link between accounts. It owns no logbook and no trip. `service/school.py` holds it in six tables that are only added: `schools`, `school_members`, `school_links`, `school_trips`, and for the places of a trip `school_offers` and `school_signups`.
+A school is a link between accounts. It owns no logbook and no trip. `service/school.py` holds it in eight tables that are only added: `schools`, `school_members`, `school_links`, `school_trips`, for the places of a trip `school_offers` and `school_signups`, and for what was said after it `school_miles` and `school_skills`.
 
 Only the administrator of Deckfin creates a school, from Account. A role in a school is admin, instructor or student, and a person can hold more than one. It is apart from the role in Deckfin and from the sailing role in a crew list: it opens no trip and creates no school. A school keeps at least one admin.
 
@@ -303,9 +303,27 @@ What each role reads is decided by the service. A student reads the price, how m
 
 A trip with people on its list stays in the school: it is not taken back or taken off the season, and its owner does not leave the school, is not removed and does not lose the staff role, until they are taken off. Only someone who is staff today runs a trip or is named as leading a boat. Someone who leaves the school frees their place on trips that have not sailed; the list of a sailed trip keeps their name, with no way to them. A refusal makes the page read the school again, and a save of boats and price made on an old reading shows the form as it stands now. A trip holds up to 12 boats, 20 places on each, and 200 people on its list.
 
-Not built yet: confirmed miles, alumni and open trips, courses, and the papers and costs of a charter boat.
+### Miles confirmed by an instructor
 
-`python3 -B deckfin-cloud/service/test_school.py`, `python3 -B deckfin-cloud/service/test_school_places.py`, `node deckfin-cloud/test_school.cjs` and `node deckfin-cloud/test_schoolplaces.cjs` check this with separate accounts.
+Once a school trip has left, the miles of each person who had a place on it can be confirmed: miles, sea days, night hours, the role aboard and whether the waters were tidal. An admin of the school confirms, or the instructor who owns the trip, or the instructor who leads the boat that person sailed on, for that boat only. Nobody confirms their own miles. The last word stands, with the name of who gave it, and who could give it can take it back.
+
+A confirmation is the school's word about one person on one trip. It is kept in `school_miles` under the person, with the names as they were that day: the school, the instructor, the trip and the boat. So it stays with the person when they leave the school, when the instructor leaves, and when the school is deleted. It belongs to one school: the same trip given to another school later has its own. While it stands, the person is not taken off the trip or moved to the waiting list: it is taken back first.
+
+It writes nothing into anyone's logbook. The person reads it on the card of the trip and under Worth a look in their Logbook, and adds it themselves: the form of a past trip opens with what was confirmed, and they save it as their own line, changed if they logged it differently. If they had typed those days already, the logbook asks whether it is the same trip and marks that line, so the miles are counted once. The line then says who confirmed, and both figures where miles, days or role differ. One confirmation stands on one line, and that line stays a line of the logbook: it is not turned into a leg of a recorded trip. If the school takes it back, the line and its miles stay and the mark goes. The school never reads whether the person added it.
+
+A student reads only their own confirmation. Staff read who has one; the figures go to who may confirm for that person and to who runs the trip. Every place that shows a confirmation says that it is not an RYA certificate.
+
+### The competence record
+
+Whoever may confirm a person's miles on a trip that has left can also mark what they saw that person do on the water. The list is fixed in `service/school.py`: safety briefing, steering a course, tacking, gybing, reefing, mooring alongside, anchoring, man overboard drill, pilotage, night watch. A skill is practised, or done on their own; set back to not yet, its line goes. Nobody marks their own. A line says what one instructor saw, in their name: another instructor adds what they saw themselves, and only that instructor or an admin of the school changes or removes it.
+
+The sheet is one per person in a school, kept in `school_skills` under the person. Each line keeps who marked it and on which trip; a line that does not change keeps the name it had. The person reads it in their Passport, under With a sailing school, next to the miles the school confirmed, and keeps it when they leave and when the school is deleted. Staff read a person's sheet only where they may mark it, or run the trip. The page says that a mark from an instructor is not an RYA certificate.
+
+Both are reached from the Sign off part of a school trip, which shows once the trip has left. Today asks for the miles of a trip for a month after it ended.
+
+Not built yet: alumni and open trips, courses built on the competence record, and the papers and costs of a charter boat.
+
+`python3 -B deckfin-cloud/service/test_school.py`, `python3 -B deckfin-cloud/service/test_school_places.py`, `python3 -B deckfin-cloud/service/test_school_record.py`, `python3 -B deckfin-cloud/service/test_school_skills.py`, `node deckfin-cloud/test_school.cjs`, `node deckfin-cloud/test_schoolplaces.cjs` and `node deckfin-cloud/test_schoolrecord.cjs` check this with separate accounts.
 
 ## Daily backup
 

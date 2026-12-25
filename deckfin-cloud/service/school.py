@@ -30,6 +30,12 @@ MOST_BERTHS = 20
 MOST_SIGNUPS = 200
 MOST_PRICE = 1_000_000
 RUNS = 'Only an admin of the school or the owner of the trip can do this'
+CONFIRMS = 'Only an admin of the school, the owner of the trip or the instructor of that boat can confirm miles'
+SAILING = ('Crew', 'Watch leader', 'Skipper')
+# What an instructor can say they saw a person do on the water. A line is 1, practised, or 2, done on their own.
+SKILLS = (('safety', 'Safety briefing'), ('steering', 'Steering a course'), ('tacking', 'Tacking'), ('gybing', 'Gybing'), ('reefing', 'Reefing'),
+          ('mooring', 'Mooring alongside'), ('anchoring', 'Anchoring'), ('mob', 'Man overboard drill'), ('pilotage', 'Pilotage'), ('night', 'Night watch'))
+SKILL = dict(SKILLS)
 PEOPLE_FIRST = 'People are signed up for a trip this person planned. Take them off that trip first.'
 PAID_FIRST = 'A payment is recorded for this person. Clear it first.'
 ONE_ADMIN = 'Keep at least one admin in the school'
@@ -43,6 +49,10 @@ def init(c):
   CREATE TABLE IF NOT EXISTS school_trips(owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,school TEXT NOT NULL REFERENCES schools(id),added INTEGER NOT NULL,card TEXT,PRIMARY KEY(owner,adventure));
   CREATE TABLE IF NOT EXISTS school_offers(owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,school TEXT NOT NULL REFERENCES schools(id),open INTEGER NOT NULL DEFAULT 0,price INTEGER NOT NULL DEFAULT 0,deposit INTEGER NOT NULL DEFAULT 0,currency TEXT NOT NULL DEFAULT 'EUR',boats TEXT NOT NULL DEFAULT '[]',version INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(owner,adventure));
   CREATE TABLE IF NOT EXISTS school_signups(id TEXT PRIMARY KEY,school TEXT NOT NULL REFERENCES schools(id),owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,uid INTEGER NOT NULL REFERENCES users(id),name TEXT NOT NULL,state TEXT NOT NULL,boat TEXT NOT NULL DEFAULT '',deposit INTEGER NOT NULL DEFAULT 0,rest INTEGER NOT NULL DEFAULT 0,asked INTEGER NOT NULL,UNIQUE(owner,adventure,uid));
+  CREATE TABLE IF NOT EXISTS school_miles(id TEXT PRIMARY KEY,uid INTEGER NOT NULL REFERENCES users(id),school TEXT NOT NULL,school_name TEXT NOT NULL,owner INTEGER NOT NULL,adventure TEXT NOT NULL,trip TEXT NOT NULL,miles REAL NOT NULL,days INTEGER NOT NULL,night REAL NOT NULL,role TEXT NOT NULL,tidal INTEGER NOT NULL,by_uid INTEGER NOT NULL,by_name TEXT NOT NULL,at INTEGER NOT NULL,UNIQUE(school,owner,adventure,uid));
+  CREATE INDEX IF NOT EXISTS school_miles_uid ON school_miles(uid);
+  CREATE TABLE IF NOT EXISTS school_skills(uid INTEGER NOT NULL REFERENCES users(id),school TEXT NOT NULL,school_name TEXT NOT NULL,skill TEXT NOT NULL,level INTEGER NOT NULL,trip TEXT NOT NULL,by_uid INTEGER NOT NULL,by_name TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(uid,school,skill));
+  CREATE INDEX IF NOT EXISTS school_skills_school ON school_skills(school);
   CREATE INDEX IF NOT EXISTS school_signups_school ON school_signups(school);
   CREATE INDEX IF NOT EXISTS school_trips_school ON school_trips(school);
   CREATE INDEX IF NOT EXISTS school_members_uid ON school_members(uid);
@@ -161,19 +171,25 @@ def view(c, u):
             on = aboard(c, u['id'], t['owner'], t['adventure'])
             offer, signed = offers.get((t['owner'], t['adventure'])), lists.get((t['owner'], t['adventure']), [])
             own = next((x for x in signed if x['uid'] == u['id']), None)
+            # A trip kept as it was when its owner left has sailed.
+            gone = bool(t['card']) or left(c, t['owner'], t['adventure'])
             # Sign-ups are open until the trip leaves. Then every student of the school sees its card and can ask for a place.
-            taking = bool(offer and offer['open']) and not t['card'] and bool(t['active']) and not left(c, t['owner'], t['adventure'])
+            taking = bool(offer and offer['open']) and not t['card'] and bool(t['active']) and not gone
             if not (staff or on or own or 'student' in roles and taking):
                 continue
             # Kept as it was when its owner left. Otherwise read now, from an account that is still in use.
             seen = json.loads(t['card']) if t['card'] else card(c, t['owner'], t['adventure']) if t['active'] else None
             if not seen:
                 continue
-            seen = {'id': t['adventure'], 'by': names.get(t['owner'], ''), **seen, 'mine': t['owner'] == u['id'], 'open': on}
+            seen = {'id': t['adventure'], 'by': names.get(t['owner'], ''), **seen, 'mine': t['owner'] == u['id'], 'open': on, 'left': gone}
             # The account number goes only to who can act with it: to open the trip, or to take it off the season.
             if admin or on or own or taking:
                 seen['owner'] = t['owner']
-            seen['offer'] = shown(offer, signed, own, taking, admin or t['owner'] == u['id'] and staff, staff, members, t['owner']) if offer else None
+            if offer:
+                seen['offer'] = shown(offer, signed, own, taking, admin or t['owner'] == u['id'] and staff, staff, members, t['owner'])
+                told(c, seen['offer'], t, signed, own, gone, {'uid': u['id'], 'member': mine['id'], 'school': mine['school'], 'admin': admin, 'staff': staff}, members)
+            else:
+                seen['offer'] = None
             if not (staff or on):
                 # A student who is not aboard reads the card because sign-ups are open, or because they asked. The crew list of
                 # the trip is its crew's: they read who of the school's staff leads a boat, and no name or count from that list.
@@ -188,6 +204,8 @@ def view(c, u):
                                for x in c.execute('SELECT * FROM school_links WHERE school=? AND used=0 AND expires>? ORDER BY expires', (mine['school'], now)).fetchall() if waiting(c, x['hash'])]
         schools.append(school)
     found = {'schools': schools, 'create': u['role'] == 'admin'}
+    if schools:
+        found['skills'] = [{'id': k, 'name': n} for k, n in SKILLS]
     if u['role'] == 'admin':
         # A school whose admins are all gone or disabled: the administrator of Deckfin can take it over.
         found['stranded'] = [{'id': s['id'], 'name': s['name']} for s in c.execute('SELECT id,name FROM schools ORDER BY name,id').fetchall() if not run_by(c, s['id'])]
@@ -227,6 +245,49 @@ def shown(offer, signed, own, taking, runs, staff, members, owner):
     if runs:
         out['version'] = offer['version']
     return out
+
+
+def signs(me, t, boat_lead, them_uid):
+    """Who may confirm the miles of someone with a place: an admin, the staff member who owns the trip, or the one who
+    leads that person's boat. Nobody confirms their own."""
+    return them_uid != me['uid'] and (me['admin'] or me['staff'] and (t['owner'] == me['uid'] or bool(boat_lead) and boat_lead == me['member']))
+
+
+def spoken(x):
+    """A confirmation as it is read: the figures, who gave them and when."""
+    return {'miles': x['miles'], 'days': x['days'], 'night': x['night'], 'role': x['role'], 'tidal': bool(x['tidal']), 'by': x['by_name'], 'at': x['at']}
+
+
+def told(c, out, t, signed, own, gone, me, members):
+    """Adds to the places of a trip what was confirmed after it left, as far as this person may read it.
+
+    The person reads their own. Staff read who has a confirmation. The figures go to who may confirm for that person,
+    and stay readable to who runs the trip when the person has left the school."""
+    # Of this school only: the same trip given to another school later has its own records there.
+    records = {x['uid']: x for x in c.execute('SELECT * FROM school_miles WHERE school=? AND owner=? AND adventure=?', (me['school'], t['owner'], t['adventure']))}
+    if out['mine'] is not None:
+        mine = records.get(own['uid'])
+        # With its id, and whether a line of the person's own logbook already carries it: the school reads neither.
+        out['mine']['confirmed'] = {'id': mine['id'], **spoken(mine), 'logged': any(json.loads(x['row']).get('confirmation') == mine['id'] for x in c.execute('SELECT row FROM experience WHERE uid=?', (own['uid'],)))} if mine else None
+    if 'signups' not in out:
+        return
+    leads = {b['id']: b['lead'] for b in out['fleet']}
+    runs = me['admin'] or me['staff'] and t['owner'] == me['uid']
+    sheets = {}
+    if gone:
+        for x in c.execute('SELECT uid,skill,level,by_uid FROM school_skills WHERE school=?', (me['school'],)):
+            if x['skill'] in SKILL:
+                sheets.setdefault(x['uid'], {})[x['skill']] = (x['level'], x['by_uid'])
+    for line, x in zip(out['signups'], signed):
+        can = gone and x['state'] == 'in' and x['uid'] in members and signs(me, t, leads.get(x['boat']), x['uid'])
+        mine = records.get(x['uid'])
+        reads = can or runs and x['uid'] != me['uid']
+        # The sheet of skills is one per person in a school, read by who sailed with them on this trip or runs it.
+        sheet = sheets.get(x['uid'], {}) if gone and reads and x['state'] == 'in' else None
+        line.update(can=bool(can), confirmed=bool(mine), miles=spoken(mine) if mine and reads else None, skills=None if sheet is None else {k: v[0] for k, v in sheet.items()})
+        if sheet is not None:
+            # The lines another instructor marked: only they or an admin of the school change those.
+            line['fixed'] = [k for k, _ in SKILLS if k in sheet and not me['admin'] and sheet[k][1] != me['uid']]
 
 
 def run_by(c, school, apart=''):
@@ -641,6 +702,9 @@ def place(app, c, u, data):
     if them['uid'] == t['owner']:
         raise Refused(409, 'The owner of the trip is aboard already')
     own = signup(c, t, them['uid'])
+    # What the school confirmed for a person stands on their place: it is taken back before the place is.
+    if state != 'in' and own and c.execute('SELECT 1 FROM school_miles WHERE school=? AND owner=? AND adventure=? AND uid=?', (mine['school'], t['owner'], t['adventure'], them['uid'])).fetchone():
+        raise Refused(409, 'Take back the confirmed miles of this person first')
     if state == 'out':
         if own and (own['deposit'] or own['rest']):
             raise Refused(409, PAID_FIRST)
@@ -683,7 +747,122 @@ def paid(app, c, u, data):
     return view(c, u)
 
 
+# Miles confirmed by an instructor ------------------------------------------------
+# The school's word about one person on one trip. It is kept under the person, with the names as they were that day,
+# so it stays theirs when they leave, when the instructor leaves and when the school closes. It writes nothing into a
+# logbook: the person adds it. It is not an RYA certificate, and the page says so wherever it is shown.
+def confirming(c, u, data):
+    if not isinstance(data['member'], str):
+        raise ValueError()
+    ident, owner = identifier(data['id']), adventures.whole(data['host'])
+    mine = membership(c, u, data['school'])
+    roles = split(mine['roles'])
+    me = {'uid': u['id'], 'member': mine['id'], 'admin': 'admin' in roles, 'staff': any(r in STAFF for r in roles)}
+    if not me['staff']:
+        raise Refused(403, CONFIRMS)
+    t = school_trip(c, mine['school'], owner, ident)
+    # The trip of an account that is switched off is not shown to the school, so nothing is said about it either.
+    if not t['card'] and not c.execute('SELECT 1 FROM users WHERE id=? AND active=1', (owner,)).fetchone():
+        raise Refused(404, 'Trip not found')
+    them = person(c, mine['school'], data['member'])
+    own = signup(c, t, them['uid'])
+    found = offered(c, t)
+    boat = next((b for b in json.loads(found['boats']) if own and b['id'] == own['boat']), None) if found else None
+    lead = boat['lead'] if boat and own['state'] == 'in' else ''
+    if not (me['admin'] or t['owner'] == u['id'] or lead and lead == mine['id']):
+        raise Refused(403, CONFIRMS)
+    return mine, t, them, own, boat
+
+
+def confirm(app, c, u, data):
+    """After a trip has left, the miles of someone who had a place on it are confirmed, or corrected."""
+    exactly(data, 'school', 'host', 'id', 'member', 'miles', 'days', 'night', 'role', 'tidal')
+    miles, night, days = data['miles'], data['night'], data['days']
+    for value, most in ((miles, 50000), (night, 8784)):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or not 0 <= value <= most:
+            raise ValueError()
+    if isinstance(days, bool) or not isinstance(days, int) or not 0 <= days <= 366 or data['role'] not in SAILING or not isinstance(data['tidal'], bool):
+        raise ValueError()
+    # A tenth of a mile at least, and no more night than the days around it hold.
+    if miles < 0.1 or night > days * 24 + 24:
+        raise ValueError()
+    mine, t, them, own, boat = confirming(c, u, data)
+    if not own or own['state'] != 'in':
+        raise Refused(409, 'Only someone with a place on this trip gets miles confirmed')
+    if them['uid'] == u['id']:
+        raise Refused(409, 'Someone else confirms your own miles')
+    if not (t['card'] or left(c, t['owner'], t['adventure'])):
+        raise Refused(409, 'Miles are confirmed once the trip has left')
+    seen = json.loads(t['card']) if t['card'] else card(c, t['owner'], t['adventure'])
+    # The boat is the one the person had their place on: in a flotilla that is not the boat of the plan.
+    kept = json.dumps({**{k: seen.get(k) or '' for k in ('name', 'start', 'end', 'from', 'to', 'boat')}, **({'boat': boat['name'], 'model': boat['model']} if boat else {'model': ''})})
+    name = c.execute('SELECT name FROM schools WHERE id=?', (mine['school'],)).fetchone()['name']
+    c.execute('''INSERT INTO school_miles(id,uid,school,school_name,owner,adventure,trip,miles,days,night,role,tidal,by_uid,by_name,at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                 ON CONFLICT(school,owner,adventure,uid) DO UPDATE SET school_name=excluded.school_name,trip=excluded.trip,miles=excluded.miles,days=excluded.days,night=excluded.night,
+                 role=excluded.role,tidal=excluded.tidal,by_uid=excluded.by_uid,by_name=excluded.by_name,at=excluded.at''',
+              (str(uuid.uuid4()), them['uid'], mine['school'], name, t['owner'], t['adventure'], kept, miles, days, night, data['role'], int(data['tidal']), u['id'], mine['name'], int(time.time())))
+    return view(c, u)
+
+
+def unconfirm(app, c, u, data):
+    """A confirmation is taken back by who could give it. What the person wrote in their logbook stays theirs."""
+    exactly(data, 'school', 'host', 'id', 'member')
+    mine, t, them, own, boat = confirming(c, u, data)
+    c.execute('DELETE FROM school_miles WHERE school=? AND owner=? AND adventure=? AND uid=?', (mine['school'], t['owner'], t['adventure'], them['uid']))
+    return view(c, u)
+
+
+def confirmations(c, u):
+    """What schools confirmed for this person, newest trip first. Only the person reads this."""
+    return [{'id': x['id'], 'key': x['school'], 'school': x['school_name'], 'trip': json.loads(x['trip']), **spoken(x)}
+            for x in c.execute('SELECT * FROM school_miles WHERE uid=? ORDER BY at DESC,id', (u['id'],))]
+
+
+def mark(app, c, u, data):
+    """After a trip has left, who sailed with a person marks what they saw them do: practised, or on their own.
+
+    The sheet is one per person in a school. Only the lines that change get the name of who marks them now."""
+    exactly(data, 'school', 'host', 'id', 'member', 'skills')
+    sheet = data['skills']
+    if not isinstance(sheet, dict) or not sheet or any(k not in SKILL or isinstance(v, bool) or not isinstance(v, int) or v not in (0, 1, 2) for k, v in sheet.items()):
+        raise ValueError()
+    mine, t, them, own, boat = confirming(c, u, data)
+    if not own or own['state'] != 'in':
+        raise Refused(409, 'Only someone with a place on this trip gets skills marked')
+    if them['uid'] == u['id']:
+        raise Refused(409, 'Someone else marks your own skills')
+    if not (t['card'] or left(c, t['owner'], t['adventure'])):
+        raise Refused(409, 'Skills are marked once the trip has left')
+    seen = json.loads(t['card']) if t['card'] else card(c, t['owner'], t['adventure'])
+    name = c.execute('SELECT name FROM schools WHERE id=?', (mine['school'],)).fetchone()['name']
+    old = {x['skill']: x['level'] for x in c.execute('SELECT skill,level FROM school_skills WHERE uid=? AND school=?', (them['uid'], mine['school']))}
+    # A line says what one instructor saw, in their name. Another adds what they saw themselves; only an admin of the school corrects it.
+    if 'admin' not in split(mine['roles']):
+        for x in c.execute('SELECT skill,level,by_uid,by_name FROM school_skills WHERE uid=? AND school=?', (them['uid'], mine['school'])).fetchall():
+            if x['skill'] in sheet and sheet[x['skill']] != x['level'] and x['by_uid'] != u['id']:
+                raise Refused(409, f"{x['by_name']} marked {SKILL[x['skill']]}. Only they or an admin of the school change it.")
+    for skill, level in sheet.items():
+        if not level:
+            c.execute('DELETE FROM school_skills WHERE uid=? AND school=? AND skill=?', (them['uid'], mine['school'], skill))
+        elif old.get(skill) != level:
+            c.execute('INSERT OR REPLACE INTO school_skills(uid,school,school_name,skill,level,trip,by_uid,by_name,at) VALUES(?,?,?,?,?,?,?,?,?)',
+                      (them['uid'], mine['school'], name, skill, level, seen.get('name') or '', u['id'], mine['name'], int(time.time())))
+    return view(c, u)
+
+
+def skills_of(c, u):
+    """What instructors marked for this person, school by school, in the order of the list. Only the person reads this."""
+    out = {}
+    for x in c.execute('SELECT * FROM school_skills WHERE uid=? ORDER BY at,skill', (u['id'],)):
+        if x['skill'] in SKILL:
+            part = out.setdefault(x['school'], {'key': x['school'], 'school': '', 'skills': {}})
+            part['school'] = x['school_name']  # As the school was called when the last line was marked.
+            part['skills'][x['skill']] = {'id': x['skill'], 'name': SKILL[x['skill']], 'level': x['level'], 'by': x['by_name'], 'trip': x['trip'], 'at': x['at']}
+    return sorted(({'key': p['key'], 'school': p['school'], 'skills': [p['skills'][k] for k, _ in SKILLS if k in p['skills']]} for p in out.values()), key=lambda p: (p['school'].lower(), p['key']))
+
+
 READS = ('schools',)
 WRITES = {'school-create': create, 'school-rename': rename, 'school-invite': invite, 'school-uninvite': uninvite, 'school-join': join,
           'school-roles': set_roles, 'school-remove': remove, 'school-leave': leave, 'school-trip': give, 'school-untrip': untrip,
-          'school-rescue': rescue, 'school-delete': delete, 'school-offer': offer, 'school-ask': ask, 'school-place': place, 'school-paid': paid}
+          'school-rescue': rescue, 'school-delete': delete, 'school-offer': offer, 'school-ask': ask, 'school-place': place, 'school-paid': paid,
+          'school-miles': confirm, 'school-miles-clear': unconfirm, 'school-skills': mark}
