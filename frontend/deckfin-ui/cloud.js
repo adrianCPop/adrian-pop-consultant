@@ -2855,7 +2855,7 @@ const Together=(()=>{
 // A sailing school: its people, and the trips its staff gave to it.
 // A school is a link between accounts. Nothing here reads a personal logbook, and the server decides what each role sees.
 const School=(()=>{
-  let data=null,at=null,tab='today',room=null;
+  let data=null,at=null,tab='today',room=null,turn=0;
   const NAMES={admin:'Admin',instructor:'Instructor',student:'Student'},ROLES=Object.keys(NAMES);
   const day=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}),short=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',timeZone:'UTC'}),month=new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'UTC'});
   // The page before this release has no school in it: then every door here stays shut.
@@ -2869,19 +2869,27 @@ const School=(()=>{
   function hide(){if(ready())$('schoolPage').hidden=true}
 
   function take(next){
-    data={schools:next.schools,create:next.create};
+    data={schools:next.schools,create:next.create,stranded:next.stranded||[]};
     if(!data.schools.some(s=>s.id===at))at=data.schools[0]?.id||null;
     $('schoolTab').hidden=!data.schools.length||!!viewing;
-    if($('schoolNew'))$('schoolNew').hidden=!data.create;
+    if($('schoolNew'))$('schoolNew').hidden=!data.create||!!viewing;
+    // A school nobody runs any more: the administrator of Deckfin can take it over.
+    if($('schoolStranded'))$('schoolStranded').replaceChildren(...(viewing?[]:data.stranded).map(s=>{
+      const line=el('div','','settingRow'),text=el('div','');
+      text.append(el('strong',s.name),el('small','This school has no admin left'));
+      line.append(text,button('Take over',()=>rescue(s)));return line;
+    }));
     mark();
     if(!visible())return;
     if(school())draw();else Shell.home().catch(msg);
   }
-  const send=async(name,body)=>{const next=await api(name,{account:user.email,...body});take(next);return next};
-  // Someone looking at another account, or at the offline copy, has no school here. A server from before this release answers 404: stay quiet.
+  // A reading that started before a change must not draw the old state over it.
+  const send=async(name,body)=>{turn++;const next=await api(name,{account:user.email,...body});turn++;take(next);return next};
+  // Someone looking at another whole account, or at the offline copy, has no school here. A server from before this release answers 404: stay quiet.
   async function load(){
-    if(!ready()||viewing||archive)return;
-    try{take(await api('schools'))}catch{}
+    if(!ready()||archive||viewing&&!viewing.adventure)return;
+    const id=++turn;
+    try{const next=await api('schools');if(id===turn)take(next)}catch{}
   }
   async function show(id,name){
     if(!ready())return;
@@ -3068,7 +3076,8 @@ const School=(()=>{
     }
     const foot=row();foot.classList.add('schoolFoot');
     if(admin)foot.append(button('Rename the school',()=>rename(s)));
-    foot.append(button('Leave the school',()=>leave(s)));
+    // The last person cannot leave a school behind: they close it.
+    foot.append(admin&&s.people.length===1?button('Delete the school',()=>remove(s)):button('Leave the school',()=>leave(s)));
     nodes.push(foot);
     return nodes;
   }
@@ -3121,6 +3130,17 @@ const School=(()=>{
     dialog('Leave '+s.name+'?',[el('p','Your logbook, miles, photos and skills stay yours.'),
       el('p','Trips you planned that have not left become personal again. Trips already sailed with the school stay in its season.','hint'),
       row(act('Leave the school',async()=>{await send('school-leave',{school:s.id});close();msg('You left '+s.name+'.')},'primary'),act('Stay',close))]);
+  }
+  function remove(s){
+    dialog('Delete '+s.name+'?',[el('p','The school, its season and its open invitations are deleted. This cannot be undone.'),
+      el('p','Every trip stays with the person who planned it. No logbook, miles or photos are touched.','hint'),
+      row(act('Delete the school',async()=>{await send('school-delete',{school:s.id});close();msg(s.name+' was deleted.')},'primary'),act('Keep it',close))]);
+  }
+  function rescue(s){
+    const me=el('input','');me.maxLength=100;me.autocomplete='name';
+    dialog('Take over '+s.name+'?',[el('p','You become its admin. Its people and its season stay as they are.'),field('Your name, as the school will see it',me),
+      row(act('Take over',async()=>{const made=await send('school-rescue',{school:s.id,me:me.value.trim()});close();await show(made.schools[0].id,'people')},'primary'),act('Cancel',close))]);
+    me.focus();
   }
   function create(){
     const form=el('form',''),name=el('input',''),me=el('input',''),go=el('button','Create the school','primary');
@@ -5063,16 +5083,22 @@ const Passport=(()=>{
       .map(l=>({...l.log,date:l.date,confirmed:true}))).declared;
     if($('confirmLengths'))$('confirmLengths').hidden=!unknownLengths().length;
     // A passage counts by its planned distance. One that still lacks it says so, and takes the number right here.
-    const passages=legs.filter(only),waiting=passages.filter(l=>!l.row.planned);
+    // The same rule as the target: an exam counts the past ten years, and never a date still to come.
+    const whole=!DeckLog.level(mine).exam,today=Date.now();
+    const inTime=l=>{const ts=Date.parse(l.date);if(!(ts<=today))return 'later';return whole||[...DeckLog.recent([{...l.row,date:l.date,confirmed:true}],today)].length?'':'old'};
+    const passages=legs.filter(only),waiting=passages.filter(l=>!l.row.planned&&l.row.miles>60&&!inTime(l));
     if($('longPassages')){
-      const good=passages.filter(l=>l.row.planned>60).length;
-      $('longPassages').textContent=good+' of '+passages.length+(passages.length===1?' logged passage counts':' logged passages count')+(waiting.length?' · '+waiting.length+(waiting.length===1?' waits':' wait')+' for a planned distance':'');
+      const good=passages.filter(l=>l.row.planned>60&&!inTime(l)).length;
+      $('longPassages').textContent=!passages.length?'No long passage logged yet'
+        :good+' of '+passages.length+(passages.length===1?' logged passage counts':' logged passages count')+(waiting.length?' · '+waiting.length+(waiting.length===1?' waits':' wait')+' for a planned distance':'');
       $('passageReview').replaceChildren(...passages.map(l=>{
         const row=el('div','','passageRow'),r=l.row,text=el('div','');
         text.append(el('strong',[Date.parse(l.date)?span.format(Date.parse(l.date)):l.date,l.title].filter(Boolean).join(' · ')),
           el('small',[r.miles+' NM logged',r.role,r.overnight?'Overnight':''].filter(Boolean).join(' · ')));
         row.append(text);
-        if(r.planned)row.append(el('span',r.planned+' NM planned · '+(r.planned>60?'counts':'not over 60 NM, so it does not count'),r.planned>60?'counts':'notYet'));
+        const out=inTime(l);
+        if(out)row.append(el('span',out==='old'?'Older than 10 years, so it does not count for this goal':'Dated in the future, so it does not count yet','notYet'));
+        else if(r.planned)row.append(el('span',r.planned+' NM planned · '+(r.planned>60?'counts':'not over 60 NM, so it does not count'),r.planned>60?'counts':'notYet'));
         else{
           const form=el('form','','plannedForm'),input=el('input',''),save=el('button','Save');
           input.type='number';input.step='any';input.min='0.1';input.max='50000';input.required=true;input.placeholder='Planned NM';input.inputMode='decimal';
@@ -5701,7 +5727,11 @@ if(schooling){
   $('authSwitch').hidden=false;$('authSwitch').onclick=()=>{newAccount=!newAccount;mode()};mode();
   setTimeout(()=>api('invitation',{invite:schooling}).then(i=>{
     if(!i?.school||$('auth').hidden)return;
-    asked=i.school+' invites you.';$('authTitle').textContent=asked;$('authEyebrow').textContent='Sailing school';
+    asked=i.school+' invites you.';$('authEyebrow').textContent='Sailing school';
+    // A link that opens no account goes straight to signing in, and says why.
+    if(i.opens===false){newAccount=false;$('authSwitch').hidden=true}
+    mode();
+    if(i.opens===false)$('authCopy').textContent='Sign in to join the school. This link needs a Deckfin account; ask the school if you do not have one.';
   }).catch(e=>{if(!$('auth').hidden&&/invite/.test(e.message))$('authError').textContent='This invitation has expired or was already used. Ask the school for a new link.'}));
 }
 let viewing=null;
@@ -5773,7 +5803,7 @@ async function start(joined=false){
     if(!$('admin').hidden)await admin();
     if(viewing&&!viewing.adventure)$('passportTab').hidden=true;
     // Someone who opened the Logbook, Passport or Account while this was reading stays there. A shared view always opens on what was shared.
-    if(viewing||$('passport').hidden&&$('settingsPage').hidden)showOverview(true);
+    if(viewing||$('passport').hidden&&$('settingsPage').hidden&&!School.visible())showOverview(true);
   }catch(e){msg(e)}
 }
 let legsChanged=false;

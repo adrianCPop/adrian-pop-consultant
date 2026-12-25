@@ -82,14 +82,40 @@ run('a school: create, invite, join, give a trip, take it back, leave',async({pa
 
   // 7. A role is changed by an admin. Leaving is one press and says what stays.
   a.$('schoolTab').click();await until('school page',()=>!a.$('schoolPage').hidden);tab(a,'people');
-  press([...body(a).querySelectorAll('li')].find(n=>/Bob Mate/.test(n.textContent)),'Change');
-  const boxes=[...a.$('schoolDialogBody').querySelectorAll('input[type=checkbox]')];boxes.find(x=>x.value==='student').checked=true;inDialog(a,'Save');
-  await until('two roles',()=>/Bob Mate.*Instructor, Student/.test(body(a).textContent));
   press(body(a),'Leave the school');inDialog(a,'Leave the school');
   await until('kept',()=>/Keep at least one admin/.test(a.text('schoolDialogMsg')));inDialog(a,'Stay');
-  b.$('schoolTab').click();await until('bob school',()=>!b.$('schoolPage').hidden);tab(b,'people');
+  press([...body(a).querySelectorAll('li')].find(n=>/Bob Mate/.test(n.textContent)),'Change');
+  const boxes=[...a.$('schoolDialogBody').querySelectorAll('input[type=checkbox]')];for(const x of boxes)x.checked=true;inDialog(a,'Save');
+  await until('three roles',()=>/Bob Mate.*Admin, Instructor, Student/.test(body(a).textContent));
+  b.$('schoolTab').click();await until('bob admin',()=>{tab(b,'people');return [...body(b).querySelectorAll('button')].some(x=>x.textContent==='Invite a person')});
+
+  // 8. An admin of the school who does not run Deckfin invites people who have an account. The door says so and asks to sign in.
+  press(body(b),'Invite a person');b.$('schoolDialogBody').querySelector('input[name=name]').value='Otto';b.$('schoolDialogBody').querySelector('form').requestSubmit();
+  const plain=await until('plain link',()=>b.$('schoolDialogBody').querySelector('input[readonly]')?.value);
+  assert.match(b.$('schoolDialogBody').textContent,/They need a Deckfin account\./);inDialog(b,'Done');
+  const o=await page({},plain.slice(plain.indexOf('#')));
+  await until('door for an account',()=>/needs a Deckfin account/.test(o.text('authCopy')));
+  assert.match(o.text('authTitle'),/Blue Water School invites you/);assert.match(o.text('authButton'),/Sign in & join/);assert.ok(o.$('authSwitch').hidden);
+
+  // 9. Someone who opens the school while the app is still starting stays there.
+  const again=await page(a.jar);await until('signed in again',()=>!again.$('dashboard').hidden);
+  again.$('auth').ownerDocument.defaultView.eval('School.show()');
+  await until('school shown',()=>!again.$('schoolPage').hidden);await quiet(again);
+  assert.ok(!again.$('schoolPage').hidden&&again.$('overview').hidden,'Start-up does not throw the page back to Trips');assert.equal(again.$('dashboard').dataset.page,'school');
+
   press(body(b),'Leave the school');assert.match(b.$('schoolDialogBody').textContent,/Your logbook, miles, photos and skills stay yours/);
   inDialog(b,'Leave the school');
-  await until('left',()=>b.$('schoolTab').hidden&&b.$('schoolPage').hidden&&b.$('dashboard').dataset.page==='trips');
-  await quiet(a);await quiet(b);
+  await until('left',()=>b.$('schoolTab').hidden&&b.$('schoolPage').hidden);
+  // The list of trips is read again before the page changes its name.
+  await quiet(b);await until('trips',()=>b.$('dashboard').dataset.page==='trips');
+
+  // 10. The last person does not leave a school behind: they close it, and every trip stays with its owner.
+  a.$('schoolTab').click();await until('alone',()=>{tab(a,'people');return [...body(a).querySelectorAll('button')].some(x=>x.textContent==='Delete the school')});
+  assert.ok(![...body(a).querySelectorAll('button')].some(x=>x.textContent==='Leave the school'));
+  press(body(a),'Delete the school');assert.match(a.$('schoolDialogBody').textContent,/Every trip stays with the person who planned it/);
+  inDialog(a,'Delete the school');
+  await until('deleted',()=>a.$('schoolTab').hidden&&a.$('schoolPage').hidden);await quiet(a);
+  assert.ok(!a.$('schoolNew').hidden);
+  assert.equal(w.eval("Planner.list().some(p=>p.row.name==='Summer in the Azores')"),true,'The plan is still its owner\'s');
+  await quiet(a);await quiet(b);await quiet(again);
 });

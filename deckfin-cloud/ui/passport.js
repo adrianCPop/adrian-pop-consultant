@@ -173,16 +173,22 @@ const Passport=(()=>{
       .map(l=>({...l.log,date:l.date,confirmed:true}))).declared;
     if($('confirmLengths'))$('confirmLengths').hidden=!unknownLengths().length;
     // A passage counts by its planned distance. One that still lacks it says so, and takes the number right here.
-    const passages=legs.filter(only),waiting=passages.filter(l=>!l.row.planned);
+    // The same rule as the target: an exam counts the past ten years, and never a date still to come.
+    const whole=!DeckLog.level(mine).exam,today=Date.now();
+    const inTime=l=>{const ts=Date.parse(l.date);if(!(ts<=today))return 'later';return whole||[...DeckLog.recent([{...l.row,date:l.date,confirmed:true}],today)].length?'':'old'};
+    const passages=legs.filter(only),waiting=passages.filter(l=>!l.row.planned&&l.row.miles>60&&!inTime(l));
     if($('longPassages')){
-      const good=passages.filter(l=>l.row.planned>60).length;
-      $('longPassages').textContent=good+' of '+passages.length+(passages.length===1?' logged passage counts':' logged passages count')+(waiting.length?' · '+waiting.length+(waiting.length===1?' waits':' wait')+' for a planned distance':'');
+      const good=passages.filter(l=>l.row.planned>60&&!inTime(l)).length;
+      $('longPassages').textContent=!passages.length?'No long passage logged yet'
+        :good+' of '+passages.length+(passages.length===1?' logged passage counts':' logged passages count')+(waiting.length?' · '+waiting.length+(waiting.length===1?' waits':' wait')+' for a planned distance':'');
       $('passageReview').replaceChildren(...passages.map(l=>{
         const row=el('div','','passageRow'),r=l.row,text=el('div','');
         text.append(el('strong',[Date.parse(l.date)?span.format(Date.parse(l.date)):l.date,l.title].filter(Boolean).join(' · ')),
           el('small',[r.miles+' NM logged',r.role,r.overnight?'Overnight':''].filter(Boolean).join(' · ')));
         row.append(text);
-        if(r.planned)row.append(el('span',r.planned+' NM planned · '+(r.planned>60?'counts':'not over 60 NM, so it does not count'),r.planned>60?'counts':'notYet'));
+        const out=inTime(l);
+        if(out)row.append(el('span',out==='old'?'Older than 10 years, so it does not count for this goal':'Dated in the future, so it does not count yet','notYet'));
+        else if(r.planned)row.append(el('span',r.planned+' NM planned · '+(r.planned>60?'counts':'not over 60 NM, so it does not count'),r.planned>60?'counts':'notYet'));
         else{
           const form=el('form','','plannedForm'),input=el('input',''),save=el('button','Save');
           input.type='number';input.step='any';input.min='0.1';input.max='50000';input.required=true;input.placeholder='Planned NM';input.inputMode='decimal';

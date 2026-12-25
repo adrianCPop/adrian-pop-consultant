@@ -43,7 +43,11 @@ if(schooling){
   $('authSwitch').hidden=false;$('authSwitch').onclick=()=>{newAccount=!newAccount;mode()};mode();
   setTimeout(()=>api('invitation',{invite:schooling}).then(i=>{
     if(!i?.school||$('auth').hidden)return;
-    asked=i.school+' invites you.';$('authTitle').textContent=asked;$('authEyebrow').textContent='Sailing school';
+    asked=i.school+' invites you.';$('authEyebrow').textContent='Sailing school';
+    // A link that opens no account goes straight to signing in, and says why.
+    if(i.opens===false){newAccount=false;$('authSwitch').hidden=true}
+    mode();
+    if(i.opens===false)$('authCopy').textContent='Sign in to join the school. This link needs a Deckfin account; ask the school if you do not have one.';
   }).catch(e=>{if(!$('auth').hidden&&/invite/.test(e.message))$('authError').textContent='This invitation has expired or was already used. Ask the school for a new link.'}));
 }
 let viewing=null;
@@ -115,7 +119,7 @@ async function start(joined=false){
     if(!$('admin').hidden)await admin();
     if(viewing&&!viewing.adventure)$('passportTab').hidden=true;
     // Someone who opened the Logbook, Passport or Account while this was reading stays there. A shared view always opens on what was shared.
-    if(viewing||$('passport').hidden&&$('settingsPage').hidden)showOverview(true);
+    if(viewing||$('passport').hidden&&$('settingsPage').hidden&&!School.visible())showOverview(true);
   }catch(e){msg(e)}
 }
 let legsChanged=false;

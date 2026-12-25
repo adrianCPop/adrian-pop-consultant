@@ -39,6 +39,25 @@ run('a logged passage says what it waits for and takes the planned distance in p
   assert.match(line('Port S').textContent,/50 NM planned · not over 60 NM/);assert.equal(counted(),before+1);
   assert.ok([...line('Port S').querySelectorAll('button')].some(b=>b.textContent==='Edit'));
 
+  // 3b. The list says the same as the target. A passage older than ten years, or one too short to be long, is not said to count or to wait.
+  p.$('logbookTab').click();await until('logbook',()=>!p.$('logbookPage').hidden);
+  const dated=async(from,date,miles,planned)=>{
+    p.$('addPassage').click();f().start.value=f().end.value=date;f().namedItem('boat').value='Wild Rose';f().miles.value=miles;f().planned.value=planned;
+    f().from.value=from;f().to.value='Port Q';await save();
+  };
+  await dated('Port Old','2012-05-10','70','64');await dated('Port Tiny','2024-06-02','12','');
+  p.$('passportTab').click();await until('old',()=>line('Port Old')&&line('Port Tiny'));
+  assert.match(line('Port Old').textContent,/Older than 10 years, so it does not count for this goal/);assert.doesNotMatch(line('Port Old').textContent,/· counts/);
+  assert.equal(counted(),before+1,'The target and the list agree');
+  assert.match(p.text('longPassages'),/^1 of 4 logged passages count$/);
+  assert.ok(!goalCell().querySelector('button'),'A 12 NM passage is not waiting for anything');
+  assert.ok(line('Port Tiny').querySelector('input[type=number]'),'It can still be given a planned distance');
+  // A course counts everything, whenever it was.
+  p.$('goalLevel').value='day-skipper';p.$('goalLevel').dispatchEvent(new w.Event('change',{bubbles:true}));
+  await until('course',()=>p.$('passageBox').hidden);
+  p.$('goalLevel').value='yachtmaster-offshore';p.$('goalLevel').dispatchEvent(new w.Event('change',{bubbles:true}));
+  await until('exam again',()=>!p.$('passageBox').hidden&&goalCell());
+
   // 4. Boats: the one sailed last comes first, whatever its miles.
   const past=async(boat,date,miles)=>{
     p.$('addPast').click();f().start.value=f().end.value=date;f().namedItem('boat').value=boat;f().from.value='A';f().to.value='B';f().days.value='1';f().miles.value=miles;await save();

@@ -23,6 +23,7 @@ STAFF = ('admin', 'instructor')
 LINK_SECONDS = 7 * 86400
 MOST_PEOPLE = 500
 MOST_SCHOOLS = 20
+MOST_TRIPS = 300
 ONE_ADMIN = 'Keep at least one admin in the school'
 
 
@@ -31,7 +32,7 @@ def init(c):
   CREATE TABLE IF NOT EXISTS schools(id TEXT PRIMARY KEY,name TEXT NOT NULL,creator INTEGER NOT NULL REFERENCES users(id),created INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS school_members(id TEXT PRIMARY KEY,school TEXT NOT NULL REFERENCES schools(id),uid INTEGER NOT NULL REFERENCES users(id),name TEXT NOT NULL,roles TEXT NOT NULL,joined INTEGER NOT NULL,UNIQUE(school,uid));
   CREATE TABLE IF NOT EXISTS school_links(hash TEXT PRIMARY KEY,id TEXT NOT NULL UNIQUE,school TEXT NOT NULL REFERENCES schools(id),name TEXT NOT NULL,roles TEXT NOT NULL,issuer INTEGER NOT NULL REFERENCES users(id),expires INTEGER NOT NULL,used INTEGER NOT NULL DEFAULT 0);
-  CREATE TABLE IF NOT EXISTS school_trips(owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,school TEXT NOT NULL REFERENCES schools(id),added INTEGER NOT NULL,PRIMARY KEY(owner,adventure));
+  CREATE TABLE IF NOT EXISTS school_trips(owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,school TEXT NOT NULL REFERENCES schools(id),added INTEGER NOT NULL,card TEXT,PRIMARY KEY(owner,adventure));
   CREATE INDEX IF NOT EXISTS school_trips_school ON school_trips(school);
   CREATE INDEX IF NOT EXISTS school_members_uid ON school_members(uid);
   """)
@@ -79,8 +80,7 @@ def person(c, school, ident):
 
 def keep_an_admin(c, school, leaving):
     """Refuse a change that would leave a school with nobody to run it."""
-    others = c.execute("SELECT 1 FROM school_members m JOIN users x ON x.id=m.uid WHERE m.school=? AND m.id<>? AND x.active=1 AND (','||m.roles||',') LIKE '%,admin,%' LIMIT 1", (school, leaving)).fetchone()
-    if not others:
+    if not run_by(c, school, leaving):
         raise Refused(409, ONE_ADMIN)
 
 
@@ -141,21 +141,36 @@ def view(c, u):
             people.append(line)
         names = {p['uid']: p['name'] for p in c.execute('SELECT uid,name FROM school_members WHERE school=?', (mine['school'],))}
         trips = []
-        for t in c.execute('SELECT owner,adventure FROM school_trips WHERE school=? ORDER BY added', (mine['school'],)).fetchall():
+        for t in c.execute('SELECT t.owner,t.adventure,t.card,x.active FROM school_trips t JOIN users x ON x.id=t.owner WHERE t.school=? ORDER BY t.added', (mine['school'],)).fetchall():
             on = aboard(c, u['id'], t['owner'], t['adventure'])
             if not (staff or on):
                 continue
-            seen = card(c, t['owner'], t['adventure'])
-            if seen:
-                trips.append({'owner': t['owner'], 'id': t['adventure'], **seen, 'by': names.get(t['owner'], ''), 'mine': t['owner'] == u['id'], 'open': on})
+            # Kept as it was when its owner left. Otherwise read now, from an account that is still in use.
+            seen = json.loads(t['card']) if t['card'] else card(c, t['owner'], t['adventure']) if t['active'] else None
+            if not seen:
+                continue
+            seen = {'id': t['adventure'], 'by': names.get(t['owner'], ''), **seen, 'mine': t['owner'] == u['id'], 'open': on}
+            # The account number goes only to who can act with it: to open the trip, or to take it off the season.
+            if admin or on:
+                seen['owner'] = t['owner']
+            trips.append(seen)
         trips.sort(key=lambda t: (t['start'] or '9999', t['name']))
         school = {'id': mine['school'], 'name': mine['school_name'], 'roles': roles, 'people': people, 'trips': trips}
         if admin:
             now = int(time.time())
             school['links'] = [{'id': x['id'], 'name': x['name'], 'roles': split(x['roles']), 'expires': x['expires']}
-                               for x in c.execute('SELECT * FROM school_links WHERE school=? AND used=0 AND expires>? ORDER BY expires', (mine['school'], now))]
+                               for x in c.execute('SELECT * FROM school_links WHERE school=? AND used=0 AND expires>? ORDER BY expires', (mine['school'], now)).fetchall() if waiting(c, x['hash'])]
         schools.append(school)
-    return {'schools': schools, 'create': u['role'] == 'admin'}
+    found = {'schools': schools, 'create': u['role'] == 'admin'}
+    if u['role'] == 'admin':
+        # A school whose admins are all gone or disabled: the administrator of Deckfin can take it over.
+        found['stranded'] = [{'id': s['id'], 'name': s['name']} for s in c.execute('SELECT id,name FROM schools ORDER BY name,id').fetchall() if not run_by(c, s['id'])]
+    return found
+
+
+def run_by(c, school, apart=''):
+    """True while someone with an account in use runs the school."""
+    return bool(c.execute("SELECT 1 FROM school_members m JOIN users x ON x.id=m.uid WHERE m.school=? AND m.id<>? AND x.active=1 AND (','||m.roles||',') LIKE '%,admin,%' LIMIT 1", (school, apart)).fetchone())
 
 
 # Writing ---------------------------------------------------------------------
@@ -198,10 +213,8 @@ def invite(app, c, u, data):
     raw = app.token()
     c.execute('INSERT INTO school_links(hash,id,school,name,roles,issuer,expires) VALUES(?,?,?,?,?,?,?)', (app.digest(raw), str(uuid.uuid4()), mine['school'], name, ','.join(roles), u['id'], now + LINK_SECONDS))
     # As with a trip: only a link from the administrator of Deckfin may also open a new account.
-    opens = u['role'] == 'admin'
-    if opens:
-        c.execute("INSERT INTO invites(hash,role,expires,used) VALUES(?,'member',?,0)", (app.digest(raw), now + LINK_SECONDS))
-    return {'link': app.ORIGIN + app.BASE + '#school=' + raw, 'opens': opens, **view(c, u)}
+    # The link is this one record. Opening an account reads it here, so it is used once and cancelled once.
+    return {'link': app.ORIGIN + app.BASE + '#school=' + raw, 'opens': u['role'] == 'admin', **view(c, u)}
 
 
 def uninvite(app, c, u, data):
@@ -209,7 +222,6 @@ def uninvite(app, c, u, data):
     mine = admin_of(c, u, data['school'])
     if not isinstance(data['link'], str):
         raise ValueError()
-    c.execute('UPDATE invites SET used=1 WHERE hash IN (SELECT hash FROM school_links WHERE school=? AND id=?)', (mine['school'], data['link']))
     c.execute('UPDATE school_links SET used=1 WHERE school=? AND id=?', (mine['school'], data['link']))
     return view(c, u)
 
@@ -226,7 +238,18 @@ def invitation(c, token):
     link = waiting(c, adventures.digest(token)) if isinstance(token, str) and token else None
     if not link:
         raise Refused(403, 'Expired or invalid invite')
-    return {'school': c.execute('SELECT name FROM schools WHERE id=?', (link['school'],)).fetchone()['name']}
+    return {'school': c.execute('SELECT name FROM schools WHERE id=?', (link['school'],)).fetchone()['name'], 'opens': bool(opens(c, link))}
+
+
+def opens(c, link):
+    """Whoever issued it is the administrator of Deckfin now."""
+    return c.execute("SELECT 1 FROM users WHERE id=? AND active=1 AND role='admin'", (link['issuer'],)).fetchone()
+
+
+def opening(c, key):
+    """The link behind a new account, or None. Read where the account is made, in the same transaction."""
+    link = waiting(c, key)
+    return link if link and opens(c, link) else None
 
 
 def enrol(c, key, uid):
@@ -235,7 +258,8 @@ def enrol(c, key, uid):
     if not link:
         return None
     c.execute('UPDATE school_links SET used=1 WHERE hash=?', (key,))
-    c.execute('UPDATE invites SET used=1 WHERE hash=?', (key,))
+    # Back in the school: what they sailed with it is read from their logbook again.
+    c.execute('UPDATE school_trips SET card=NULL WHERE school=? AND owner=?', (link['school'], uid))
     c.execute('INSERT INTO school_members(id,school,uid,name,roles,joined) VALUES(?,?,?,?,?,?)', (str(uuid.uuid4()), link['school'], uid, link['name'], link['roles'], int(time.time())))
     return link['school']
 
@@ -269,18 +293,58 @@ def set_roles(app, c, u, data):
     return view(c, u)
 
 
-def take_plans(c, school, uid):
-    """Trips that have not left go back to their owner. What was sailed with the school stays in its season."""
-    for t in c.execute('SELECT adventure FROM school_trips WHERE school=? AND owner=?', (school, uid)).fetchall():
+def take_plans(c, school, uid, leaving=None):
+    """Trips that have not left go back to their owner. What was sailed with the school stays in its season.
+
+    When the owner leaves, the season keeps each sailed trip as it was that day:
+    what they write in their logbook afterwards is no longer the school's to read.
+    """
+    for t in c.execute('SELECT adventure,card FROM school_trips WHERE school=? AND owner=?', (school, uid)).fetchall():
         if not adventures.entries(c, uid, t['adventure']):
             c.execute('DELETE FROM school_trips WHERE owner=? AND adventure=?', (uid, t['adventure']))
+        elif leaving is not None and not t['card']:
+            kept = {**card(c, uid, t['adventure']), 'by': leaving}
+            c.execute('UPDATE school_trips SET card=? WHERE owner=? AND adventure=?', (json.dumps(kept), uid, t['adventure']))
 
 
 def drop(c, school, them):
     if 'admin' in split(them['roles']):
         keep_an_admin(c, school, them['id'])
-    take_plans(c, school, them['uid'])
+    take_plans(c, school, them['uid'], them['name'])
     c.execute('DELETE FROM school_members WHERE id=?', (them['id'],))
+
+
+def rescue(app, c, u, data):
+    """The administrator of Deckfin takes over a school that nobody runs any more."""
+    only(data, 'school', 'me')
+    me = words(data['me'], 100)
+    if u['role'] != 'admin':
+        raise Refused(403, 'Only the administrator of Deckfin can do this')
+    school = c.execute('SELECT id FROM schools WHERE id=?', (data['school'],)).fetchone() if isinstance(data['school'], str) else None
+    if not school:
+        raise Refused(404, 'School not found')
+    if run_by(c, school['id']):
+        raise Refused(409, 'This school has an admin')
+    mine = c.execute('SELECT id,roles FROM school_members WHERE school=? AND uid=?', (school['id'], u['id'])).fetchone()
+    if mine:
+        c.execute('UPDATE school_members SET roles=? WHERE id=?', (','.join(r for r in ROLES if r == 'admin' or r in split(mine['roles'])), mine['id']))
+    else:
+        c.execute('INSERT INTO school_members(id,school,uid,name,roles,joined) VALUES(?,?,?,?,?,?)', (str(uuid.uuid4()), school['id'], u['id'], me, 'admin', int(time.time())))
+    found = view(c, u)
+    found['schools'].sort(key=lambda s: s['id'] != school['id'])
+    return found
+
+
+def delete(app, c, u, data):
+    """An admin who is alone in a school closes it. Nothing of anyone's logbook goes with it."""
+    only(data, 'school')
+    mine = admin_of(c, u, data['school'])
+    if c.execute('SELECT 1 FROM school_members WHERE school=? AND id<>?', (mine['school'], mine['id'])).fetchone():
+        raise Refused(409, 'Remove the other people first')
+    for table in ('school_trips', 'school_links', 'school_members'):
+        c.execute('DELETE FROM ' + table + ' WHERE school=?', (mine['school'],))
+    c.execute('DELETE FROM schools WHERE id=?', (mine['school'],))
+    return view(c, u)
 
 
 def remove(app, c, u, data):
@@ -321,6 +385,12 @@ def give(app, c, u, data):
         raise Refused(409, 'This trip is already in another school')
     if left(c, u['id'], ident):
         raise Refused(409, 'This trip has already left. It stays personal.')
+    # A trip that was deleted or taken apart since leaves nothing behind.
+    for t in c.execute('SELECT adventure FROM school_trips WHERE owner=? AND card IS NULL', (u['id'],)).fetchall():
+        if not adventures.entries(c, u['id'], t['adventure']) and not adventures.planned(c, u['id'], t['adventure']):
+            c.execute('DELETE FROM school_trips WHERE owner=? AND adventure=?', (u['id'], t['adventure']))
+    if c.execute('SELECT COUNT(*) FROM school_trips WHERE school=?', (mine['school'],)).fetchone()[0] >= MOST_TRIPS:
+        raise Refused(409, 'This school holds as many trips as fit')
     c.execute('INSERT INTO school_trips(owner,adventure,school,added) VALUES(?,?,?,?)', (u['id'], ident, mine['school'], int(time.time())))
     return view(c, u)
 
@@ -344,4 +414,5 @@ def untrip(app, c, u, data):
 
 READS = ('schools',)
 WRITES = {'school-create': create, 'school-rename': rename, 'school-invite': invite, 'school-uninvite': uninvite, 'school-join': join,
-          'school-roles': set_roles, 'school-remove': remove, 'school-leave': leave, 'school-trip': give, 'school-untrip': untrip}
+          'school-roles': set_roles, 'school-remove': remove, 'school-leave': leave, 'school-trip': give, 'school-untrip': untrip,
+          'school-rescue': rescue, 'school-delete': delete}

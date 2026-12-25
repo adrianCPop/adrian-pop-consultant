@@ -178,7 +178,7 @@ Create a one-use invitation in Administration. After the friend registers, refre
 
 ## Deployment
 
-Run `python3 -B deckfin-cloud/service/test_sharing.py`, `python3 -B deckfin-cloud/service/test_adventures.py`, `python3 -B deckfin-cloud/service/test_photos.py`, `python3 -B deckfin-cloud/service/test_passport.py`, `python3 -B deckfin-cloud/service/test_journal.py`, `python3 -B deckfin-cloud/test_package.py` and `node deckfin-cloud/test_sharing.cjs`, `node deckfin-cloud/test_crew.cjs`, `node deckfin-cloud/test_trip.cjs` and `node deckfin-cloud/test_past.cjs`, `node deckfin-cloud/test_single.cjs`, `node deckfin-cloud/test_goal.cjs` with jsdom 26 on NODE_PATH. Use DeployDeckfinTogether.command from the generated archive. It requires the existing SSH host configuration, the previous matching release of both the UI and standalone Deckfin Cloud container. It stops before migration if the expected configuration differs.
+Run `python3 -B deckfin-cloud/service/test_sharing.py`, `python3 -B deckfin-cloud/service/test_adventures.py`, `python3 -B deckfin-cloud/service/test_photos.py`, `python3 -B deckfin-cloud/service/test_passport.py`, `python3 -B deckfin-cloud/service/test_journal.py`, `python3 -B deckfin-cloud/service/test_school.py`, `python3 -B deckfin-cloud/test_package.py` and `node deckfin-cloud/test_sharing.cjs`, `node deckfin-cloud/test_crew.cjs`, `node deckfin-cloud/test_trip.cjs` and `node deckfin-cloud/test_past.cjs`, `node deckfin-cloud/test_single.cjs`, `node deckfin-cloud/test_goal.cjs`, `node deckfin-cloud/test_passages.cjs`, `node deckfin-cloud/test_school.cjs` with jsdom 26 on NODE_PATH. Use DeployDeckfinTogether.command from the generated archive. It requires the existing SSH host configuration, the previous matching release of both the UI and standalone Deckfin Cloud container. It stops before migration if the expected configuration differs.
 
 The launcher verifies the running Cloud software, builds a replacement from the deployed image and tests schema initialization on a temporary database, then rehearses the migration on a copy of the live data. It saves an integrity-checked SQLite backup in the private VPS release directory and retains the old stopped container. The new service reuses the same volume. Only the dedicated Deckfin service restarts. A graceful frontend nginx reload refreshes its upstream address. The static release checks the existing UI, nginx configuration, tagged image and public routes before and after the swap.
 
@@ -224,6 +224,32 @@ The Logbook shows its trips first: "Worth a look" is one line with a count until
 In the Passport, stops without a name wait under one line and dates are written as "8 Jun 2022". Times stay in UTC, and say so. In Account, AIS lab and Black Box sit under "Lab tools". Someone who opens the Logbook, Passport or Account while the app is still reading stays there. Nothing to press is under 44 px high, except a link inside a sentence.
 
 `node deckfin-cloud/test_past.cjs` and `node deckfin-cloud/test_single.cjs` check this.
+
+## Long passages, boats and places in the Passport
+
+A passage counts toward "Passages >60 NM" by its planned distance, the shortest navigable route from departure to destination, not by the miles logged. A passage that still lacks it says so: one line under the target, and a "Planned NM" field with Save in the list of passages. A planned distance of 60 NM or less is said to stay out. Nothing is guessed from the logged miles. The list uses the rule of the target: for an exam, a passage older than ten years or dated in the future says that it does not count.
+
+Boats come with the one sailed last first. The form that names a place shows it on a small map with the tracks around it, so the person sees which stop it is before naming it. The map follows the "Map tiles" choice of the Passport map.
+
+`node deckfin-cloud/test_passages.cjs` checks this.
+
+## Sailing schools
+
+A school is a link between accounts. It owns no logbook and no trip. `service/school.py` holds it in four tables that are only added: `schools`, `school_members`, `school_links`, `school_trips`.
+
+Only the administrator of Deckfin creates a school, from Account. A role in a school is admin, instructor or student, and a person can hold more than one. It is apart from the role in Deckfin and from the sailing role in a crew list: it opens no trip and creates no school. A school keeps at least one admin.
+
+An admin invites a person by a link with a name and roles. The link works once, for seven days, and can be cancelled; only its hash is stored, in `school_links` alone. It stops working when whoever issued it no longer runs the school. A link from the administrator of Deckfin can also open a new account, as a trip link does: `register` reads the school link in the same transaction. A link from any other admin needs an account, and its door asks to sign in. Someone already signed in is asked before they join.
+
+A trip stays with the account that planned it. Its owner, an admin or an instructor of the school, gives it to the school before it leaves: planned, first day in the future, no recorded leg. Before that the page says who will see it. The school then sees a short card: name, dates, route, boat, who leads and how many are aboard. Notes, registration, photos, costs and logbooks stay with the crew. An admin sees the e-mail of each person; an instructor sees names; a student sees the staff, themselves and the school trips they are on. Opening a trip still takes an invitation to that trip.
+
+The owner takes a trip back, or an admin takes it off the season, until a leg is recorded. Someone who leaves, or is no longer staff, takes their plans along. What was sailed with the school stays in its season as it was the day its owner left: the card is kept in `school_trips.card`, and their logbook is not read again. The plan of a disabled account is not shown. A person's logbook, miles and photos were never the school's.
+
+The last person in a school does not leave it: they delete it. Every trip stays with its owner. A school whose admins are all gone or disabled is listed in Account for the administrator of Deckfin, who can take it over. A school holds up to 500 people and 300 trips.
+
+The School tab shows only for someone who is in a school. It has Today, Season and People. This is stage 1: sign-ups, places, deposits, confirmed miles and courses are not built.
+
+`python3 -B deckfin-cloud/service/test_school.py` and `node deckfin-cloud/test_school.cjs` check this with separate accounts.
 
 ## Daily backup
 

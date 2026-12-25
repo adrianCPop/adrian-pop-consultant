@@ -321,3 +321,17 @@ The review of the redesign found old gaps made easy: leg chips above an open for
 **Also**: A text that depends on a state reads the state, not the words another element happens to show.
 **Also**: The start of the app draws the first page only for someone who is still on it. A shared view always opens on what was shared.
 **Also**: Strava's API policy, read on 2026-12-25, limits kept data to seven days and bars use with AI features. A lasting import takes the person's own export file, not the API.
+
+### FINDING-46: One invitation is one record, and a label says what the count says
+**Context**: Sailing schools, stage 1, and three fixes in the Passport. A school link from the administrator of Deckfin was written twice: in the school's own table and in `invites`, so it could open an account. An independent review then used one link for two people, opened an account after the link was cancelled on one side, and found it listed on the Account page as a nameless crew invitation after a restart. In the Passport, a passage showed "counts" while the target ignored it, because the list and the target used different rules (the target also asks for the past ten years).
+**Rule**: A thing that can be used once lives in one table. Another flow that needs it reads that table in its own transaction; it does not get a copy.
+**Rule**: A label next to a number is computed by the rule that makes the number. When something stays out, say which rule kept it out.
+**Rule**: When a count shows 0 and the person has the entries, the page says what each entry lacks and takes the missing value where the entry is listed. A reason in small print under a closed line is not an answer.
+**Also**: What a group may read of a person's data is checked again when the person leaves. A school keeps a sailed trip as it was that day; it does not go on reading the logbook of someone who left.
+**Also**: A rule such as "keep one admin" has more than one way around it: an admin can also be disabled from elsewhere. Give the state a way out (take over, delete) instead of trusting every door.
+**Also**: A page opened while the app is still starting must be on the list of pages start-up leaves alone. Each new page is added to that list.
+**Also**: A reading that started before a change is dropped when it answers after it.
+**Also**: Tests for access use accounts that are disabled and people who lost their role, not only strangers. Removing a check from the code and running the tests shows whether a test would notice.
+**Also**: In zsh an unquoted variable is one word. Captures for four screen sizes ran as four copies of the phone until the arguments were passed one by one.
+**Decided here, open to change**: a school is a tab, not a switch between two spaces; a school link lasts seven days; a plan with open dates may be given to a school; the owner can still move the dates of a school trip afterwards.
+

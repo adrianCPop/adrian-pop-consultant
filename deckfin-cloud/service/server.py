@@ -240,11 +240,16 @@ class H(BaseHTTPRequestHandler):
     if not re.fullmatch(r'[^\s@]{1,100}@[^\s@]{1,140}',email) or not isinstance(password,str) or not 12<=len(password)<=256:raise ValueError()
     if action=='register':
      c.execute('BEGIN IMMEDIATE') if not c.in_transaction else None
-     inv=c.execute('SELECT * FROM invites WHERE hash=? AND used=0 AND expires>?',(digest(data.get('invite','')),int(time.time()))).fetchone()
-     if not inv:
+     key=digest(data.get('invite',''))
+     inv=c.execute('SELECT * FROM invites WHERE hash=? AND used=0 AND expires>?',(key,int(time.time()))).fetchone()
+     # A link from a sailing school is its own record: read here, so one link makes one account.
+     school_link=None if inv else adventures.school.opening(c,key)
+     if not inv and not school_link:
       if where:rate(where,30,300)
       self.err(403,'Expired or invalid invite');return
-     salt=secrets.token_hex(16);cur=c.execute('INSERT INTO users(email,salt,pw,role) VALUES (?,?,?,?)',(email,salt,hashed(password,salt),inv['role']));uid=cur.lastrowid;c.execute('UPDATE invites SET used=1 WHERE hash=?',(inv['hash'],));adventures.redeem(c,inv['hash'],uid);adventures.school.enrol(c,inv['hash'],uid)
+     salt=secrets.token_hex(16);cur=c.execute('INSERT INTO users(email,salt,pw,role) VALUES (?,?,?,?)',(email,salt,hashed(password,salt),inv['role'] if inv else 'member'));uid=cur.lastrowid
+     if inv:c.execute('UPDATE invites SET used=1 WHERE hash=?',(inv['hash'],));adventures.redeem(c,inv['hash'],uid)
+     else:adventures.school.enrol(c,key,uid)
     else:
      row=c.execute('SELECT * FROM users WHERE email=? AND active=1',(email,)).fetchone()
      if not row or not hmac.compare_digest(row['pw'],hashed(password,row['salt'])):

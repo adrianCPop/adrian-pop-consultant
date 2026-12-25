@@ -2,7 +2,7 @@
 // A sailing school: its people, and the trips its staff gave to it.
 // A school is a link between accounts. Nothing here reads a personal logbook, and the server decides what each role sees.
 const School=(()=>{
-  let data=null,at=null,tab='today',room=null;
+  let data=null,at=null,tab='today',room=null,turn=0;
   const NAMES={admin:'Admin',instructor:'Instructor',student:'Student'},ROLES=Object.keys(NAMES);
   const day=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}),short=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',timeZone:'UTC'}),month=new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'UTC'});
   // The page before this release has no school in it: then every door here stays shut.
@@ -16,19 +16,27 @@ const School=(()=>{
   function hide(){if(ready())$('schoolPage').hidden=true}
 
   function take(next){
-    data={schools:next.schools,create:next.create};
+    data={schools:next.schools,create:next.create,stranded:next.stranded||[]};
     if(!data.schools.some(s=>s.id===at))at=data.schools[0]?.id||null;
     $('schoolTab').hidden=!data.schools.length||!!viewing;
-    if($('schoolNew'))$('schoolNew').hidden=!data.create;
+    if($('schoolNew'))$('schoolNew').hidden=!data.create||!!viewing;
+    // A school nobody runs any more: the administrator of Deckfin can take it over.
+    if($('schoolStranded'))$('schoolStranded').replaceChildren(...(viewing?[]:data.stranded).map(s=>{
+      const line=el('div','','settingRow'),text=el('div','');
+      text.append(el('strong',s.name),el('small','This school has no admin left'));
+      line.append(text,button('Take over',()=>rescue(s)));return line;
+    }));
     mark();
     if(!visible())return;
     if(school())draw();else Shell.home().catch(msg);
   }
-  const send=async(name,body)=>{const next=await api(name,{account:user.email,...body});take(next);return next};
-  // Someone looking at another account, or at the offline copy, has no school here. A server from before this release answers 404: stay quiet.
+  // A reading that started before a change must not draw the old state over it.
+  const send=async(name,body)=>{turn++;const next=await api(name,{account:user.email,...body});turn++;take(next);return next};
+  // Someone looking at another whole account, or at the offline copy, has no school here. A server from before this release answers 404: stay quiet.
   async function load(){
-    if(!ready()||viewing||archive)return;
-    try{take(await api('schools'))}catch{}
+    if(!ready()||archive||viewing&&!viewing.adventure)return;
+    const id=++turn;
+    try{const next=await api('schools');if(id===turn)take(next)}catch{}
   }
   async function show(id,name){
     if(!ready())return;
@@ -215,7 +223,8 @@ const School=(()=>{
     }
     const foot=row();foot.classList.add('schoolFoot');
     if(admin)foot.append(button('Rename the school',()=>rename(s)));
-    foot.append(button('Leave the school',()=>leave(s)));
+    // The last person cannot leave a school behind: they close it.
+    foot.append(admin&&s.people.length===1?button('Delete the school',()=>remove(s)):button('Leave the school',()=>leave(s)));
     nodes.push(foot);
     return nodes;
   }
@@ -268,6 +277,17 @@ const School=(()=>{
     dialog('Leave '+s.name+'?',[el('p','Your logbook, miles, photos and skills stay yours.'),
       el('p','Trips you planned that have not left become personal again. Trips already sailed with the school stay in its season.','hint'),
       row(act('Leave the school',async()=>{await send('school-leave',{school:s.id});close();msg('You left '+s.name+'.')},'primary'),act('Stay',close))]);
+  }
+  function remove(s){
+    dialog('Delete '+s.name+'?',[el('p','The school, its season and its open invitations are deleted. This cannot be undone.'),
+      el('p','Every trip stays with the person who planned it. No logbook, miles or photos are touched.','hint'),
+      row(act('Delete the school',async()=>{await send('school-delete',{school:s.id});close();msg(s.name+' was deleted.')},'primary'),act('Keep it',close))]);
+  }
+  function rescue(s){
+    const me=el('input','');me.maxLength=100;me.autocomplete='name';
+    dialog('Take over '+s.name+'?',[el('p','You become its admin. Its people and its season stay as they are.'),field('Your name, as the school will see it',me),
+      row(act('Take over',async()=>{const made=await send('school-rescue',{school:s.id,me:me.value.trim()});close();await show(made.schools[0].id,'people')},'primary'),act('Cancel',close))]);
+    me.focus();
   }
   function create(){
     const form=el('form',''),name=el('input',''),me=el('input',''),go=el('button','Create the school','primary');
