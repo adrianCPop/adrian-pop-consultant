@@ -14,7 +14,7 @@ tag=${tag,,}
 previous="deckfin-previous-$tag"
 image="deckfin-sharing:$tag"
 docker exec -i "$old" sh -c 'cd /app && sha256sum -c -' <<'SUMS'
-35863b62f5f83f2f350f7f7dd3c1484c097bf05d6c675f96e59adaf66c048dd6  server.py
+c1133e841932ddf80d2122971d0a160051e77ac63a96ae6d1fddb491a73cf110  server.py
 e06401066983576c70d15cf443ba913b8cb69f796db255cc87712e874f8e3233  adventures.py
 9149daacf15365127c1ccc94b082d17b619868f989f369a90f2c0a97299213af  photos.py
 2bddb118c606be652766760706da468c99535caa02212e0950a4d9001d53616d  passport.py
