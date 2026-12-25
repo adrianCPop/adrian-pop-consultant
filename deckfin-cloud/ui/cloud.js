@@ -61,7 +61,7 @@ function leaveView(){
   document.body.replaceChildren();
   location.replace(location.pathname+'?view=mine');
 }
-async function api(name,data){const r=await fetch('api/'+name,data===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json','X-Deckfin':'1'},body:JSON.stringify(data)});if(!r.ok){const e=await r.json().catch(()=>({}));if(viewing&&([401,403].includes(r.status)&&data===undefined||viewing.adventure&&e.error==='Adventure not found')){leaveView();return new Promise(()=>{})}throw Error(e.error==='Adventure not found'?'This trip was not found. It may have been taken apart.':e.error||'Request failed')}return r.json()}
+async function api(name,data,keep=false){const r=await fetch('api/'+name,data===undefined?(keep?{}:{cache:'no-store'}):{method:'POST',headers:{'Content-Type':'application/json','X-Deckfin':'1'},body:JSON.stringify(data)});if(!r.ok){const e=await r.json().catch(()=>({}));if(viewing&&([401,403].includes(r.status)&&data===undefined||viewing.adventure&&e.error==='Adventure not found')){leaveView();return new Promise(()=>{})}throw Error(e.error==='Adventure not found'?'This trip was not found. It may have been taken apart.':e.error||'Request failed')}return r.json()}
 // What just happened, at the foot of the screen for a while. A problem stays longer.
 // As a popover it also shows above an open dialog.
 function msg(e){
@@ -700,8 +700,17 @@ const views=$('overview'),atlasCanvas=$('atlas');
 const routes=['#78e3cc','#ff9665','#9ebeff','#e7c468','#dda0fd','#85d7fc'];
 const routeColor=i=>Theme.ink(routes[i%routes.length]);
 let atlasView={},atlasData=null,atlasRequest=0,highlight=-1;
-function fetchTrack(t){
-  return t.data||(viewing?.adventure?Together.track(t):api(scoped('track',{trip:t.trip,source:t.source})));
+// A person's own track is asked for by the state the trip list just gave: its count and last time. The browser keeps that answer,
+// so a track that has not changed is not downloaded again at every start. A changed track has a new address.
+// Not a track that may still be growing, and not when the answer decides something: `fresh` reads it from the service.
+const SETTLED=12*3600000;
+function fetchTrack(t,fresh=false){
+  if(t.data)return t.data;
+  if(viewing?.adventure)return Together.track(t);
+  const plain=()=>api(scoped('track',{trip:t.trip,source:t.source}));
+  const own=!fresh&&!viewing&&Number.isInteger(t.count)&&Number.isInteger(t.latest)&&Date.now()-t.latest>SETTLED;
+  // During an update the page can be a minute ahead of the service, which then refuses the name: ask the plain way.
+  return own?api(scoped('track',{trip:t.trip,source:t.source,v:t.count+'-'+t.latest}),undefined,true).catch(plain):plain();
 }
 function statRow(target,items){
   target.replaceChildren(...items.map(([name,v,u])=>{
@@ -965,7 +974,7 @@ if($('gpxFile')){
       const entry={trip,source:'simulation',latest:data.at(-1).ts,count:data.length};
       const candidates=trips.filter(t=>label(t).kind==='GPX'&&t.count===data.length&&t.latest===entry.latest);
       for(const t of candidates){
-        if(Atlas.sameFixes(await fetchTrack(t),data)){
+        if(Atlas.sameFixes(await fetchTrack(t,true),data)){
           showOverview(false);await select(t);if(target)await intoAdventure(t,target);else msg('This track is already in your account.');return;
         }
       }
@@ -975,7 +984,7 @@ if($('gpxFile')){
       }else{
         const existing=trips.find(t=>same(t,entry));
         if(existing){
-          const saved=await fetchTrack(existing);
+          const saved=await fetchTrack(existing,true);
           if(!Atlas.sameFixes(saved,data.slice(0,saved.length)))throw Error('A different track already uses this name and ID.');
           sent=saved.length;
         }
@@ -1044,11 +1053,11 @@ if($('routeFiles'))$('routeFiles').onchange=async e=>{
       try{
         const entry={trip,source:'simulation',latest:data.at(-1).ts,count:data.length};
         let track=null;
-        for(const t of trips.filter(t=>label(t).kind==='GPX'&&t.count===data.length&&t.latest===entry.latest))if(Atlas.sameFixes(await fetchTrack(t),data)){track=t;break}
+        for(const t of trips.filter(t=>label(t).kind==='GPX'&&t.count===data.length&&t.latest===entry.latest))if(Atlas.sameFixes(await fetchTrack(t,true),data)){track=t;break}
         if(!track){
           const existing=trips.find(t=>same(t,entry));
           if(existing){
-            const saved=await fetchTrack(existing);
+            const saved=await fetchTrack(existing,true);
             if(!Atlas.sameFixes(saved,data.slice(0,saved.length)))throw Error('a different track already uses this name');
             sent=saved.length;
           }

@@ -243,6 +243,16 @@ In the service this is one optional key on a past entry, `leads`. A leading entr
 
 `python3 -B deckfin-cloud/service/test_journal.py`, `node deckfin-cloud/test_tracks.cjs` and `node --test tests/deckfin-passport.test.mjs` check this.
 
+## Tracks the browser keeps
+
+The main screen draws every recorded leg, so it needs every track. It used to download all of them at every start: 60 tracks were about 30 MB each time. Now the trip list, which is asked at every start with the session checked, names the state of each track by its count of points and its last time. The page asks for a person's own track under that name (`api/track?...&v=<count>-<latest>`), and the service lets the browser keep that answer (`private, immutable`, `Vary: Cookie`). A track that has not changed is not asked for again; a track that changed has a new name. An address with an old name still answers with the track as it is now and says not to keep it. Tracks seen through a share are never kept: that access is checked on every view. A track whose last point is less than 12 hours old is not kept either, because it may still be growing. The copy lasts 7 days, the life of a session, and is tied to the session's cookie. Signing out tells the browser to empty what it kept (`Clear-Site-Data`), and so does any refusal of a session the service no longer knows. The checks during an import read the track from the service, never from a copy.
+
+This stands on one fact: points are only ever added, never changed or removed. Whatever one day trims, edits or deletes points must give the track a new name too.
+
+The first start on a device, and the first after signing in again (at least once a week), still download everything once. The page files themselves (`cloud.html`, `cloud.js`, `cloud.css`) are still sent in full at every start, about 180 KB compressed: the web server marks them `no-store`, and changing that is a change to the main site's web server.
+
+`python3 -B deckfin-cloud/service/test_passport.py KeptTracks` and `node deckfin-cloud/test_sharing.cjs` check this.
+
 ## Names for places from the map
 
 A stop without a name can take one from the map. Above the list of stops without a name, "Suggest names from the map" asks for each stop in turn and shows the answer on its line with Use and Change; "Save N suggested names" saves all of them in one press. The form that names one place fills itself the same way. A name is a suggestion: nothing is saved until the person presses a button, and each name can be changed later with Edit. A stop in open water gets no suggestion and stays as it was.

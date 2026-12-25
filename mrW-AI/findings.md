@@ -379,3 +379,17 @@ The review of the redesign found old gaps made easy: leg chips above an open for
 - `test_previous.cjs` failed in 2 of 4 full runs after it had printed PASS: the page was closed with a request still on its way, woke up without a document and threw. A fixed wait of 400 ms was the only guard. `ui_harness.cjs` now counts requests in flight and closes a page only when it has been quiet; three full runs of 27 suites were clean after that. This is likely what the unexplained `test_crew` timeout in FINDING-48 was about: more suites in parallel make every fixed wait shorter than it looks.
 **Decided here, open to change**: the town wins over the suburb (Athens over a quarter of it is possible in a big city); a name in Greek letters is kept when the map has no Latin one; answers are kept in memory only; a stop in open water gets no name.
 
+### FINDING-50: "No caching" was 30 MB of tracks at every start, and it grew with the feature shipped the same morning
+**Date**: 2026-12-25
+**Context**: The owner wrote that the main screen loads everything from zero each time. Measured in a real browser on a copy of his data: 123 requests at start, 60 of them `api/track`, 30.5 MB, one after another. The 56 tracks imported from Strava that morning (FINDING-48) had turned a small cost into a large one.
+**Lesson**: a feature that adds many rows must be measured at the place that reads all of them. The import was proven on totals and screens; nobody opened the network tab on the main screen afterwards. Measure the start of the page (requests, bytes) after any change in how much data an account holds.
+**Fix**: the trip list already names the state of a track (count and last time). The page asks for its own tracks under that name and the service lets the browser keep the answer; everything else stays `no-store`. Second start in real Chrome: 0 of 60 tracks from the network.
+**What the independent review added** (all done, with tests):
+- A track still being recorded would leave a full copy at every 15-second refresh: nothing younger than 12 hours is kept.
+- The new page with the previous service got 400 for every track: the page falls back to the plain address once.
+- A year of `max-age` bought nothing past the 7-day session and left tracks on disk after a password change elsewhere: 7 days, and a 401 for a session the service no longer knows tells the browser to empty its cache.
+- The import checks compare a saved track with a file: they read from the service, never from a copy.
+- The design stands on "points are only ever added". That is now written at the one INSERT and in the README.
+**How to measure it**: Chrome's `Network.responseReceived` with `fromDiskCache` tells a kept answer from a network one; `requestServedFromCache` alone misses the disk cache, and counting requests counts both.
+**Not done, and why**: the copy is separated between accounts by `Vary: Cookie` alone, so it does not survive a new sign-in (weekly). A key per account in the address would, at the price of copies that outlive the session; left for a decision. The three page files are still `no-store` (about 180 KB compressed per start): that header lives in the main site's nginx. Not verified on an iPhone: Safari's cache was not tested here.
+

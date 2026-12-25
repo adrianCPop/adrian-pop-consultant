@@ -276,6 +276,82 @@ class PassportTests(Sailed):
 
 
 del Base
+class KeptTracks(Sailed):
+    """A track that has not changed is not sent again: the browser keeps its own copy of the person's own tracks."""
+    KEEP = 'private, max-age=604800, immutable'  # As long as a session lasts: a copy is of no use after it.
+
+    def track(self, who='admin', **query):
+        status, rows = self.get('track', who, trip=GPX.format('Morning'), source='simulation', **query)
+        return status, rows, self.response.get('Cache-Control'), self.response.get('Vary')
+
+    def version(self, who='admin'):
+        trip = next(t for t in self.get('trips', who)[1] if t['trip'] == GPX.format('Morning'))
+        return '%d-%d' % (trip['count'], trip['latest'])
+
+    def test_an_unchanged_track_of_ones_own_may_be_kept_by_the_browser(self):
+        status, plain, cache, vary = self.track()
+        self.assertEqual((status, len(plain), cache), (200, 121, 'no-store'))
+        status, rows, cache, vary = self.track(v=self.version())
+        self.assertEqual((status, rows, cache, vary), (200, plain, self.KEEP, 'Cookie'))
+
+    def test_a_track_that_changed_or_an_unknown_version_is_never_kept(self):
+        old = self.version()
+        with self.app.db() as c:
+            c.execute('INSERT INTO points VALUES(?,?,?,?,?,?,?,?,?,?)', (self.admin, GPX.format('Morning'), DAY - 60000, 28.0, -16.0, 6, 270, None, None, 'simulation'))
+        self.assertNotEqual(self.version(), old)
+        status, rows, cache, vary = self.track(v=old)
+        self.assertEqual((status, len(rows), cache), (200, 122, 'no-store'), 'An old address still answers with the track as it is now, and says not to keep it')
+        self.assertEqual(self.track(v='0-0')[2], 'no-store')
+        self.assertEqual(self.get('track', 'admin', trip='Nothing here', source='simulation', v='0-0')[1], [])
+        self.assertEqual(self.response.get('Cache-Control'), 'no-store', 'An empty answer is never kept')
+        self.assertEqual(self.track(v=self.version())[2], self.KEEP)
+
+    def test_a_track_still_being_recorded_is_not_kept(self):
+        import time
+        now = int(time.time() * 1000)
+        with self.app.db() as c:
+            self.sail(c, self.admin, 'Under way', now - 3 * 3600000, minutes=60)
+            self.sail(c, self.admin, 'Yesterday', now - 30 * 3600000, minutes=60)
+        seen = {t['trip']: '%d-%d' % (t['count'], t['latest']) for t in self.get('trips', 'admin')[1]}
+        for name, cache in (('Under way', 'no-store'), ('Yesterday', self.KEEP)):
+            status, rows = self.get('track', 'admin', trip=GPX.format(name), source='simulation', v=seen[GPX.format(name)])
+            self.assertEqual((status, len(rows), self.response.get('Cache-Control')), (200, 61, cache), name)
+
+    def test_a_session_that_ended_elsewhere_empties_what_this_browser_kept(self):
+        from urllib.error import HTTPError
+        from urllib.request import Request, urlopen
+        for cookie, cleared in (('df_session=gone-long-ago', '"cache"'), ('df_session=', None), ('', None)):
+            with self.assertRaises(HTTPError) as refused:
+                urlopen(Request(self.base + 'me', headers={'Origin': self.app.ORIGIN, 'X-Deckfin': '1', **({'Cookie': cookie} if cookie else {})}))
+            self.assertEqual((refused.exception.code, refused.exception.headers.get('Clear-Site-Data'), refused.exception.headers.get('Cache-Control')), (401, cleared, 'no-store'), cookie)
+
+    def test_a_version_has_one_shape(self):
+        for bad in ('', 'x', '1', '1-2-3', '-1-2', '1-' + '9' * 30, ' 121-5', '121-5 '):
+            self.assertEqual(self.track(v=bad)[0], 400, bad)
+
+    def test_only_the_owner_keeps_a_track_and_never_without_a_session(self):
+        with self.app.db() as c:
+            c.execute('INSERT INTO shares VALUES(?,?,1)', (self.admin, self.viewer)) if len(c.execute('PRAGMA table_info(shares)').fetchall()) == 3 else c.execute('INSERT INTO shares(owner,member,enabled) VALUES(?,?,1)', (self.admin, self.viewer))
+        status, rows = self.get('track', 'viewer', owner=self.admin, trip=GPX.format('Morning'), source='simulation', v=self.version())
+        self.assertEqual((status, len(rows), self.response.get('Cache-Control')), (200, 121, 'no-store'), 'Shared access is checked on every view')
+        self.assertEqual(self.get('track', None, trip=GPX.format('Morning'), source='simulation', v=self.version())[0], 401)
+        # An administrator looking at someone else's track is a visitor like any other.
+        with self.app.db() as c:
+            self.sail(c, self.member, 'Theirs', DAY)
+            c.execute('INSERT INTO shares VALUES(?,?,1)', (self.member, self.admin)) if len(c.execute('PRAGMA table_info(shares)').fetchall()) == 3 else c.execute('INSERT INTO shares(owner,member,enabled) VALUES(?,?,1)', (self.member, self.admin))
+        theirs = next('%d-%d' % (t['count'], t['latest']) for t in self.get('trips', 'member')[1] if t['trip'] == GPX.format('Theirs'))
+        status, rows = self.get('track', 'admin', owner=self.member, trip=GPX.format('Theirs'), source='simulation', v=theirs)
+        self.assertEqual((status, len(rows), self.response.get('Cache-Control')), (200, 121, 'no-store'))
+        self.assertEqual(self.get('track', 'member', owner=self.member, trip=GPX.format('Theirs'), source='simulation', v=theirs)[0], 200)
+        self.assertEqual(self.response.get('Cache-Control'), self.KEEP, 'Naming oneself as the owner is still one\'s own track')
+        self.assertEqual(self.get('track', 'member', trip=GPX.format('Morning'), source='simulation', v=self.version())[1], [], 'Another account has no such track')
+        self.assertEqual(self.response.get('Cache-Control'), 'no-store')
+
+    def test_signing_out_empties_what_the_browser_kept(self):
+        status, _ = self.call('POST', 'logout', 'admin', {})
+        self.assertEqual((status, self.response.get('Clear-Site-Data')), (200, '"cache"'))
+
+
 if __name__ == '__main__':
     del Sailed
     unittest.main()

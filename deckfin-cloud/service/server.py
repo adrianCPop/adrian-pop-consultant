@@ -10,6 +10,7 @@ DB=os.getenv('DECKFIN_DB','/data/deckfin.sqlite3')
 ORIGIN=os.getenv('DECKFIN_ORIGIN','https://adrianpop.tech')
 SECURE=ORIGIN.startswith('https:')
 BASE='/deckfin/cloud/'
+SETTLED=12*3600 # Seconds after its last point before a track counts as finished.
 def token(): return secrets.token_urlsafe(32)
 def digest(s): return hashlib.sha256(s.encode()).hexdigest()
 def pw(p,salt): return hashlib.scrypt(p.encode(),salt=bytes.fromhex(salt),n=16384,r=8,p=1).hex()
@@ -84,7 +85,10 @@ class H(BaseHTTPRequestHandler):
   self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org https://t1.openseamap.org https://tiles.emodnet-bathymetry.eu https://ows.emodnet-bathymetry.eu; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
   for k,v in headers:self.send_header(k,v)
   self.end_headers();self.wfile.write(data)
- def err(self,n,msg):self.send(n,{'error':msg})
+ def err(self,n,msg):
+  # A browser that still holds a session the service no longer knows (signed out elsewhere, password changed, expired)
+  # is told to empty what it kept, so its copies of tracks do not outlive the session.
+  self.send(n,{'error':msg},headers=[('Clear-Site-Data','"cache"')] if n==401 and self.cookie() else ())
  def refuse(self,n,msg):
   # Discard the body in small pieces, so the visitor still gets the answer.
   try:left=min(max(int(self.headers.get('Content-Length',0)),0),2_000_000)
@@ -146,10 +150,21 @@ class H(BaseHTTPRequestHandler):
     self.send(200,[dict(x) for x in c.execute('SELECT trip,source,count(*) AS count,max(ts) AS latest FROM points WHERE uid=? GROUP BY trip,source ORDER BY latest DESC',(owner,))]);return
    if path==BASE+'api/track':
     q=parse_qs(urlsplit(self.path).query,keep_blank_values=True)
-    owner=self.read_owner(c,u,('owner','trip','source'))
+    owner=self.read_owner(c,u,('owner','trip','source','v'))
     if owner is None:return
-    trip=q.get('trip',[''])[0];source=q.get('source',[''])[0]
-    rows=c.execute('SELECT ts,lat,lon,sog,cog,hs,roll FROM points WHERE uid=? AND trip=? AND source=? ORDER BY ts DESC LIMIT 20000',(owner,trip,source)).fetchall();self.send(200,[dict(x) for x in reversed(rows)]);return
+    trip=q.get('trip',[''])[0];source=q.get('source',[''])[0];v=q.get('v',[None])[0]
+    if v is not None and not re.fullmatch(r'[0-9]{1,9}-[0-9]{1,16}',v):self.err(400,'Invalid query');return
+    rows=c.execute('SELECT ts,lat,lon,sog,cog,hs,roll FROM points WHERE uid=? AND trip=? AND source=? ORDER BY ts DESC LIMIT 20000',(owner,trip,source)).fetchall()
+    # Points are only ever added, so the count and the last time name one state of a track: the same two numbers the trip list gives.
+    # The browser may keep a person's own track under that name and not ask again; the list of trips is still asked at every start,
+    # with the session checked. A track that changed has a new name. Shared tracks are never kept: that access is checked on every view.
+    keep=False
+    if v is not None and rows and owner==u['id']:
+     n,latest=c.execute('SELECT count(*),max(ts) FROM points WHERE uid=? AND trip=? AND source=?',(owner,trip,source)).fetchone()
+     # Not while it may still be growing: a boat under way would leave a full copy in the browser at every refresh.
+     keep=v=='%d-%d'%(n,latest) and latest<(time.time()-SETTLED)*1000
+    # Seven days is the life of a session, and the copy is tied to its cookie: it is of no use after that.
+    self.send(200,[dict(x) for x in reversed(rows)],headers=[('Vary','Cookie')] if keep else (),cache='private, max-age=604800, immutable' if keep else 'no-store');return
    if path==BASE+'api/logbook':
     owner=self.read_owner(c,u)
     if owner is None:return
@@ -464,7 +479,7 @@ class H(BaseHTTPRequestHandler):
      salt=secrets.token_hex(16);c.execute('UPDATE users SET salt=?,pw=? WHERE id=?',(salt,hashed(new,salt),u['id']))
     c.execute('DELETE FROM sessions WHERE uid=?',(u['id'],));hdr=self.session(c,u['id']);c.commit();self.send(200,{'ok':True},headers=[hdr]);return
    elif action=='logout':
-    c.execute('DELETE FROM sessions WHERE hash=?',(digest(self.cookie()),));c.commit();self.send(200,{'ok':True},headers=[('Set-Cookie','df_session=; Path=/deckfin/; HttpOnly; SameSite=Strict; Max-Age=0'+('; Secure' if SECURE else ''))]);return
+    c.execute('DELETE FROM sessions WHERE hash=?',(digest(self.cookie()),));c.commit();self.send(200,{'ok':True},headers=[('Set-Cookie','df_session=; Path=/deckfin/; HttpOnly; SameSite=Strict; Max-Age=0'+('; Secure' if SECURE else '')),('Clear-Site-Data','"cache"')]);return
    elif action=='device':
     name=data.get('name','').strip()[:80]
     if not name:raise ValueError()
@@ -495,6 +510,8 @@ class H(BaseHTTPRequestHandler):
    if not 1<=len(trip)<=100 or not isinstance(points,list) or not 1<=len(points)<=5000:raise ValueError()
    rows=[(uid,trip,*valid_point(p),source) for p in points]
    if c.execute('SELECT count(*) FROM points WHERE uid=?',(uid,)).fetchone()[0]+len(rows)>1000000:self.err(413,'Account storage limit reached');return
+   # Points are only added, never changed or removed: api/track relies on it to let browsers keep a track by its count and last time.
+   # Whatever one day trims, edits or deletes points must give the track a new name there too.
    c.executemany('INSERT OR IGNORE INTO points VALUES (?,?,?,?,?,?,?,?,?,?)',rows);c.commit();self.send(200,{'accepted':len(rows),'trip':trip})
 if __name__=='__main__':
  init()

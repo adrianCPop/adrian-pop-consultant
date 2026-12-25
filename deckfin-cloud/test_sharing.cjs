@@ -6,11 +6,11 @@ const second={...trip,trip:'Leg 2',source:'device:1',latest:trip.latest+86400000
 const key=JSON.stringify([trip.source,trip.trip]),row={boat:'Test',date:'2026-01-01',role:'Crew',notes:'Watch',days:1,miles:1,planned:1};
 const ctx=new Proxy({measureText:()=>({width:10}),createLinearGradient:()=>({addColorStop(){}})},{get:(o,k)=>o[k]??(()=>{})});
 const wait=()=>new Promise(r=>setTimeout(r,45));
-let entries=[],plans=[],shared=false,hasTracks=true;
+let entries=[],plans=[],shared=false,hasTracks=true,oldService=false,underWay=false;
 const invited={crewRef:'da476e59-3e5a-4056-85c1-a19f7c09da14',name:'Sailor',status:'pending',expires:Date.now()/1000+3600};
 const another='fbde6d06-4c5d-49b6-bf86-284a7850be32';
 async function page(role,legacy=false,query=''){
- const calls=[],email=role+'@example.invalid';
+ const calls=[],kept=[],email=role+'@example.invalid';
  const dom=new JSDOM(html,{url:'https://demo.invalid/deckfin/cloud/'+query,runScripts:'dangerously',beforeParse(w){
   w.ResizeObserver=class{observe(){}};
   w.HTMLElement.prototype.scrollIntoView=()=>{};
@@ -21,8 +21,9 @@ async function page(role,legacy=false,query=''){
   w.navigator.clipboard={writeText:async t=>{w.copied=t}};
   if(legacy)w.localStorage.setItem('deckfin.log.v1.'+email,JSON.stringify({format:'Deckfin log 1',entries:[[key,row],[JSON.stringify(['local','Private']),row]]}));
   w.fetch=async(path,opt)=>{
-   calls.push(path);
+   calls.push(path);if(!opt.method&&opt.cache!=='no-store')kept.push(path);
    const name=path.split('?')[0],body=opt.body&&JSON.parse(opt.body);
+   if(oldService&&name==='api/track'&&/[?&]v=/.test(path))return {ok:false,status:400,json:async()=>({error:'Invalid query'})};
    if(body&&name!=='api/invite')assert.equal(body.account,email);
    if(name==='api/share'){assert.equal(body.id,2);shared=body.enabled}
    if(name==='api/logbook'&&body){
@@ -41,14 +42,14 @@ async function page(role,legacy=false,query=''){
    }
    const data={'api/me':{email,role,sharedBy:role==='member'&&shared?[{id:1,email:'admin@example.invalid'}]:[]},
    'api/admin':{users:[{id:2,email:'member@example.invalid',active:1,role:'member',shared}],invites:[invited]},
-   'api/trips':hasTracks?[trip,second,{...trip,trip:'Canary demo 1'}]:[],'api/track':[0,1,2].map(i=>({ts:(path.includes("Leg+2")?second:trip).latest+(i-2)*60000,lat:28+i*.001,lon:-16,sog:4,cog:0})),
+   'api/trips':hasTracks?[trip,underWay?{...second,latest:Date.now()-3600000}:second,{...trip,trip:'Canary demo 1'}]:[],'api/track':[0,1,2].map(i=>({ts:(path.includes("Leg+2")?second:trip).latest+(i-2)*60000,lat:28+i*.001,lon:-16,sog:4,cog:0})),
    'api/logbook':{entries,plans:path.includes('owner=')?[]:plans},'api/devices':[],'api/invite':{crewRef:another,link:'https://demo.invalid/deckfin/cloud/#invite=example'},'api/share':{ok:true}}[name];
    return {ok:!!data,json:async()=>structuredClone(data)};
   };
  }});
  await wait();
  const $=id=>dom.window.document.getElementById(id);
- return {$,calls,form:$('logForm'),close:()=>dom.window.close()};
+ return {$,calls,kept,form:$('logForm'),close:()=>dom.window.close()};
 }
 (async()=>{
  const a=await page('admin',true);
@@ -82,6 +83,8 @@ async function page(role,legacy=false,query=''){
   const g=await page('member',true);
   try{
    for(const name of ['trips','track','logbook'])assert.ok(g.calls.some(path=>path.startsWith('api/'+name+'?')&&path.includes('owner=1')));
+   // Someone else's track is asked for plainly every time: that access is checked on every view, so nothing of it is kept.
+   assert.ok(g.calls.some(p=>p.startsWith('api/track?'))&&!g.calls.some(p=>p.startsWith('api/track?')&&/[?&]v=/.test(p)));assert.deepEqual(g.kept,[]);
    assert.equal(g.form.elements.notes.value,'New watch');
    assert.equal(g.form.elements.boatModel.value,'Oceanis 40');
    assert.equal(g.$('crewRows').querySelector('input').value,'Guest One');
@@ -111,6 +114,27 @@ async function page(role,legacy=false,query=''){
   assert.equal(a.$('crewRows').querySelector('input').value,'Guest One');
   assert.equal(a.form.elements.boatModel.value,'Oceanis 40');
   assert.equal(a.form.elements.notes.value,'');
+  // A person's own tracks are asked for by the state the trip list gave, and only those may be kept by the browser.
+  const own=a.calls.filter(p=>p.startsWith('api/track?'));
+  assert.ok(own.length&&own.every(p=>new URLSearchParams(p.split('?')[1]).get('v')===trip.count+'-'+(p.includes('Leg+2')?second:trip).latest),own.join(' '));
+  assert.deepEqual([...new Set(a.kept)].sort(),[...new Set(own)].sort());
+  // A service one release behind refuses the new address: the page asks the plain way and still draws every leg.
+  oldService=true;
+  const o=await page('admin');
+  try{
+   for(let i=0;i<40&&!/Recorded legs/.test(o.$('overviewStats').textContent);i++)await wait();
+   assert.match(o.$('overviewStats').textContent,/Recorded legs\s*[23]/);
+   assert.ok(o.calls.some(p=>p.startsWith('api/track?')&&/[?&]v=/.test(p))&&o.calls.some(p=>p.startsWith('api/track?')&&!/[?&]v=/.test(p)));
+  }finally{o.close();oldService=false}
+  // A leg whose last point is an hour old may still be growing: it is read from the service every time.
+  underWay=true;
+  const r=await page('admin');
+  try{
+   for(let i=0;i<40&&!/Recorded legs/.test(r.$('overviewStats').textContent);i++)await wait();
+   const asked=r.calls.filter(p=>p.startsWith('api/track?'));
+   assert.ok(asked.some(p=>p.includes('Leg+2'))&&asked.filter(p=>p.includes('Leg+2')).every(p=>!/[?&]v=/.test(p)),asked.join(' '));
+   assert.ok(asked.some(p=>!p.includes('Leg+2')&&/[?&]v=/.test(p))&&r.kept.every(p=>!p.includes('Leg+2')));
+  }finally{r.close();underWay=false}
   const c=await page('member',false,'?view=1');
   try{assert.ok(!c.calls.some(p=>p.includes('owner=')))}finally{c.close()}
  }finally{a.close()}
