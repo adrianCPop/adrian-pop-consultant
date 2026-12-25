@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 from http.cookies import SimpleCookie
 from contextlib import contextmanager
-import adventures, photos, passport, journal, ai, weather
+import adventures, photos, passport, journal, ai, weather, geocode
 ROOT=Path(__file__).parent
 DB=os.getenv('DECKFIN_DB','/data/deckfin.sqlite3')
 ORIGIN=os.getenv('DECKFIN_ORIGIN','https://adrianpop.tech')
@@ -208,12 +208,13 @@ class H(BaseHTTPRequestHandler):
   data=json.loads(self.rfile.read(size))
   if not isinstance(data,dict):raise ValueError()
   if 'owner' in data or (action in ('share','logbook') and urlsplit(self.path).query):self.err(403,'Owner cannot be selected for writes');return
-  if action in ('ai-models','ai-start','ai-result','weather'):
+  if action in ('ai-models','ai-start','ai-result','weather','place-name'):
    # A provider can take minutes. No database stays open meanwhile.
    with db() as c:
     u=self.user(c);u=dict(u) if u else None
    if not u:self.err(401,'Sign in required');return
    if action=='weather':self.send(*weather.handle(sys.modules[__name__],u,data));return
+   if action=='place-name':self.send(*geocode.handle(sys.modules[__name__],u,data));return
    self.send(*ai.handle(sys.modules[__name__],u,action,data));return
   if action=='invitation':
    # The page behind an invitation link, before there is an account. The token is as long as a password hash, so this cannot be guessed.

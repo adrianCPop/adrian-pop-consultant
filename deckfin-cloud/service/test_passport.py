@@ -163,6 +163,37 @@ class PassportTests(Sailed):
             self.assertEqual(self.post('passport-goal', 'admin', **bad)[0], 400, bad)
         self.assertEqual(self.passport()['goal'], {'level': 'yachtmaster-coastal', 'course': True})
 
+    def test_many_places_are_named_at_once_or_not_at_all(self):
+        one = {'id': None, 'lat': 37.913, 'lon': 23.701, 'name': 'Alimos Marina', 'island': '', 'country': 'GR'}
+        two = {**one, 'lat': 37.498, 'lon': 23.455, 'name': 'Poros', 'island': 'Poros'}
+        status, data = self.post('places-save', 'admin', places=[one, two])
+        self.assertEqual((status, sorted(p['name'] for p in data['places'])), (200, ['Alimos Marina', 'Poros']))
+        self.assertEqual(self.passport('member')['places'], [])
+        for bad in ([], [one, {**two, 'name': ''}], [one, {**two, 'country': 'gr'}], [{**one, 'id': data['places'][0]['id']}], [one] * 201, 'x', [one, 'x']):
+            self.assertEqual(self.post('places-save', 'admin', places=bad)[0], 400, bad if not isinstance(bad, list) else len(bad))
+        self.assertEqual(len(self.passport()['places']), 2, 'A list with one bad line saves nothing')
+        self.assertEqual(self.post('places-save', None, places=[one])[0], 401)
+
+    def test_one_position_holds_one_place(self):
+        one = {'id': None, 'lat': 37.913, 'lon': 23.701, 'name': 'Alimos Marina', 'island': '', 'country': 'GR'}
+        two = {**one, 'lat': 37.498, 'lon': 23.455, 'name': 'Poros'}
+        self.post('place-save', 'admin', place=one)
+        status, data = self.post('place-save', 'admin', place={**one, 'name': 'Kalamaki'})
+        self.assertEqual((status, [p['name'] for p in data['places']]), (200, ['Kalamaki']), 'A second press names the same place, it does not add one')
+        status, data = self.post('places-save', 'admin', places=[{**one, 'name': 'From the map'}, two, two, {**two, 'name': 'Again'}])
+        self.assertEqual((status, sorted(p['name'] for p in data['places'])), (200, ['Kalamaki', 'Poros']), 'A name the person gave stays, and a line said twice is one place')
+        self.assertEqual(self.post('place-save', 'member', place=one)[1]['places'][0]['name'], 'Alimos Marina', 'Another account has its own places')
+        self.assertEqual(len(self.passport()['places']), 2)
+
+    def test_the_limit_of_places_holds_for_a_list_too(self):
+        row = lambda i: {'id': None, 'lat': i / 100, 'lon': 1.0, 'name': 'P%d' % i, 'island': '', 'country': ''}
+        for start in range(0, 1999, 200):
+            self.assertEqual(self.post('places-save', 'admin', places=[row(i) for i in range(start, min(start + 200, 1999))])[0], 200)
+        self.assertEqual(self.post('places-save', 'admin', places=[row(3000), row(3001)])[0], 409)
+        self.assertEqual(len(self.passport()['places']), 1999)
+        self.assertEqual(self.post('places-save', 'admin', places=[row(3000), row(5), row(7)])[0], 200, 'Lines already there take no room')
+        self.assertEqual(len(self.passport()['places']), 2000)
+
     def test_places_belong_to_one_person(self):
         place = {'id': None, 'lat': 28.0, 'lon': -16.0, 'name': 'San Miguel', 'island': 'Tenerife', 'country': 'ES'}
         status, data = self.post('place-save', 'admin', place=place)

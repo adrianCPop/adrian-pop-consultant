@@ -878,3 +878,5 @@ details.explain{margin:14px 0 0}details.explain>summary{font-size:14px;font-weig
 .schoolRoles input{width:20px;height:20px}.schoolRoles small{color:var(--muted);line-height:1.45}
 .schoolLead{font-weight:700;font-size:17px}
 #schoolDialogMsg{color:var(--warm);margin:10px 0 0}#schoolDialogMsg:empty{display:none}
+/* Names suggested for stops: the tools sit above the list, and a suggestion keeps its two buttons together. */
+.placeTools{margin:10px 0 4px}.placeRow .actions{flex:0 0 auto;display:flex;gap:8px;flex-wrap:nowrap}.placeRow small.suggested{color:var(--muted);font-size:12px}

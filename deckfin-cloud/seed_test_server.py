@@ -36,6 +36,16 @@ def forecast(url,wait=9):
  out=[{'hourly_units':server.weather.UNITS,'hourly':{'time':times,**{k:[value[k](i) for i in range(len(times))] for k in names}}} for _ in q['latitude'][0].split(',')]
  return out if len(out)>1 else out[0]
 server.weather.request=forecast
+def named(url):
+ # Stands in for the OpenStreetMap name service: a marina in the east, a village with a local name elsewhere, open sea in the far south.
+ from urllib.parse import parse_qs
+ q=parse_qs(urlsplit(url).query);lat,lon=float(q['lat'][0]),float(q['lon'][0])
+ if lat<20:return {'error':'Unable to geocode'}
+ if 'layer' in q and lon>20:return {'category':'leisure','type':'marina','name':'Marina %.1f'%lat,'address':{'town':'Harbour town','island':'Test Island','country_code':'gr'}}
+ if 'layer' in q:return {'category':'amenity','type':'restaurant','name':'Quay bar','address':{'village':'Village %.1f'%lat,'municipality':'Municipality of Somewhere','country_code':'es'}}
+ return {'error':'Unable to geocode'}
+server.geocode.request=named
+server.geocode.sleep=lambda s:None
 PASSWORD='synthetic password'
 ADVENTURE='123e4567-e89b-42d3-a456-426614174000'
 LEGS=[('GPX 2026-12-05 09:00 UTC Morning Sail 0123456789abcdef',1796461200000,28.02,-16.70),('GPX 2026-12-06 09:00 UTC La Gomera crossing 1123456789abcdef',1796547600000,28.05,-16.95),('GPX 2026-11-01 09:00 UTC Private outing 2123456789abcdef',1793523600000,44.1,28.7)]

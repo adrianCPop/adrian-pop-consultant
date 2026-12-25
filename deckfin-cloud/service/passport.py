@@ -499,9 +499,7 @@ def save_leg(app, c, u, data):
     return after(c, u)
 
 
-def save_place(app, c, u, data):
-    only(data, 'place')
-    p = data['place']
+def place_fields(p):
     if not isinstance(p, dict) or set(p) != {'id', 'lat', 'lon', 'name', 'island', 'country'}:
         raise ValueError()
     for value, limit in ((p['lat'], 85), (p['lon'], 180)):
@@ -509,13 +507,46 @@ def save_place(app, c, u, data):
             raise ValueError()
     if not isinstance(p['island'], str) or len(p['island'].strip()) > 100 or not isinstance(p['country'], str) or not re.fullmatch(r'([A-Z]{2})?', p['country']):
         raise ValueError()
-    fields = (words(p['name'], 100), p['island'].strip(), p['country'])
+    return words(p['name'], 100), p['island'].strip(), p['country']
+
+
+def add_places(c, u, rows, rename=False):
+    """One position holds one place, so a second press or the same line twice never leaves a place nobody can see.
+    A new line at a position that already has a place renames it when the person named that one place, and is left out of a list."""
+    there = {(lat, lon): i for i, lat, lon in c.execute('SELECT id,lat,lon FROM places WHERE uid=?', (u['id'],))}
+    new = {}
+    for p, fields in rows:
+        at = (p['lat'], p['lon'])
+        if at not in there:
+            new.setdefault(at, fields)
+        elif rename:
+            c.execute('UPDATE places SET name=?,island=?,country=? WHERE id=? AND uid=?', (*fields, there[at], u['id']))
+    if new and len(there) + len(new) > 2000:
+        raise Refused(409, 'Up to 2,000 places fit in a passport')
+    c.executemany('INSERT INTO places VALUES(?,?,?,?,?,?,?)', [(str(uuid.uuid4()), u['id'], *at, *fields) for at, fields in new.items()])
+
+
+def save_place(app, c, u, data):
+    only(data, 'place')
+    p = data['place']
+    fields = place_fields(p)
     if p['id'] is None:
-        if c.execute('SELECT count(*) FROM places WHERE uid=?', (u['id'],)).fetchone()[0] >= 2000:
-            raise Refused(409, 'Up to 2,000 places fit in a passport')
-        c.execute('INSERT INTO places VALUES(?,?,?,?,?,?,?)', (str(uuid.uuid4()), u['id'], p['lat'], p['lon'], *fields))
+        add_places(c, u, [(p, fields)], rename=True)
     elif not c.execute('UPDATE places SET name=?,island=?,country=? WHERE id=? AND uid=?', (*fields, identifier(p['id']), u['id'])).rowcount:
         raise Refused(404, 'Place not found')
+    return after(c, u)
+
+
+def save_places(app, c, u, data):
+    """Names for many new places at once: every line is checked before the first is written."""
+    only(data, 'places')
+    rows = data['places']
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 200:
+        raise ValueError()
+    checked = [(p, place_fields(p)) for p in rows]
+    if any(p['id'] is not None for p in rows):
+        raise ValueError()
+    add_places(c, u, checked)
     return after(c, u)
 
 
@@ -526,4 +557,4 @@ def delete_place(app, c, u, data):
     return after(c, u)
 
 
-WRITES = {'passport-name': rename, 'passport-goal': set_goal, 'passport-leg': save_leg, 'place-save': save_place, 'place-delete': delete_place}
+WRITES = {'passport-name': rename, 'passport-goal': set_goal, 'passport-leg': save_leg, 'place-save': save_place, 'places-save': save_places, 'place-delete': delete_place}

@@ -12,7 +12,7 @@ async function until(what,test){
   assert.fail('Timed out: '+what);
 }
 async function open(base,jar={},suffix='',markup=x=>x){
-  const calls=[];
+  const calls=[];let flying=0;
   const dom=new JSDOM(markup(html),{url:base+suffix,runScripts:'dangerously',pretendToBeVisual:true,virtualConsole:new (require('jsdom').VirtualConsole)(),beforeParse(w){
     w.ResizeObserver=class{observe(){}};w.HTMLElement.prototype.scrollIntoView=()=>{};
     w.HTMLCanvasElement.prototype.getContext=()=>ctx;w.confirm=()=>true;
@@ -27,13 +27,18 @@ async function open(base,jar={},suffix='',markup=x=>x){
     w.fetch=async(path,opt)=>{
       calls.push(path);
       const body=opt.body instanceof w.Blob?Buffer.from(new Uint8Array(await read(w,opt.body))):opt.body;
-      const r=await fetch(new URL(path,base),{method:opt.method,body,headers:{...opt.headers,Origin:new URL(base).origin,Cookie:jar.cookie||''}});
-      const set=r.headers.get('set-cookie');if(set)jar.cookie=set.split(';')[0];
-      return r;
+      flying++;
+      try{
+        const r=await fetch(new URL(path,base),{method:opt.method,body,headers:{...opt.headers,Origin:new URL(base).origin,Cookie:jar.cookie||''}});
+        const set=r.headers.get('set-cookie');if(set)jar.cookie=set.split(';')[0];
+        return r;
+      }finally{setTimeout(()=>flying--,30)} // The page reads the answer and may ask again right after: that still counts as busy.
     };
   }});
   const $=id=>dom.window.document.getElementById(id);
-  return {$,calls,jar,text:id=>$(id).textContent,close:()=>dom.window.close(),
+  // A page closed while a request is on its way wakes up without a document and brings the whole run down after it passed.
+  const idle=async()=>{for(let quiet=0,i=0;quiet<5&&i<300;i++){quiet=flying?0:quiet+1;await new Promise(r=>setTimeout(r,20))}};
+  return {$,calls,jar,idle,text:id=>$(id).textContent,close:()=>dom.window.close(),
     auth:async mail=>{$('email').value=mail+'@example.invalid';$('password').value=PASSWORD;$('authForm').requestSubmit()}};
 }
 async function run(name,story){
@@ -42,6 +47,6 @@ async function run(name,story){
   const page=async(...a)=>{const p=await open(base,...a);pages.push(p);return p};
   try{await story({base,page});console.log('PASS: '+name)}
   catch(e){console.error(e);process.exitCode=1}
-  finally{for(const p of pages)p.close();server.kill()}
+  finally{for(const p of pages){await p.idle();p.close()}server.kill()}
 }
 module.exports={until,open,run,tiny,assert,PASSWORD};

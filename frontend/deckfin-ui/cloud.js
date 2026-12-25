@@ -5077,16 +5077,7 @@ const Passport=(()=>{
     if(!mates.length)$('mates').append(el('p','Add the crew to a trip to see the miles you share.','hint'));
     const countries=[...new Set(named.map(p=>p.place.country).filter(Boolean))],islands=[...new Set(named.map(p=>p.place.island).filter(Boolean))];
     $('visited').replaceChildren(...countries.map(c=>el('span',flag(c)+' '+region(c),'visit')),...islands.map(i=>Icon.on(el('span','','visit'),'pin',i)));
-    const placeRow=p=>{
-      const row=el('div','','placeRow'),text=el('div','');
-      text.append(el('strong',p.place?.name||p.hint||'Unnamed stop'),el('small',[p.place?[p.place.island,p.place.country&&region(p.place.country)].filter(Boolean).join(', '):p.at.map(v=>v.toFixed(3)+'°').join(', '),p.visits.size+(p.visits.size===1?' visit':' visits')].filter(Boolean).join(' · ')));
-      const edit=button(p.place?'Edit':'Name it',()=>openPlace(p));edit.setAttribute('aria-label',(p.place?'Edit ':'Name ')+text.firstChild.textContent);
-      row.append(text,edit);return row;
-    };
-    // Named places first. Stops still without a name wait under one line, so a long list of coordinates never fills the page.
-    const unnamed=ports.filter(p=>!p.place),more=el('details','','moreChoices');
-    more.append(el('summary',unnamed.length+(unnamed.length===1?' stop':' stops')+' without a name'),...unnamed.map(placeRow));more.open=$('placeList').querySelector('details')?.open??unnamed.length<3; // Naming one stop draws the list again: it stays as the person left it.
-    $('placeList').replaceChildren(...named.map(placeRow),...(unnamed.length?[more]:[]));
+    ports_=ports;drawPlaces();
     const mine=goal(),rowsForGoals=logRows(legs),progress=DeckLog.progress(rowsForGoals,Date.now(),mine);drawGoal(mine);
     Logbook.ymTable($('ymMileage'));
     const held=DeckLog.tidalReview(legs.filter(l=>l.past&&!only(l)&&l.aboard&&!l.counts&&l.log?.tidal)
@@ -5146,6 +5137,118 @@ const Passport=(()=>{
       const b=button('',()=>openPage(p.id)),img=el('img','');img.src=pageSrc(p.id,'thumb');img.alt='';img.loading='lazy';b.setAttribute('aria-label','Open logbook page '+(i+1));b.append(img);return b;
     }));
   }
+  // Ports and places. A stop without a name can take one from the map: the marina, harbour or bay at that spot, else the town.
+  // The name is a suggestion. Nothing is saved until the person says so, and every name can be changed afterwards.
+  let ports_=[],asking=null,saving=false,showStops=false,focusBack=null;
+  const hints=new Map(),waiting=new Map(),spot=p=>p.at.map(v=>v.toFixed(3)).join(','),hinted=p=>hints.get(spot(p))?.name?hints.get(spot(p)):null;
+  const asPlace=(p,h)=>({id:null,lat:p.at[0],lon:p.at[1],name:h.name,island:h.island,country:h.country});
+  const visitsOf=p=>p.visits.size+(p.visits.size===1?' visit':' visits'),degrees=p=>p.at.map(v=>v.toFixed(3)+'°').join(', ');
+  // What the map is doing, said in one place that stays on the page, so a screen reader hears it.
+  // It is made at the first drawing: this file is read before the one that makes elements.
+  let told=null;
+  // One question per spot, however many parts of the page ask at once.
+  function nameOf(p){
+    const k=spot(p);
+    if(hints.has(k))return Promise.resolve(hints.get(k));
+    if(!waiting.has(k))waiting.set(k,api('place-name',{account:user.email,lat:p.at[0],lon:p.at[1]}).then(found=>{hints.set(k,found);return found}).finally(()=>waiting.delete(k)));
+    return waiting.get(k);
+  }
+  // The list is drawn again after every change. Whoever moves through it with the keyboard stays where they were.
+  const unnamedRows=()=>[...$('placeList').querySelectorAll('details .placeRow')];
+  function focusOf(){
+    const a=document.activeElement,list=$('placeList');
+    if(!a||!list.contains(a))return null;
+    const row=a.closest('.placeRow');
+    return {spot:row?.dataset.spot,index:unnamedRows().indexOf(row),act:a.dataset.act||(a.tagName==='SUMMARY'?'summary':'')};
+  }
+  function focusOn(f){
+    if(!f)return;
+    const list=$('placeList'),rows=unnamedRows(),row=f.index<0?[...list.querySelectorAll('.placeRow')].find(r=>r.dataset.spot===f.spot):rows.find(r=>r.dataset.spot===f.spot)||rows[Math.min(f.index,rows.length-1)];
+    const to=f.spot?row&&(row.querySelector('[data-act="'+f.act+'"]')||row.querySelector('button')):f.act==='summary'?list.querySelector('summary'):list.querySelector('[data-act="'+f.act+'"]');
+    (to||list.querySelector('[data-act=all]')||list.querySelector('[data-act=suggest]')||list.querySelector('summary')||list.querySelector('button'))?.focus({preventScroll:true});
+  }
+  // One save at a time: a second press, or "Use" beside "Save all", would name the same stop twice.
+  async function keep(fn){
+    if(saving)return;
+    saving=true;focusBack=focusOf();$('placeList').querySelectorAll('[data-act=use],[data-act=all]').forEach(b=>b.disabled=true);
+    try{await fn()}catch(error){msg(error)}
+    finally{saving=false;drawPlaces();focusBack=null}
+  }
+  function placeRow(p){
+    const row=el('div','','placeRow'),text=el('div',''),h=p.place?null:hinted(p);
+    row.dataset.spot=spot(p);
+    text.append(el('strong',p.place?.name||h?.name||p.hint||'Unnamed stop'),el('small',[p.place?[p.place.island,p.place.country&&region(p.place.country)].filter(Boolean).join(', '):h?[h.island,h.country&&region(h.country)].filter(Boolean).join(', '):degrees(p),visitsOf(p)].filter(Boolean).join(' · ')));
+    if(h)text.append(el('small','Suggested, not saved yet','suggested'));
+    const edit=button(p.place?'Edit':h?'Change':'Name it',()=>openPlace(p));edit.dataset.act='edit';edit.setAttribute('aria-label',(p.place?'Edit ':h?'Change the name of ':'Name ')+text.firstChild.textContent);
+    if(h){
+      const use=button('Use',()=>keep(()=>send('place-save',{place:asPlace(p,h)})));use.dataset.act='use';use.disabled=saving;use.setAttribute('aria-label','Use the name '+h.name);
+      const both=el('div','','actions');both.append(use,edit);row.append(text,both);
+    }else row.append(text,edit);
+    return row;
+  }
+  // One answer changes one line. The rest of the list stays as it is, so a press never lands on a line that was just swapped.
+  function showHint(p){
+    const now=ports_.find(q=>spot(q)===spot(p)),row=$('placeList')&&unnamedRows().find(r=>r.dataset.spot===spot(p));
+    if(!now||now.place||!row)return;
+    const f=focusOf();row.replaceWith(placeRow(now));
+    // While every stop is being asked, the buttons above wait for the end. Otherwise they follow each answer.
+    if(!asking)$('placeList').querySelector('.placeHead')?.replaceChildren(...placeHead());
+    if(f&&(f.spot===spot(p)||!f.spot&&!asking))focusOn(f);
+  }
+  function placeHead(){
+    const unnamed=ports_.filter(p=>!p.place),ready=unnamed.filter(hinted),open_=unnamed.filter(p=>!hints.has(spot(p))),tools=el('div','','actions placeTools');
+    if(!asking){
+      if(open_.length){const b=button(ready.length?'Suggest the other '+open_.length:'Suggest names from the map',suggest);b.dataset.act='suggest';tools.append(b)}
+      if(ready.length){
+        const all=button('Save '+ready.length+(ready.length===1?' suggested name':' suggested names'),()=>keep(async()=>{
+          for(let i=0;i<ready.length;i+=200)await send('places-save',{places:ready.slice(i,i+200).map(p=>asPlace(p,hinted(p)))});
+        }));
+        all.className='primary';all.dataset.act='all';all.disabled=saving;tools.append(all);
+      }
+    }
+    tools.append(told);
+    if(!ready.length&&!asking)return [tools];
+    const credit=el('p','','hint'),a=el('a','© OpenStreetMap contributors');a.href='https://www.openstreetmap.org/copyright';a.target='_blank';a.rel='noopener';
+    credit.append('Names come from OpenStreetMap. Check them: each one can be changed now or later. ',a);
+    return [tools,credit];
+  }
+  async function suggest(){
+    if(asking)return;
+    const list=ports_.filter(p=>!p.place&&!hints.has(spot(p))),within=$('placeList').contains(document.activeElement);
+    asking={done:0,total:list.length};showStops=true;told.textContent='Asking the map: 0 of '+list.length;drawPlaces();
+    if(within)told.focus({preventScroll:true});
+    try{
+      for(const p of list){
+        // A stop the person named in the meantime needs no question.
+        if(ports_.some(q=>spot(q)===spot(p)&&!q.place)){await nameOf(p);showHint(p)}
+        asking.done++;told.textContent='Asking the map: '+asking.done+' of '+asking.total;
+      }
+      const left=ports_.filter(p=>!p.place&&!hinted(p)).length,found=ports_.filter(p=>!p.place&&hinted(p)).length;
+      told.textContent=found+(found===1?' name':' names')+' suggested.'+(left?' The map has no name for '+left+(left===1?' stop.':' stops.'):'');
+    }catch(error){
+      told.textContent='';
+      // During an update the page can be a minute ahead of the service.
+      msg(error.message==='Not found'?Error('Names from the map arrive with the update now on its way. Try again in a minute.'):error);
+    }finally{
+      const back=document.activeElement===told;
+      asking=null;drawPlaces();
+      if(back)focusOn({act:'all'});
+    }
+  }
+  function drawPlaces(){
+    if(!$('placeList'))return;
+    if(!told){told=el('span','','hint');told.setAttribute('role','status');told.tabIndex=-1}
+    const ports=ports_,named=ports.filter(p=>p.place),f=focusOf()||(document.activeElement===document.body?focusBack:null);
+    // Named places first. Stops still without a name wait under one line, so a long list of coordinates never fills the page.
+    const unnamed=ports.filter(p=>!p.place),more=el('details','','moreChoices'),head=el('div','','placeHead');
+    if(!unnamed.length)told.textContent='';
+    head.append(...placeHead());
+    more.append(el('summary',unnamed.length+(unnamed.length===1?' stop':' stops')+' without a name'),...unnamed.map(placeRow));
+    more.open=showStops||($('placeList').querySelector('details')?.open??unnamed.length<3); // Naming one stop draws the list again: it stays as the person left it.
+    more.ontoggle=()=>{if(!more.open)showStops=false};
+    $('placeList').replaceChildren(...named.map(placeRow),...(unnamed.length?[head,more]:[]));
+    focusOn(f);
+  }
   function historyRow(l,named=true){
     const row=el('article','','historyRow'),text=el('div',''),state=status(l),actions=el('div','','actions');
     if(named)text.append(el('strong',l.title));
@@ -5202,12 +5305,24 @@ const Passport=(()=>{
       const codes=[];for(let a=65;a<91;a++)for(let b=65;b<91;b++){const c=String.fromCharCode(a,b),n=region(c);if(n!==c&&n!=='Unknown Region'&&!['EU','EZ','UN','XA','XB','ZZ','QO'].includes(c))codes.push([c,n])}
       f.country.append(...codes.sort((a,b)=>a[1].localeCompare(b[1])).map(([c,n])=>new Option(n,c)));
     }
-    f.namedItem('name').value=p.place?.name||p.hint;f.island.value=p.place?.island||'';f.country.value=p.place?.country||'';
+    const h=p.place?null:hinted(p);
+    f.namedItem('name').value=p.place?.name||h?.name||p.hint;f.island.value=p.place?.island||h?.island||'';f.country.value=p.place?.country||h?.country||'';
+    // A stop nobody named yet: ask the map while the form is open, and fill only what is still empty. What the person typed stays.
+    if(!p.place&&!h)nameOf(p).then(found=>{
+      showHint(p); // The list shows it too, so closing the form does not lose it.
+      if(editing!==p||!$('placeDialog').open)return;
+      if(!f.namedItem('name').value&&found.name){
+        f.namedItem('name').value=found.name;
+        if($('placeAt'))$('placeAt').textContent=degrees(p)+' · '+visitsOf(p)+' · name suggested by the map';
+      }
+      if(!f.island.value)f.island.value=found.island;
+      if(!f.country.value)f.country.value=found.country;
+    }).catch(()=>{});
     $('removePlace').hidden=!p.place;$('placeMsg').textContent='';$('placeDialog').showModal();
     // Where it is, before what it is called.
     if($('placeWhere')){
       placeZoom=13;$('placeWhere').hidden=false;
-      $('placeAt').textContent=p.at.map(v=>v.toFixed(3)+'°').join(', ')+' · '+p.visits.size+(p.visits.size===1?' visit':' visits');
+      $('placeAt').textContent=degrees(p)+' · '+visitsOf(p);
       $('placeCredit').hidden=!$('passportTiles').checked;drawPlace();
     }
     f.namedItem('name').focus({preventScroll:true});

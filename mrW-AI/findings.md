@@ -358,3 +358,24 @@ The review of the redesign found old gaps made easy: leg chips above an open for
 **Also**: `test_crew.cjs` timed out once at "confirmed" while 25 suites and a browser ran together; six runs alone and three more full rounds were clean. Not explained. If it shows again, it is a finding of its own.
 **Known limit**: days are UTC days everywhere in the passport. East of Greenwich a track started in the first hours of the first logged day can be left out of the import, and is listed. West of it an evening sail before the trip can lose its last hours to the trip.
 **Decided here, open to change**: the tracks of one logged trip form one trip under Trips, named after its place and first day, so the route has a map and a replay; the Trips page shows GPS miles there while the Logbook keeps the logged figure.
+
+### FINDING-49: A name from an outside service is a suggestion, and a list that fills itself needs one save at a time
+**Date**: 2026-12-25
+**Context**: The owner had 38 stops shown as coordinates and asked for place names from geolocation. Built as `service/geocode.py` (asks OpenStreetMap's Nominatim from the server), `places-save`, and suggestions in the Passport list and in the form.
+**What the first version got wrong** (found by the independent review, all fixed with tests):
+- "Use" pressed twice, or "Use" with "Save all" right behind, saved the same stop twice. The extra place had no visits, so the page never showed it and nobody could delete it. Fix on both sides: one save at a time on the page, and on the service one position holds one place.
+- A filter for "office" words, written without anchors, dropped real names: "Provincetown", "Marina Municipal de Lagos". A filter on words in names must name the exact shapes it removes, and must not touch the name of the thing itself.
+- An answer of an unexpected shape was kept for 30 days as "no name here". Only the service's own "nothing here" may be remembered as nothing; everything else is a failure.
+- A failed second request threw away a good first answer.
+- A button that disables itself needs `finally`, or one refusal leaves it dead.
+- The whole list was drawn again on every answer, every second or two: keyboard focus was lost each time and a press could land on a line just replaced. Now one answer changes one line, progress is said in one `role=status` element that stays on the page, and focus is put back after a redraw.
+- The button sat inside a closed list, so with more than two stops nobody would find it.
+**Rules that came out of it**:
+- An outside service is asked by the server, with the least it needs (a position rounded to about 100 m, a generic client name, nothing about the person), slowly (one request every 1.1 s for everyone), and its answers are data: cut to length, checked for type, never trusted to have a shape.
+- Nominatim refuses a client that does not say what it is (403 for a bare word). It gives the marina only with `zoom=18&layer=poi,natural,manmade`; `zoom=17` gives roads; `zoom=14` gives the town. `address.island` almost never comes, so the island stays for the person to type.
+- A file of the page that is read before `cloud.js` cannot call `el()` while it loads: make such elements at the first drawing. The page died at start-up and the only sign was a test that timed out at "ready".
+- A test that waits for "asking" on a fast stand-in is a race. Hold the stand-in's answers and release them one at a time.
+- A capture script that waits for a button must be updated when the button moves, or it waits ten minutes on a page that finished long ago.
+- `test_previous.cjs` failed in 2 of 4 full runs after it had printed PASS: the page was closed with a request still on its way, woke up without a document and threw. A fixed wait of 400 ms was the only guard. `ui_harness.cjs` now counts requests in flight and closes a page only when it has been quiet; three full runs of 27 suites were clean after that. This is likely what the unexplained `test_crew` timeout in FINDING-48 was about: more suites in parallel make every fixed wait shorter than it looks.
+**Decided here, open to change**: the town wins over the suburb (Athens over a quarter of it is possible in a big city); a name in Greek letters is kept when the map has no Latin one; answers are kept in memory only; a stop in open water gets no name.
+
