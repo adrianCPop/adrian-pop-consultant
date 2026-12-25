@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Deckfin Cloud · Sailing trips</title><meta name="theme-color" media="(prefers-color-scheme: light)" content="#eaf1f4"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a1720"><link rel="stylesheet" href="cloud.css"></head><body>
 <header><a href="/deckfin/" class="brand"><svg width="32" height="27" viewBox="0 0 34 29" aria-hidden="true"><path fill="#ff854c" d="M1 22 17 2v17zm19-19 11 19-11-3zM0 24h34l-6 4H5z"/></svg>Deckfin <span>Cloud</span></a></header>
-<main><section id="auth" class="auth"><div id="doorArt" aria-hidden="true"></div><div class="doorBox"><div class="eyebrow" id="authEyebrow">Private workspace</div><h1 id="authTitle">Welcome aboard.</h1><p id="authCopy">Sign in to view your tracks, instrument readings and simulator.</p><form id="authForm"><label>Email<input id="email" type="email" autocomplete="email" required></label><label>Password<input id="password" type="password" autocomplete="current-password" minlength="12" maxlength="256" required></label><button id="showPassword" type="button" class="plain" aria-pressed="false">Show password</button><button class="primary" id="authButton">Sign in</button></form><button id="authSwitch" type="button" hidden></button><p id="authError" role="alert"></p><small>New accounts require an invitation.</small></div></section>
+<main><section id="auth" class="auth"><div id="doorArt" aria-hidden="true"></div><div class="doorBox"><div class="eyebrow" id="authEyebrow">Private workspace</div><h1 id="authTitle">Welcome aboard.</h1><p id="authCopy">Sign in to see your trips, your logbook and your crew.</p><form id="authForm"><label>Email<input id="email" type="email" autocomplete="email" required></label><label>Password<input id="password" type="password" autocomplete="current-password" minlength="12" maxlength="256" required></label><button id="showPassword" type="button" class="plain" aria-pressed="false">Show password</button><button class="primary" id="authButton">Sign in</button></form><button id="authSwitch" type="button" hidden></button><p id="authError" role="alert"></p><small>New accounts require an invitation.</small></div></section>
 <section id="dashboard" hidden>
   <nav id="viewTabs" class="switch" aria-label="Main">
     <button id="overviewTab" aria-pressed="false"><svg class="tabIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19h18M5 19l2-4h10l2 4M12 4v11M12 4l6 9h-6"/></svg><span>Trips</span></button>
@@ -45,7 +45,7 @@
     <section id="tripList" aria-label="Trips">
       <div class="sidehead" id="sailedHead" hidden><h2>Sailed</h2></div><div id="tripGrid" class="tripGrid"></div>
       <section id="sharedTrips" hidden><h2>Sailed with others</h2><div id="sharedGrid" class="tripGrid"></div></section>
-      <section id="singleTrips" hidden><h2>Single sails</h2><p class="hint">GPS tracks that are not part of a trip yet. Open one and choose Details to group it.</p><div id="singleList"></div></section>
+      <section id="singleTrips" hidden><h2>Single sails</h2><p class="hint">GPS tracks that are not part of a trip yet.</p><div id="singleList"></div><button id="groupSingles" type="button" hidden>Group into a trip</button></section>
       <section id="firstTrip" class="firstTrip" hidden><h2>Start with your first trip</h2><p>Plan the next one with your crew, or add one you already sailed.</p><button id="addFirst" class="primary">+ Add a trip</button></section>
       <p id="paperTrips" class="hint">Looking for a trip without GPS? <button id="toLogbook" class="plain">It is in your Logbook</button></p>
     </section>
@@ -107,7 +107,7 @@
       <div class="sidehead pageHead"><h2 class="pageTitle">Logbook</h2><button id="addLog" class="primary" data-icon="plus" aria-label="Add to the logbook">Add</button></div>
       <div id="logbookTotals" class="tiles"></div>
       <p id="pastStatus" class="hint" role="status"></p>
-      <details id="logbookReview" class="todo" open hidden><summary>Worth a look <span id="reviewCount" class="count"></span></summary><div id="reviewList"></div></details>
+      <details id="logbookReview" class="todo" hidden><summary>Worth a look <span id="reviewCount" class="count"></span></summary><div id="reviewList"></div></details>
       <div id="history"></div>
       <section id="pageSection" hidden><h3>Photos of logbook pages</h3><p class="hint">Private to you. Open one to copy its trips.</p><div id="pageGrid"></div></section>
       <datalist id="knownPeople"></datalist>
@@ -342,7 +342,7 @@
   <p id="passwordNote" class="hint" role="status">At least 12 characters. Both actions sign out every other phone and computer.</p></details>
 <details class="settings"><summary>Devices on board</summary><p id="deviceHint">Create a device token for CAN Node or Pocket. Store it securely; it is displayed only once.</p><form id="deviceForm"><label>Device name<input id="deviceName" required maxlength="80"></label><button>Create device token</button></form><pre id="deviceToken"></pre><div id="devices"></div></details>
 <details id="admin" class="settings" hidden><summary>Administration and invitations</summary><p>One-use invitations expire in 24 hours. New accounts start private. After your friend registers, refresh Members and verify their email with them before sharing. Viewers can read and export all your current and future trips and private notes, and see device status. They cannot edit your data or manage accounts. Revoking access cannot recall downloads.</p><label>Crew name (optional) <input id="inviteName" maxlength="100" placeholder="Name on the crew list"></label> <button id="invite" class="primary">Create invitation link</button><div id="inviteLink"></div><div class="sidehead"><h3>Members</h3><button id="reloadMembers">Refresh members</button></div><div id="members"></div><h3>Invitations</h3><div id="invites"></div></details>
-<nav id="nav" hidden><a href="/deckfin/simulator.html">AIS lab <small>Practise with simulated traffic</small></a><a href="/deckfin/voyage.html">Black Box <small>Open a recorder file</small></a><button id="logout">Sign out</button></nav>
+<nav id="nav" hidden><details class="settings labs"><summary>Lab tools</summary><a href="/deckfin/simulator.html">AIS lab <small>Practise with simulated traffic</small></a><a href="/deckfin/voyage.html">Black Box <small>Open a recorder file</small></a></details><button id="logout">Sign out</button></nav>
 </section>
 </section></main>
 <dialog id="addDialog" class="sheet" aria-labelledby="addTitle">
@@ -412,17 +412,20 @@
 <dialog id="pastDialog" class="sheet" aria-labelledby="pastTitle">
   <div id="pastPage" hidden><img alt="Logbook page"></div>
   <form id="pastForm"><div class="full"><div class="eyebrow">Past experience</div><h2 id="pastTitle">Past trip</h2></div>
-    <label class="check full"><input name="passageOnly" type="checkbox"> Passage only · miles already in a trip</label>
-    <p id="onlyHint" class="hint full" hidden>Counts as a separate passage. Adds no miles, days or night hours. Enter logged distance and, if known, planned distance.</p>
     <label>Start date<input name="start" type="date" required></label><label>End date<input name="end" type="date" required></label>
-    <label>Boat<input name="boat" maxlength="100"></label><label>Make and model<input name="boatModel" maxlength="100"></label>
-    <label>Length overall (m)<input name="boatLength" type="number" step="any" min="0" max="200"></label><label>My role<select name="role"><option>Crew</option><option>Watch leader</option><option>Skipper</option></select></label>
     <label>From<input name="from" maxlength="100"></label><label>To<input name="to" maxlength="100"></label>
+    <label>Boat<input name="boat" maxlength="100"></label><label>My role<select name="role"><option>Crew</option><option>Watch leader</option><option>Skipper</option></select></label>
     <label>Sea days<input name="days" type="number" step="1" min="0" max="366" required></label><label>Logged NM<input name="miles" type="number" step="any" min="0" max="50000" required></label>
-    <label>Planned NM of the passage<input name="planned" type="number" step="any" min="0" max="50000"></label><label>Night hours<input name="night" type="number" step="any" min="0" max="8784"></label>
-    <label class="check"><input name="tidal" type="checkbox"> Tidal waters</label><label class="check"><input name="small" type="checkbox"> Under 24 m LOA</label><label class="check"><input name="overnight" type="checkbox"> Overnight passage</label>
+    <label>Night hours<input name="night" type="number" step="any" min="0" max="8784"></label><label class="check"><input name="tidal" type="checkbox"> Tidal waters</label>
     <label class="full">Private notes<textarea name="notes" rows="2" maxlength="1500"></textarea></label>
     <div class="full aboardEdit"><div class="sidehead"><h3>People aboard</h3><button type="button" id="pastPerson">+ Add person</button></div><div id="pastCrew"></div></div>
+    <details id="pastMore" class="moreChoices full"><summary>More details <small>boat length, long passages</small></summary><div class="moreGrid">
+      <label>Make and model<input name="boatModel" maxlength="100"></label><label>Length overall (m)<input name="boatLength" type="number" step="any" min="0" max="200"></label>
+      <label class="check"><input name="small" type="checkbox"> Under 24 m LOA</label><label class="check"><input name="overnight" type="checkbox"> Overnight passage</label>
+      <label class="full">Planned NM of the passage<input name="planned" type="number" step="any" min="0" max="50000"></label>
+      <label class="check full"><input name="passageOnly" type="checkbox"> Passage only · miles already in a trip</label>
+      <p id="onlyHint" class="hint full" hidden>Counts as a separate passage. Adds no miles, days or night hours. Enter logged distance and, if known, planned distance.</p>
+    </div></details>
     <p id="pastMsg" class="full" role="alert"></p>
     <div class="actions full"><button class="primary">Save trip</button><button id="nextPast" type="submit">Save and add another</button><button id="cancelPast" type="button">Cancel</button></div></form>
 </dialog>
@@ -560,8 +563,8 @@
     <label>Who<select name="who"></select></label>
     <label id="accessNameLabel">Name<input name="name" maxlength="100" autocomplete="off"></label>
     <label>They can<select name="access"><option value="crew">Add photos and memories</option><option value="guest">Only look</option></select></label>
-    <label id="accountLabel" hidden>Existing account<select name="account"></select></label>
-    <label id="ownerNameLabel">Your name, as they see it<input name="ownerName" maxlength="100" required autocomplete="name"></label>
+    <label id="accountLabel" hidden>Their Deckfin account, if they have one<select name="account"></select></label>
+    <label id="ownerNameLabel">Your own name, as the crew will see it<input name="ownerName" maxlength="100" required autocomplete="name"></label>
     <label id="relinkLabel" class="check" hidden><input name="relink" type="checkbox"> Wrong account? Send a new link instead</label>
     <button id="sendAccess" class="primary">Create invitation link</button>
   </form>

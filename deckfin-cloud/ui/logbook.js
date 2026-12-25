@@ -125,7 +125,7 @@ const Logbook=(()=>{
     if(r.noDays.length)items.push(note(plural(r.noDays.length,'entry').replace('entrys','entries')+' without sea days. They add miles but no days to your goal.',[button('Add days',()=>r.noDays[0].past?Passport.openPast(r.noDays[0]):Passport.confirmLeg(r.noDays[0]))]));
     const boats=Passport.lengths();
     // A course asks nothing about tides or the length of the boat.
-    if(boats.length&&DeckLog.level(Passport.goal()).need.tidal)items.push(note('Boat length is missing on '+plural(boats.length,'trip')+', so tidal miles and skipper days under 24 m are not counted there.',[button('All under 24 m',Passport.confirmLengths),button('Enter a length',()=>Passport.openPast(boats[0]))]));
+    if(boats.length&&DeckLog.level(Passport.goal()).need.tidal)items.push(note('Boat length is missing on '+plural(boats.length,'trip')+', so tidal miles and skipper days under 24 m are not counted there.',[button('All under 24 m',Passport.confirmLengths),button('Enter a length',()=>Passport.openPast(boats[0],null,false,'boatLength'))]));
     if(r.noPeople.length)items.push(note(plural(r.noPeople.length,'trip')+' without people aboard.',[button('Add people',()=>openPeople(r.noPeople[0]))]));
     $('reviewList').replaceChildren(...items);$('logbookReview').hidden=!items.length;$('reviewCount').textContent=String(items.length);
   }

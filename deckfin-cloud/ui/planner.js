@@ -142,8 +142,8 @@ const Planner=(()=>{
   function mode(){
     for(const k of ['start','end','from','to'])field(k).closest('label').hidden=!!sailed;
     const box=$('planAttach'),hint=box.querySelector('.hint');
-    box.querySelector('summary').firstChild.textContent=sailed?'Legs of this trip ':'Add recorded legs ';
-    if(hint)hint.textContent=sailed?'Untick a leg to take it out of the trip: it keeps its own track and log. A single sail can join.':'Only GPS tracks that are not in a trip yet are listed. A GPX file can be added after saving the plan.';
+    box.querySelector('summary').firstChild.textContent=sailed?.fresh?'Single sails of this trip ':sailed?'Legs of this trip ':'Add recorded legs ';
+    if(hint)hint.textContent=sailed?.fresh?'Tick the single sails that belong to this trip. Each keeps its own track, notes and miles.':sailed?'Untick a leg to take it out of the trip: it keeps its own track and log. A single sail can join.':'Only GPS tracks that are not in a trip yet are listed. A GPX file can be added after saving the plan.';
     box.open=!!sailed;
   }
   function update(){
@@ -163,12 +163,14 @@ const Planner=(()=>{
   function open(plan=null,copy=null,group=null){
     if(!enabled||saving)return;
     const mine=group?legsOf(group.id):[];
-    if(group&&!mine.length)return;
+    if(group&&!mine.length&&!group.fresh)return;
     editing=plan;sailed=group;form().reset();$('planError').textContent='';
-    $('planTitle').textContent=plan||group?'Edit trip':'New trip';
+    $('planTitle').textContent=group&&!mine.length?'New trip from single sails':plan||group?'Edit trip':'New trip';
     // The name as the logbook has it now: the button that opened this may be older than the last save.
-    if(group)sailed=group={id:group.id,name:Passage.groupOf(mine[0])?.name||group.name};
-    const row=group?{...Passage.logOf(mine[0]),name:group.name}:plan?.row||{};
+    if(group)sailed=group={id:group.id,name:mine.length&&Passage.groupOf(mine[0])?.name||group.name,fresh:!mine.length};
+    const loose=trips.filter(t=>['GPX','Device'].includes(label(t).kind)&&!Passage.groupOf(t));
+    // A new trip from single sails takes the boat and crew of the first sail that is ticked, never of one that is not.
+    const first=mine[0]||(loose.length===1&&Passage.logOf(loose[0])?loose[0]:null),row=group?{...(first&&Passage.logOf(first)),name:group.name}:plan?.row||{};
     for(const k of fields)field(k).value=row[k]||'';
     fillBoat(copy||row);
     const reuse=$('planTemplate'),templates=new Map();
@@ -185,9 +187,9 @@ const Planner=(()=>{
       fillBoat(src);
     };
     const tracks=$('planTracks');tracks.replaceChildren();
-    for(const t of [...mine,...trips.filter(t=>['GPX','Device'].includes(label(t).kind)&&!Passage.groupOf(t))]){
+    for(const t of [...mine,...loose]){
       const line=el('label',''),check=el('input','');
-      check.type='checkbox';check.value=Passage.tripKey(t);check.checked=mine.includes(t);check.onchange=update;
+      check.type='checkbox';check.value=Passage.tripKey(t);check.checked=mine.includes(t)||!!group?.fresh&&loose.length===1;check.onchange=()=>{if(sailed?.fresh&&check.checked&&!field('boat').value.trim()&&!crew().length){const log=Passage.logOf(t);if(log)fillBoat(log)}update()};
       line.append(check,el('span',date(t.latest)+' · '+label(t).title));tracks.append(line);
     }
     mode();update();
@@ -196,10 +198,10 @@ const Planner=(()=>{
   // Every leg of a sailed trip gets its name, boat and crew. A leg that leaves keeps its own log.
   async function saveSailed(r,keys){
     const group={id:sailed.id,name:r.name},mine=legsOf(group.id);
-    if(!keys.length)throw Error('Keep at least one recorded leg in the trip.');
+    if(!keys.length)throw Error(sailed.fresh?'Tick at least one single sail.':'Keep at least one recorded leg in the trip.');
     if(!r.boat)throw Error('Enter the boat name.');
     const legs=keys.map(key=>trips.find(t=>Passage.tripKey(t)===key));
-    if(!mine.length||legs.some(t=>!t||Passage.groupOf(t)&&Passage.groupOf(t).id!==group.id))throw Error('The legs of this trip changed. Close this form and open it again.');
+    if(!mine.length!==!!sailed.fresh||legs.some(t=>!t||Passage.groupOf(t)&&Passage.groupOf(t).id!==group.id))throw Error('The legs of this trip changed. Close this form and open it again.');
     const left=mine.filter(t=>!legs.includes(t)),joining=legs.filter(t=>!Passage.groupOf(t)&&Passage.logOf(t)).length;
     const count=(n,one,many)=>n+' '+(n===1?one:many);
     if((left.length||joining)&&!confirm([joining?count(joining,'single sail gets','single sails get')+' the boat and crew of this trip. Notes and miles stay as they are.':'',left.length?count(left.length,'leg leaves','legs leave')+' the trip and '+(left.length===1?'keeps its':'keep their')+' own log.':''].filter(Boolean).join(' ')+' Save?'))return;

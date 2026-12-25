@@ -74,3 +74,18 @@ test('a leg shows its tabs before its figures and keeps long explanations folded
   }
   assert.equal(html.split('<summary>Never for navigation').length,3,'The warning itself stays in sight, on the trip and on the leg');
 });
+test('the Logbook shows its trips first; a past trip asks for the essentials and keeps the rest one press away',()=>{
+  const html=fs.readFileSync(new URL('../deckfin-cloud/ui/cloud.html',import.meta.url),'utf8');
+  assert.match(html,/<details id="logbookReview" class="todo" hidden>/,'Worth a look is one line until it is opened');
+  const at=html.indexOf('id="pastForm"'),form=html.slice(at,html.indexOf('</form>',at)),from=form.indexOf('<details id="pastMore"'),more=form.slice(from,form.indexOf('</details>',from));
+  assert.ok(from>0,'More details');
+  for(const n of ['start','end','boat','role','from','to','days','miles','night','tidal','notes'])assert.ok(form.includes('name="'+n+'"')&&!more.includes('name="'+n+'"'),n+' is asked at once');
+  for(const n of ['passageOnly','boatModel','boatLength','small','planned','overnight'])assert.ok(more.includes('name="'+n+'"'),n+' is under More details');
+});
+test('small things: plain words at the door, lab tools folded, nothing to press under 44 px',()=>{
+  const html=fs.readFileSync(new URL('../deckfin-cloud/ui/cloud.html',import.meta.url),'utf8'),look=fs.readFileSync(new URL('../deckfin-cloud/ui/look.css',import.meta.url),'utf8');
+  assert.doesNotMatch(html,/instrument readings and simulator/);
+  assert.match(html,/<details class="settings labs"><summary>Lab tools<\/summary><a href="\/deckfin\/simulator\.html">/);
+  for(const id of ['#toLogbook','#theme','#showPassword','#aiGetKey','\\.planOpen'])assert.match(look,new RegExp(id+'[^{}]*\\{[^}]*min-height:44px'),id);
+  assert.match(look,/\.state[^{}]*\{[^}]*font-size:12px/,'The state of a logbook line can be read');
+});

@@ -192,6 +192,7 @@ const Shell=(()=>{
     // Samples and simulations never count, but they can still be opened.
     const samples=[...trips.filter(t=>!['GPX','Device'].includes(label(t).kind)),...(localRecord?[localRecord]:[])];
     $('singleTrips').hidden=!single.length&&!samples.length;
+    $('groupSingles').hidden=!single.length||!!viewing||!!archive;$('groupSingles').onclick=()=>Planner.open(null,null,{id:crypto.randomUUID(),name:'',fresh:true});
     $('singleList').replaceChildren(...single.sort((a,b)=>b.points[0].ts-a.points[0].ts).map(l=>{
       const b=button('',()=>voyage(l.trip));b.className='singleRow';
       b.append(el('strong',label(l.trip).title),el('small',day.format(l.points[0].ts)+' · '+l.miles.toFixed(2)+' NM'),Icon.of('next'));return b;

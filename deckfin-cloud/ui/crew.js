@@ -270,7 +270,7 @@ const Together=(()=>{
     managing=await api(query('adventure',{id}));changed=false;
     const form=$('accessForm'),accounts=form.elements.account;
     form.reset();$('accessLink').replaceChildren();$('accessMsg').textContent='';
-    accounts.replaceChildren(new Option('Send a link instead',''));
+    accounts.replaceChildren(new Option('No account yet · send a link',''));
     if(user.role==='admin')for(const u of (await api('admin')).users)if(u.active&&u.email!==user.email)accounts.add(new Option(u.email,u.id));
     drawAccess();$('accessDialog').showModal();
   }

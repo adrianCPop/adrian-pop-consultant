@@ -104,7 +104,7 @@ const Expenses=(()=>{
       part.append(how);settle.append(part);
     }
     const all=[...items].sort((a,b)=>b.day.localeCompare(a.day));
-    if(!all.length)list.append(el('p',aboard.length?'No expenses yet. Add the first one above.':'','hint'));
+    if(!all.length)list.append(el('p',aboard.length?room.expenses.self?.ask?'No expenses yet.':'No expenses yet. Add the first one above.':'','hint'));
     for(const x of all){
       const line=el('div','','expenseLine'),text=el('div',''),pay=x.kind==='payment';
       const who=!pay&&x.shared.length===aboard.length&&aboard.every(p=>x.shared.includes(p))?'everyone':x.shared.map(id=>name(id)).join(', ');

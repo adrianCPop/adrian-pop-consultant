@@ -139,8 +139,8 @@ const Passport=(()=>{
     const trips_=Logbook.trips(legs).filter(t=>t.miles>0).slice(0,10).map(t=>({name:t.title,start:Date.parse(t.start),end:Date.parse(t.end),miles:t.miles}));
     $('stamps').replaceChildren(...trips_.map(stamp));$('stamps').hidden=!trips_.length;
     const r=records(legs),items=[['Longest passage',r.longest,l=>nm(passageNM(l))],['Longest time at sea',r.time,l=>time(l.elapsed)],['Highest GPS speed',r.fastest,l=>l.peak.toFixed(1)+' kn'],['Longest night',r.night,l=>time(l.nightMs)]];
-    $('recordList').replaceChildren(...items.filter(([,l])=>l).map(([name,l,f])=>tile(name,f(l),l.title+' · '+l.date)),...(t.hours?[tile('Recorded under way',time(t.hours*3600000),'GPS tracks only')]:[]));
-    if(t.best)$('recordList').append(tile('Best day',nm(t.best[1]),t.best[0]+' UTC'));
+    $('recordList').replaceChildren(...items.filter(([,l])=>l).map(([name,l,f])=>tile(name,f(l),l.title+' · '+(Date.parse(l.date)?span.format(Date.parse(l.date)):l.date))),...(t.hours?[tile('Recorded under way',time(t.hours*3600000),'GPS tracks only')]:[]));
+    if(t.best)$('recordList').append(tile('Best day',nm(t.best[1]),span.format(Date.parse(t.best[0]))+' · UTC day'));
     $('fleet').replaceChildren(...boats(legs).map(b=>{
       const card=el('article','','boatCard');
       if(b.cover){const img=el('img','');img.src='api/photo?'+new URLSearchParams({id:b.cover,size:'thumb'});img.alt='';img.loading='lazy';card.append(img)}
@@ -156,12 +156,16 @@ const Passport=(()=>{
     if(!mates.length)$('mates').append(el('p','Add the crew to a trip to see the miles you share.','hint'));
     const countries=[...new Set(named.map(p=>p.place.country).filter(Boolean))],islands=[...new Set(named.map(p=>p.place.island).filter(Boolean))];
     $('visited').replaceChildren(...countries.map(c=>el('span',flag(c)+' '+region(c),'visit')),...islands.map(i=>Icon.on(el('span','','visit'),'pin',i)));
-    $('placeList').replaceChildren(...ports.map(p=>{
+    const placeRow=p=>{
       const row=el('div','','placeRow'),text=el('div','');
       text.append(el('strong',p.place?.name||p.hint||'Unnamed stop'),el('small',[p.place?[p.place.island,p.place.country&&region(p.place.country)].filter(Boolean).join(', '):p.at.map(v=>v.toFixed(3)+'°').join(', '),p.visits.size+(p.visits.size===1?' visit':' visits')].filter(Boolean).join(' · ')));
       const edit=button(p.place?'Edit':'Name it',()=>openPlace(p));edit.setAttribute('aria-label',(p.place?'Edit ':'Name ')+text.firstChild.textContent);
       row.append(text,edit);return row;
-    }));
+    };
+    // Named places first. Stops still without a name wait under one line, so a long list of coordinates never fills the page.
+    const unnamed=ports.filter(p=>!p.place),more=el('details','','moreChoices');
+    more.append(el('summary',unnamed.length+(unnamed.length===1?' stop':' stops')+' without a name'),...unnamed.map(placeRow));more.open=$('placeList').querySelector('details')?.open??unnamed.length<3; // Naming one stop draws the list again: it stays as the person left it.
+    $('placeList').replaceChildren(...named.map(placeRow),...(unnamed.length?[more]:[]));
     const mine=goal(),rowsForGoals=logRows(legs),progress=DeckLog.progress(rowsForGoals,Date.now(),mine);drawGoal(mine);
     Logbook.ymTable($('ymMileage'));
     const held=DeckLog.tidalReview(legs.filter(l=>l.past&&!only(l)&&l.aboard&&!l.counts&&l.log?.tidal)
@@ -378,17 +382,20 @@ const Passport=(()=>{
     f.miles.required=!on;
     $('pastForm').querySelector('.primary').textContent=on?'Save passage':'Save trip';
   }
-  function openPast(l=null,page=null,passage=false){
+  function openPast(l=null,page=null,passage=false,focus='start'){
     pasting=l;const f=$('pastForm').elements,r=l?.row||{role:'Crew',days:1,miles:'',planned:'',night:'',page};
     $('pastForm').reset();$('pastMsg').textContent='';$('pastTitle').textContent=l?'Edit past trip':'Past trip';$('nextPast').hidden=!!l;
     for(const k of ['start','end','boat','boatModel','boatLength','role','from','to','days','miles','planned','night','notes'])f.namedItem(k).value=r[k]||(k==='days'||k==='miles')&&r[k]===0?r[k]:r[k]||'';
     for(const k of ['tidal','small','overnight'])f[k].checked=!!r[k];
     if(f.passageOnly)f.passageOnly.checked=!!r.passageOnly||passage;
+    // Short by default. What an entry already holds is never behind a closed line.
+    // An entry that still lacks the length of its boat shows where to give it.
+    $('pastMore').open=passage||['boatModel','boatLength','small','planned','overnight','passageOnly'].some(k=>r[k])||!!l&&!r.boatLength&&!r.small;
     Logbook.known();Logbook.fill($('pastCrew'),r.crew||[]);
     passageMode();
     DeckLog.lengthControl(f);
     pastPage=r.page||null;$('pastPage').hidden=!pastPage;if(pastPage)$('pastPage').firstElementChild.src=pageSrc(pastPage);
-    if(!$('pastDialog').open)$('pastDialog').showModal();f.start.focus();
+    if(!$('pastDialog').open)$('pastDialog').showModal();f.namedItem(focus).focus();
   }
   const pageSrc=(id,size='full')=>'api/log-photo?'+new URLSearchParams({id,size});
   async function submitPast(f,again){
@@ -408,7 +415,7 @@ const Passport=(()=>{
     if(twin)throw Error('This trip is already in your logbook.');
     if(data.updated)throw Error('This trip is already in your logbook.');
     $('pastStatus').textContent=row.passageOnly?'Passage saved without adding mileage.':'Past trip saved.';
-    if(again){const {boat,boatModel,boatLength,small}=row;openPast(null,pastPage,row.passageOnly);for(const [k,v] of Object.entries({boat,boatModel,boatLength}))f.namedItem(k).value=v||'';f.small.checked=small;DeckLog.lengthControl(f)}
+    if(again){const {boat,boatModel,boatLength,small}=row;openPast(null,pastPage,row.passageOnly);for(const [k,v] of Object.entries({boat,boatModel,boatLength}))f.namedItem(k).value=v||'';f.small.checked=small;DeckLog.lengthControl(f);if(boatModel||boatLength||small)$('pastMore').open=true}
     else $('pastDialog').close();
   }
   let pasting=null,pastPage=null,loading=false,csvRows=[];
@@ -462,7 +469,9 @@ const Passport=(()=>{
       $('addPassage').onclick=()=>openPast(null,null,true);
       $('pastForm').elements.passageOnly.onchange=passageMode;
     }
-    $('addPast').onclick=()=>openPast();$('cancelPast').onclick=()=>$('pastDialog').close();
+    $('addPast').onclick=()=>openPast();$('pastForm').addEventListener('invalid',e=>{if($('pastMore').contains(e.target))$('pastMore').open=true},true);
+    // Tidal miles count with a boat under 24 m: ticking the box shows where to say so.
+    $('pastForm').elements.tidal.addEventListener('change',e=>{const f=$('pastForm').elements;if(e.target.checked&&!(+f.boatLength.value>0)&&!f.small.checked)$('pastMore').open=true});$('cancelPast').onclick=()=>$('pastDialog').close();
     $('pastForm').onsubmit=e=>{const again=e.submitter===$('nextPast');return guarded($('pastForm'),$('pastMsg'),f=>submitPast(f,again))(e)};
     $('importPast').onclick=()=>{csvRows=[];$('csvSummary').textContent='';$('csvErrors').replaceChildren();$('csvPreview').replaceChildren();$('csvImport').disabled=true;$('csvImport').textContent='Import';$('csvDialog').showModal()};
     $('csvFile').onchange=readCsv;$('csvImport').onclick=importCsv;$('cancelCsv').onclick=()=>$('csvDialog').close();

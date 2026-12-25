@@ -312,3 +312,12 @@ The review of the redesign found old gaps made easy: leg chips above an open for
 **Also**: `until(name, async()=>…)` returns at once: a promise is truthy. Await the value, then assert.
 **Also**: A control that saves on change stays enabled while it saves and the last choice wins; a disabled select loses the keyboard. A write bumps the same counter a late read checks, or the late read draws the old value back.
 **Also**: With the new script, a page of the previous release keeps its own fixed heading. If the heading cannot follow new data, the data must not either.
+
+### FINDING-45: Folding a field away must not hide it from the flows that ask for it
+**Context**: The past trip form moved the boat length under "More details". "Enter a length" in the Logbook and "Tidal waters" both need that field, and both then led to a form that did not show it. A new trip from single sails was prefilled with the boat and crew of a sail that was not ticked, and saving wrote them over the ticked one. The independent review found both by running them.
+**Rule**: Before a field goes behind a closed line, list every button and message that sends the person to it. Each of them opens the line, and the one that names the field puts the cursor in it. A value inside that cannot be saved opens the line too.
+**Rule**: A form that writes one set of values over several records is prefilled only from a record the person chose.
+**Also**: A list that is drawn again after each change keeps what the person opened: read the open state before replacing the node.
+**Also**: A text that depends on a state reads the state, not the words another element happens to show.
+**Also**: The start of the app draws the first page only for someone who is still on it. A shared view always opens on what was shared.
+**Also**: Strava's API policy, read on 2026-12-25, limits kept data to seven days and bars use with AI features. A lasting import takes the person's own export file, not the API.
