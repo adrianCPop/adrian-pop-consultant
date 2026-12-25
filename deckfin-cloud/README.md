@@ -178,7 +178,7 @@ Create a one-use invitation in Administration. After the friend registers, refre
 
 ## Deployment
 
-Run `python3 -B deckfin-cloud/service/test_sharing.py`, `python3 -B deckfin-cloud/service/test_adventures.py`, `python3 -B deckfin-cloud/service/test_photos.py`, `python3 -B deckfin-cloud/service/test_passport.py`, `python3 -B deckfin-cloud/service/test_journal.py`, `python3 -B deckfin-cloud/service/test_school.py`, `python3 -B deckfin-cloud/service/test_geocode.py`, `python3 -B deckfin-cloud/test_package.py` and `node deckfin-cloud/test_sharing.cjs`, `node deckfin-cloud/test_crew.cjs`, `node deckfin-cloud/test_trip.cjs` and `node deckfin-cloud/test_past.cjs`, `node deckfin-cloud/test_single.cjs`, `node deckfin-cloud/test_goal.cjs`, `node deckfin-cloud/test_passages.cjs`, `node deckfin-cloud/test_school.cjs`, `node deckfin-cloud/test_tracks.cjs` and `node deckfin-cloud/test_places.cjs` with jsdom 26 on NODE_PATH. Use DeployDeckfinTogether.command from the generated archive. It requires the existing SSH host configuration, the previous matching release of both the UI and standalone Deckfin Cloud container. It stops before migration if the expected configuration differs.
+Run `python3 -B deckfin-cloud/service/test_sharing.py`, `python3 -B deckfin-cloud/service/test_adventures.py`, `python3 -B deckfin-cloud/service/test_photos.py`, `python3 -B deckfin-cloud/service/test_passport.py`, `python3 -B deckfin-cloud/service/test_journal.py`, `python3 -B deckfin-cloud/service/test_school.py`, `python3 -B deckfin-cloud/service/test_school_places.py`, `python3 -B deckfin-cloud/service/test_geocode.py`, `python3 -B deckfin-cloud/test_package.py` and `node deckfin-cloud/test_sharing.cjs`, `node deckfin-cloud/test_crew.cjs`, `node deckfin-cloud/test_trip.cjs` and `node deckfin-cloud/test_past.cjs`, `node deckfin-cloud/test_single.cjs`, `node deckfin-cloud/test_goal.cjs`, `node deckfin-cloud/test_passages.cjs`, `node deckfin-cloud/test_school.cjs`, `node deckfin-cloud/test_schoolplaces.cjs`, `node deckfin-cloud/test_tracks.cjs`, `node deckfin-cloud/test_places.cjs`, `node deckfin-cloud/test_tripphotos.cjs` and `node deckfin-cloud/test_tripcover.cjs` with jsdom 26 on NODE_PATH. Use DeployDeckfinTogether.command from the generated archive. It requires the existing SSH host configuration, the previous matching release of both the UI and standalone Deckfin Cloud container. It stops before migration if the expected configuration differs.
 
 The launcher verifies the running Cloud software, builds a replacement from the deployed image and tests schema initialization on a temporary database, then rehearses the migration on a copy of the live data. It saves an integrity-checked SQLite backup in the private VPS release directory and retains the old stopped container. The new service reuses the same volume. Only the dedicated Deckfin service restarts. A graceful frontend nginx reload refreshes its upstream address. The static release checks the existing UI, nginx configuration, tagged image and public routes before and after the swap.
 
@@ -269,11 +269,15 @@ These photos are private in the same way as the trip: no other account sees them
 
 A long pick goes in one photo at a time. The service takes 120 photos a minute from one person, so the page waits a little and goes on by itself. A trip that later becomes a passage only still shows the photos it holds and takes no new ones.
 
+When the recordings of a trip in Your trips are the route of a logged trip, that trip shows the photos of the logged trip under Memories, in a part named From your logbook. Only the owner of both sees it; the page draws it from the person's own logbook, and the service sends nothing of it with the trip. Photos added there are photos of the logged trip. Use as cover, in the photo opened there, asks first, because everyone with access to the trip sees its cover; then the service places a shared copy of that one photo in the trip (`trip-photo-cover`) and makes it the cover. The photo on the logged trip stays private, and removing either one leaves the other.
+
+In the Passport, a boat shows the cover of the latest trip sailed on it. For a logged trip that is the cover of the trip in Your trips made of its recordings. A boat with no such cover shows, to its owner only, the first photo kept on a logged trip of that boat.
+
 The files sit beside the logbook pages on the server, so the daily backup already copies them and checks that each photo has its file. At start the service clears photos whose trip is gone, which can only happen after a step back to a release that did not know them.
 
 ## Sailing schools
 
-A school is a link between accounts. It owns no logbook and no trip. `service/school.py` holds it in four tables that are only added: `schools`, `school_members`, `school_links`, `school_trips`.
+A school is a link between accounts. It owns no logbook and no trip. `service/school.py` holds it in six tables that are only added: `schools`, `school_members`, `school_links`, `school_trips`, and for the places of a trip `school_offers` and `school_signups`.
 
 Only the administrator of Deckfin creates a school, from Account. A role in a school is admin, instructor or student, and a person can hold more than one. It is apart from the role in Deckfin and from the sailing role in a crew list: it opens no trip and creates no school. A school keeps at least one admin.
 
@@ -285,9 +289,23 @@ The owner takes a trip back, or an admin takes it off the season, until a leg is
 
 The last person in a school does not leave it: they delete it. Every trip stays with its owner. A school whose admins are all gone or disabled is listed in Account for the administrator of Deckfin, who can take it over. A school holds up to 500 people and 300 trips.
 
-The School tab shows only for someone who is in a school. It has Today, Season and People. This is stage 1: sign-ups, places, deposits, confirmed miles and courses are not built.
+The School tab shows only for someone who is in a school. It has Today, Season and People.
 
-`python3 -B deckfin-cloud/service/test_school.py` and `node deckfin-cloud/test_school.cjs` check this with separate accounts.
+### Places, sign-ups and recorded payments
+
+Who runs a school trip is an admin of the school or the instructor who owns the trip. They set its boats, the places for students on each boat, who of the staff leads each boat, the price for one person and the deposit inside that price. One boat or several: a flotilla is a trip with more boats. A boat can wait for its name. A boat that people hold is not made smaller or removed until they are moved.
+
+Sign-ups are closed until who runs the trip opens them, and they close by themselves on its first day; a trip moved to a later date takes them again. Before opening, the page says that every student of the school will then see the card of the trip, with the price and the places left. A student who is not aboard reads no name and no count from the crew list of the trip: only who of the school's staff leads a boat. A student asks for a place, or goes on the waiting list when every place is taken, and can withdraw until they get a place. Who runs the trip gives a place on a boat that has room, moves a person to another boat or to the waiting list, declines, takes off, or adds a member who asked in person. The owner of the trip still invites the crew into the trip itself as before: a place in the school opens no trip.
+
+Deckfin records what the school says it received: the deposit, then the rest. It takes no money and moves none, and the page says so. A person with a recorded payment is not taken off or moved to the waiting list until the record is cleared, and a record can always be cleared, also after the price was taken away.
+
+What each role reads is decided by the service. A student reads the price, how many places are left and their own line: their state, their boat, who leads it and what the school recorded as paid. They never read who else asked or sailed. Staff read the boats and the names on the list. Only who runs the trip reads and writes payments. A change made on an old reading of the boats and price is refused.
+
+A trip with people on its list stays in the school: it is not taken back or taken off the season, and its owner does not leave the school, is not removed and does not lose the staff role, until they are taken off. Only someone who is staff today runs a trip or is named as leading a boat. Someone who leaves the school frees their place on trips that have not sailed; the list of a sailed trip keeps their name, with no way to them. A refusal makes the page read the school again, and a save of boats and price made on an old reading shows the form as it stands now. A trip holds up to 12 boats, 20 places on each, and 200 people on its list.
+
+Not built yet: confirmed miles, alumni and open trips, courses, and the papers and costs of a charter boat.
+
+`python3 -B deckfin-cloud/service/test_school.py`, `python3 -B deckfin-cloud/service/test_school_places.py`, `node deckfin-cloud/test_school.cjs` and `node deckfin-cloud/test_schoolplaces.cjs` check this with separate accounts.
 
 ## Daily backup
 

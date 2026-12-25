@@ -11,6 +11,7 @@ school opens no trip: that still takes an invitation to the trip itself.
 Only the fields built here ever reach another person.
 """
 import json
+import re
 import time
 import uuid
 from datetime import date
@@ -24,6 +25,13 @@ LINK_SECONDS = 7 * 86400
 MOST_PEOPLE = 500
 MOST_SCHOOLS = 20
 MOST_TRIPS = 300
+MOST_BOATS = 12
+MOST_BERTHS = 20
+MOST_SIGNUPS = 200
+MOST_PRICE = 1_000_000
+RUNS = 'Only an admin of the school or the owner of the trip can do this'
+PEOPLE_FIRST = 'People are signed up for a trip this person planned. Take them off that trip first.'
+PAID_FIRST = 'A payment is recorded for this person. Clear it first.'
 ONE_ADMIN = 'Keep at least one admin in the school'
 
 
@@ -33,6 +41,9 @@ def init(c):
   CREATE TABLE IF NOT EXISTS school_members(id TEXT PRIMARY KEY,school TEXT NOT NULL REFERENCES schools(id),uid INTEGER NOT NULL REFERENCES users(id),name TEXT NOT NULL,roles TEXT NOT NULL,joined INTEGER NOT NULL,UNIQUE(school,uid));
   CREATE TABLE IF NOT EXISTS school_links(hash TEXT PRIMARY KEY,id TEXT NOT NULL UNIQUE,school TEXT NOT NULL REFERENCES schools(id),name TEXT NOT NULL,roles TEXT NOT NULL,issuer INTEGER NOT NULL REFERENCES users(id),expires INTEGER NOT NULL,used INTEGER NOT NULL DEFAULT 0);
   CREATE TABLE IF NOT EXISTS school_trips(owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,school TEXT NOT NULL REFERENCES schools(id),added INTEGER NOT NULL,card TEXT,PRIMARY KEY(owner,adventure));
+  CREATE TABLE IF NOT EXISTS school_offers(owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,school TEXT NOT NULL REFERENCES schools(id),open INTEGER NOT NULL DEFAULT 0,price INTEGER NOT NULL DEFAULT 0,deposit INTEGER NOT NULL DEFAULT 0,currency TEXT NOT NULL DEFAULT 'EUR',boats TEXT NOT NULL DEFAULT '[]',version INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(owner,adventure));
+  CREATE TABLE IF NOT EXISTS school_signups(id TEXT PRIMARY KEY,school TEXT NOT NULL REFERENCES schools(id),owner INTEGER NOT NULL REFERENCES users(id),adventure TEXT NOT NULL,uid INTEGER NOT NULL REFERENCES users(id),name TEXT NOT NULL,state TEXT NOT NULL,boat TEXT NOT NULL DEFAULT '',deposit INTEGER NOT NULL DEFAULT 0,rest INTEGER NOT NULL DEFAULT 0,asked INTEGER NOT NULL,UNIQUE(owner,adventure,uid));
+  CREATE INDEX IF NOT EXISTS school_signups_school ON school_signups(school);
   CREATE INDEX IF NOT EXISTS school_trips_school ON school_trips(school);
   CREATE INDEX IF NOT EXISTS school_members_uid ON school_members(uid);
   """)
@@ -140,10 +151,19 @@ def view(c, u):
                 line.update(email=p['email'], active=bool(p['active']))
             people.append(line)
         names = {p['uid']: p['name'] for p in c.execute('SELECT uid,name FROM school_members WHERE school=?', (mine['school'],))}
+        members = {p['uid']: p for p in c.execute('SELECT id,uid,name,roles FROM school_members WHERE school=?', (mine['school'],))}
+        offers = {(o['owner'], o['adventure']): o for o in c.execute('SELECT * FROM school_offers WHERE school=?', (mine['school'],))}
+        lists = {}
+        for x in c.execute('SELECT * FROM school_signups WHERE school=? ORDER BY asked,id', (mine['school'],)):
+            lists.setdefault((x['owner'], x['adventure']), []).append(x)
         trips = []
         for t in c.execute('SELECT t.owner,t.adventure,t.card,x.active FROM school_trips t JOIN users x ON x.id=t.owner WHERE t.school=? ORDER BY t.added', (mine['school'],)).fetchall():
             on = aboard(c, u['id'], t['owner'], t['adventure'])
-            if not (staff or on):
+            offer, signed = offers.get((t['owner'], t['adventure'])), lists.get((t['owner'], t['adventure']), [])
+            own = next((x for x in signed if x['uid'] == u['id']), None)
+            # Sign-ups are open until the trip leaves. Then every student of the school sees its card and can ask for a place.
+            taking = bool(offer and offer['open']) and not t['card'] and bool(t['active']) and not left(c, t['owner'], t['adventure'])
+            if not (staff or on or own or 'student' in roles and taking):
                 continue
             # Kept as it was when its owner left. Otherwise read now, from an account that is still in use.
             seen = json.loads(t['card']) if t['card'] else card(c, t['owner'], t['adventure']) if t['active'] else None
@@ -151,8 +171,14 @@ def view(c, u):
                 continue
             seen = {'id': t['adventure'], 'by': names.get(t['owner'], ''), **seen, 'mine': t['owner'] == u['id'], 'open': on}
             # The account number goes only to who can act with it: to open the trip, or to take it off the season.
-            if admin or on:
+            if admin or on or own or taking:
                 seen['owner'] = t['owner']
+            seen['offer'] = shown(offer, signed, own, taking, admin or t['owner'] == u['id'] and staff, staff, members, t['owner']) if offer else None
+            if not (staff or on):
+                # A student who is not aboard reads the card because sign-ups are open, or because they asked. The crew list of
+                # the trip is its crew's: they read who of the school's staff leads a boat, and no name or count from that list.
+                led = [b['leadName'] for b in fleet_of(offer, signed, members)] if offer else []
+                seen.update(lead=[n for i, n in enumerate(led) if n and n not in led[:i]], people=0)
             trips.append(seen)
         trips.sort(key=lambda t: (t['start'] or '9999', t['name']))
         school = {'id': mine['school'], 'name': mine['school_name'], 'roles': roles, 'people': people, 'trips': trips}
@@ -166,6 +192,41 @@ def view(c, u):
         # A school whose admins are all gone or disabled: the administrator of Deckfin can take it over.
         found['stranded'] = [{'id': s['id'], 'name': s['name']} for s in c.execute('SELECT id,name FROM schools ORDER BY name,id').fetchall() if not run_by(c, s['id'])]
     return found
+
+
+def fleet_of(offer, signed, members):
+    """The boats of a trip, each with who leads it and how many places are taken. Only someone who is staff today leads a boat."""
+    held = {}
+    for x in signed:
+        if x['state'] == 'in':
+            held[x['boat']] = held.get(x['boat'], 0) + 1
+    leads = {p['id']: p['name'] for p in members.values() if any(r in STAFF for r in split(p['roles']))}
+    return [{**b, 'lead': b['lead'] if b['lead'] in leads else '', 'leadName': leads.get(b['lead'], ''), 'taken': held.get(b['id'], 0)} for b in json.loads(offer['boats'])]
+
+
+def shown(offer, signed, own, taking, runs, staff, members, owner):
+    """The places of a school trip, as far as this person may read them.
+
+    A student reads the price, how many places are left and their own line. Staff read who is aboard.
+    Only who runs the trip, an admin or its owner, reads what was paid."""
+    boats = fleet_of(offer, signed, members)
+    held = {b['id']: b['taken'] for b in boats}
+    out = {'open': taking, 'price': offer['price'], 'deposit': offer['deposit'], 'currency': offer['currency'], 'places': sum(b['berths'] for b in boats),
+           'taken': sum(held.values()), 'boats': len(boats), 'manage': bool(runs), 'mine': None}
+    if own:
+        boat = next((b for b in boats if b['id'] == own['boat']), None) if own['state'] == 'in' else None
+        out['mine'] = {'state': own['state'], 'boat': (boat['name'] or 'Boat to be named') if boat else '', 'lead': boat['leadName'] if boat else '',
+                       'deposit': bool(own['deposit']), 'rest': bool(own['rest'])}
+    if staff:
+        out['fleet'] = boats
+        # So the page can leave the owner out of the people to add, whatever their name.
+        out['ownerMember'] = members[owner]['id'] if owner in members else None
+        # Someone who left the school stays on the list of a sailed trip by name, with no way to them.
+        out['signups'] = [{'member': members[x['uid']]['id'] if x['uid'] in members else None, 'name': x['name'], 'state': x['state'], 'boat': x['boat'] if x['state'] == 'in' else '',
+                           **({'deposit': bool(x['deposit']), 'rest': bool(x['rest'])} if runs else {})} for x in signed]
+    if runs:
+        out['version'] = offer['version']
+    return out
 
 
 def run_by(c, school, apart=''):
@@ -301,6 +362,10 @@ def take_plans(c, school, uid, leaving=None):
     """
     for t in c.execute('SELECT adventure,card FROM school_trips WHERE school=? AND owner=?', (school, uid)).fetchall():
         if not adventures.entries(c, uid, t['adventure']):
+            # The list of a trip, and what was recorded as paid, is not lost by a change of role or by leaving.
+            if c.execute('SELECT 1 FROM school_signups WHERE owner=? AND adventure=?', (uid, t['adventure'])).fetchone():
+                raise Refused(409, PEOPLE_FIRST)
+            forget(c, uid, t['adventure'])
             c.execute('DELETE FROM school_trips WHERE owner=? AND adventure=?', (uid, t['adventure']))
         elif leaving is not None and not t['card']:
             kept = {**card(c, uid, t['adventure']), 'by': leaving}
@@ -311,6 +376,10 @@ def drop(c, school, them):
     if 'admin' in split(them['roles']):
         keep_an_admin(c, school, them['id'])
     take_plans(c, school, them['uid'], them['name'])
+    # Their place on a trip that has not sailed is free again. The list of a sailed trip stays as it was.
+    for x in c.execute('SELECT id,owner,adventure FROM school_signups WHERE school=? AND uid=?', (school, them['uid'])).fetchall():
+        if not adventures.entries(c, x['owner'], x['adventure']):
+            c.execute('DELETE FROM school_signups WHERE id=?', (x['id'],))
     c.execute('DELETE FROM school_members WHERE id=?', (them['id'],))
 
 
@@ -341,7 +410,7 @@ def delete(app, c, u, data):
     mine = admin_of(c, u, data['school'])
     if c.execute('SELECT 1 FROM school_members WHERE school=? AND id<>?', (mine['school'], mine['id'])).fetchone():
         raise Refused(409, 'Remove the other people first')
-    for table in ('school_trips', 'school_links', 'school_members'):
+    for table in ('school_signups', 'school_offers', 'school_trips', 'school_links', 'school_members'):
         c.execute('DELETE FROM ' + table + ' WHERE school=?', (mine['school'],))
     c.execute('DELETE FROM schools WHERE id=?', (mine['school'],))
     return view(c, u)
@@ -388,6 +457,10 @@ def give(app, c, u, data):
     # A trip that was deleted or taken apart since leaves nothing behind.
     for t in c.execute('SELECT adventure FROM school_trips WHERE owner=? AND card IS NULL', (u['id'],)).fetchall():
         if not adventures.entries(c, u['id'], t['adventure']) and not adventures.planned(c, u['id'], t['adventure']):
+            # A list with a recorded payment is kept, even out of sight: a record of money is not cleared in passing.
+            if c.execute('SELECT 1 FROM school_signups WHERE owner=? AND adventure=? AND (deposit=1 OR rest=1)', (u['id'], t['adventure'])).fetchone():
+                continue
+            forget(c, u['id'], t['adventure'])
             c.execute('DELETE FROM school_trips WHERE owner=? AND adventure=?', (u['id'], t['adventure']))
     if c.execute('SELECT COUNT(*) FROM school_trips WHERE school=?', (mine['school'],)).fetchone()[0] >= MOST_TRIPS:
         raise Refused(409, 'This school holds as many trips as fit')
@@ -398,7 +471,16 @@ def give(app, c, u, data):
 def back(c, owner, ident):
     if adventures.entries(c, owner, ident):
         raise Refused(409, 'This trip has sailed with the school. It stays in its season.')
+    if c.execute('SELECT 1 FROM school_signups WHERE owner=? AND adventure=?', (owner, ident)).fetchone():
+        raise Refused(409, 'People are signed up for this trip. Take them off first.')
+    forget(c, owner, ident)
     c.execute('DELETE FROM school_trips WHERE owner=? AND adventure=?', (owner, ident))
+
+
+def forget(c, owner, ident):
+    """What a school kept about the places of a trip goes when the trip leaves the school."""
+    c.execute('DELETE FROM school_signups WHERE owner=? AND adventure=?', (owner, ident))
+    c.execute('DELETE FROM school_offers WHERE owner=? AND adventure=?', (owner, ident))
 
 
 def untrip(app, c, u, data):
@@ -412,7 +494,196 @@ def untrip(app, c, u, data):
     return view(c, u)
 
 
+# Places, sign-ups and recorded payments -----------------------------------------
+# Deckfin records what a school says it received. It takes no money and moves none.
+def exactly(data, *names):
+    if set(data) - {'account'} != set(names):
+        raise ValueError()
+
+
+def school_trip(c, school, owner, ident):
+    t = c.execute('SELECT * FROM school_trips WHERE owner=? AND adventure=? AND school=?', (owner, ident, school)).fetchone()
+    if not t or not (t['card'] or adventures.entries(c, owner, ident) or adventures.planned(c, owner, ident)):
+        raise Refused(404, 'Trip not found')
+    return t
+
+
+def running(c, u, data):
+    """Who runs the places of a school trip: an admin of the school, or the instructor who owns the trip."""
+    ident, owner = identifier(data['id']), adventures.whole(data['host'])
+    mine = membership(c, u, data['school'])
+    roles = split(mine['roles'])
+    if 'admin' not in roles and not (owner == u['id'] and any(r in STAFF for r in roles)):
+        raise Refused(403, RUNS)
+    return mine, school_trip(c, mine['school'], owner, ident)
+
+
+def offered(c, t):
+    return c.execute('SELECT * FROM school_offers WHERE owner=? AND adventure=?', (t['owner'], t['adventure'])).fetchone()
+
+
+def signup(c, t, uid):
+    return c.execute('SELECT * FROM school_signups WHERE owner=? AND adventure=? AND uid=?', (t['owner'], t['adventure'], uid)).fetchone()
+
+
+def room_on_list(c, t):
+    if c.execute('SELECT COUNT(*) FROM school_signups WHERE owner=? AND adventure=?', (t['owner'], t['adventure'])).fetchone()[0] >= MOST_SIGNUPS:
+        raise Refused(409, 'The list of this trip is full')
+
+
+def amount(value, most=MOST_PRICE):
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= most:
+        raise ValueError()
+    return value
+
+
+def label(value, limit):
+    if not isinstance(value, str) or len(value.strip()) > limit:
+        raise ValueError()
+    return value.strip()
+
+
+def offer(app, c, u, data):
+    """The boats of a school trip, the places on each, the price, and whether students may ask for a place."""
+    exactly(data, 'school', 'host', 'id', 'version', 'open', 'price', 'deposit', 'currency', 'boats')
+    version, price = amount(data['version'], 10**9), amount(data['price'])
+    deposit = amount(data['deposit'], price)
+    currency, boats = data['currency'], data['boats']
+    if not isinstance(data['open'], bool) or not isinstance(currency, str) or not re.fullmatch('[A-Z]{3}', currency) or not isinstance(boats, list) or len(boats) > MOST_BOATS:
+        raise ValueError()
+    fleet = []
+    for b in boats:
+        if not isinstance(b, dict) or set(b) - {'id', 'leadName', 'taken'} != {'name', 'model', 'berths', 'lead'} or not isinstance(b['lead'], str):
+            raise ValueError()
+        fleet.append({'id': identifier(b['id']) if 'id' in b else None, 'name': label(b['name'], 60), 'model': label(b['model'], 60), 'berths': amount(b['berths'], MOST_BERTHS), 'lead': b['lead']})
+        if not fleet[-1]['berths']:
+            raise ValueError()
+    mine, t = running(c, u, data)
+    old = offered(c, t)
+    if (old['version'] if old else 0) != version:
+        raise Refused(409, 'Someone else changed this trip. Read it again.')
+    before = {b['id']: b for b in json.loads(old['boats'])} if old else {}
+    # A boat keeps its id, so the people on it stay on it. Any other boat is new.
+    taken = set()
+    for b in fleet:
+        if b['id'] not in before or b['id'] in taken:
+            b['id'] = str(uuid.uuid4())
+        taken.add(b['id'])
+    staff = {p['id'] for p in c.execute('SELECT id,roles FROM school_members WHERE school=?', (mine['school'],)) if any(r in STAFF for r in split(p['roles']))}
+    if any(b['lead'] and b['lead'] not in staff for b in fleet):
+        raise Refused(409, 'A boat is led by an admin or an instructor of the school')
+    after = {b['id']: b for b in fleet}
+    for x in c.execute("SELECT boat,COUNT(*) AS n FROM school_signups WHERE owner=? AND adventure=? AND state='in' GROUP BY boat", (t['owner'], t['adventure'])).fetchall():
+        if x['boat'] not in after or after[x['boat']]['berths'] < x['n']:
+            was = before.get(x['boat'], {})
+            raise Refused(409, (was.get('name') or was.get('model') or 'A boat') + ' holds ' + str(x['n']) + (' person' if x['n'] == 1 else ' people') + '. Move them before taking places away.')
+    if data['open']:
+        if not fleet:
+            raise Refused(409, 'Add a boat with places before opening the sign-ups')
+        if t['card'] or left(c, t['owner'], t['adventure']):
+            raise Refused(409, 'This trip has already left. Its sign-ups are closed.')
+    c.execute('INSERT INTO school_offers(owner,adventure,school,open,price,deposit,currency,boats,version) VALUES(?,?,?,?,?,?,?,?,1) '
+              'ON CONFLICT(owner,adventure) DO UPDATE SET open=excluded.open,price=excluded.price,deposit=excluded.deposit,currency=excluded.currency,boats=excluded.boats,version=school_offers.version+1',
+              (t['owner'], t['adventure'], mine['school'], int(data['open']), price, deposit, currency, json.dumps(fleet)))
+    return view(c, u)
+
+
+def ask(app, c, u, data):
+    """A student asks for a place on a trip that takes sign-ups, or takes the question back."""
+    exactly(data, 'school', 'host', 'id', 'on')
+    ident, owner = identifier(data['id']), adventures.whole(data['host'])
+    if not isinstance(data['on'], bool):
+        raise ValueError()
+    mine = membership(c, u, data['school'])
+    roles = split(mine['roles'])
+    t = c.execute('SELECT t.*,x.active FROM school_trips t JOIN users x ON x.id=t.owner WHERE t.owner=? AND t.adventure=? AND t.school=?', (owner, ident, mine['school'])).fetchone()
+    if t and not (t['card'] or t['active'] and (adventures.entries(c, owner, ident) or adventures.planned(c, owner, ident))):
+        t = None
+    own = signup(c, t, u['id']) if t else None
+    found = offered(c, t) if t else None
+    taking = bool(found and found['open']) and not t['card'] and bool(t['active']) and not left(c, owner, ident)
+    # A trip this person cannot see is not there for them.
+    if not t or not (own or taking or any(r in STAFF for r in roles) or aboard(c, u['id'], owner, ident)):
+        raise Refused(404, 'Trip not found')
+    if owner == u['id']:
+        raise Refused(409, 'This trip is yours')
+    if not data['on']:
+        if own and own['state'] == 'in':
+            raise Refused(409, 'You have a place on this trip. Ask the school to take you off.')
+        if own and (own['deposit'] or own['rest']):
+            raise Refused(409, 'A payment is recorded for you. Ask the school to take you off.')
+        if own:
+            c.execute('DELETE FROM school_signups WHERE id=?', (own['id'],))
+        return view(c, u)
+    if 'student' not in roles:
+        raise Refused(403, 'Only a student of the school asks for a place')
+    if own:
+        return view(c, u)
+    if not taking:
+        raise Refused(409, 'Sign-ups are closed for this trip')
+    room_on_list(c, t)
+    # With every place taken, the question is a place on the waiting list, and the person reads it as that.
+    places = sum(b['berths'] for b in json.loads(found['boats']))
+    taken = c.execute("SELECT COUNT(*) FROM school_signups WHERE owner=? AND adventure=? AND state='in'", (owner, ident)).fetchone()[0]
+    c.execute('INSERT INTO school_signups(id,school,owner,adventure,uid,name,state,asked) VALUES(?,?,?,?,?,?,?,?)',
+              (str(uuid.uuid4()), mine['school'], owner, ident, u['id'], mine['name'], 'waiting' if taken >= places else 'asked', int(time.time())))
+    return view(c, u)
+
+
+def place(app, c, u, data):
+    """Who runs the trip gives a member a place on a boat, puts them on the waiting list, or takes them off."""
+    exactly(data, 'school', 'host', 'id', 'member', 'state', 'boat')
+    state, boat = data['state'], data['boat']
+    if state not in ('in', 'waiting', 'out') or not isinstance(boat, str) or not isinstance(data['member'], str) or state != 'in' and boat:
+        raise ValueError()
+    mine, t = running(c, u, data)
+    them = person(c, mine['school'], data['member'])
+    if them['uid'] == t['owner']:
+        raise Refused(409, 'The owner of the trip is aboard already')
+    own = signup(c, t, them['uid'])
+    if state == 'out':
+        if own and (own['deposit'] or own['rest']):
+            raise Refused(409, PAID_FIRST)
+        if own:
+            c.execute('DELETE FROM school_signups WHERE id=?', (own['id'],))
+        return view(c, u)
+    if state == 'waiting' and own and (own['deposit'] or own['rest']):
+        raise Refused(409, PAID_FIRST)
+    found = offered(c, t)
+    if not found:
+        raise Refused(409, 'Set the boats and places of this trip first')
+    if state == 'in':
+        berth = next((b for b in json.loads(found['boats']) if b['id'] == boat), None)
+        if not berth:
+            raise Refused(409, 'Choose a boat of this trip')
+        if c.execute("SELECT COUNT(*) FROM school_signups WHERE owner=? AND adventure=? AND state='in' AND boat=? AND uid<>?", (t['owner'], t['adventure'], boat, them['uid'])).fetchone()[0] >= berth['berths']:
+            raise Refused(409, 'That boat is full')
+    if own:
+        c.execute('UPDATE school_signups SET state=?,boat=? WHERE id=?', (state, boat, own['id']))
+    else:
+        room_on_list(c, t)
+        c.execute('INSERT INTO school_signups(id,school,owner,adventure,uid,name,state,boat,asked) VALUES(?,?,?,?,?,?,?,?,?)',
+                  (str(uuid.uuid4()), mine['school'], t['owner'], t['adventure'], them['uid'], them['name'], state, boat, int(time.time())))
+    return view(c, u)
+
+
+def paid(app, c, u, data):
+    """A record of what the school received from someone with a place: the deposit, then the rest."""
+    exactly(data, 'school', 'host', 'id', 'member', 'deposit', 'rest')
+    if not isinstance(data['deposit'], bool) or not isinstance(data['rest'], bool) or not isinstance(data['member'], str):
+        raise ValueError()
+    mine, t = running(c, u, data)
+    own = signup(c, t, person(c, mine['school'], data['member'])['uid'])
+    if not own or own['state'] != 'in' and (data['deposit'] or data['rest']):
+        raise Refused(409, 'Give this person a place first')
+    found = offered(c, t)
+    if data['rest'] and not data['deposit'] and found and found['deposit']:
+        raise Refused(409, 'Record the deposit first')
+    c.execute('UPDATE school_signups SET deposit=?,rest=? WHERE id=?', (int(data['deposit']), int(data['rest']), own['id']))
+    return view(c, u)
+
+
 READS = ('schools',)
 WRITES = {'school-create': create, 'school-rename': rename, 'school-invite': invite, 'school-uninvite': uninvite, 'school-join': join,
           'school-roles': set_roles, 'school-remove': remove, 'school-leave': leave, 'school-trip': give, 'school-untrip': untrip,
-          'school-rescue': rescue, 'school-delete': delete}
+          'school-rescue': rescue, 'school-delete': delete, 'school-offer': offer, 'school-ask': ask, 'school-place': place, 'school-paid': paid}

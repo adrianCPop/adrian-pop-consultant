@@ -867,6 +867,17 @@ details.explain{margin:14px 0 0}details.explain>summary{font-size:14px;font-weig
 .schoolList strong,.schoolList small{display:block;overflow-wrap:anywhere}.schoolList small{color:var(--muted)}
 .schoolFoot{margin-top:24px}
 .schoolMark{margin:6px 0 0;font-size:14px;font-weight:600;color:var(--teal)}.schoolMark[hidden]{display:none}
+.schoolPlaces{font-size:14px;font-weight:600}.schoolMine{font-size:14px;color:var(--teal);font-weight:600}
+.schoolBack{min-height:44px}.schoolTripTop h2{margin-top:6px!important}.schoolTripTop p{margin:4px 0 0}
+.schoolSeg{margin:16px 0 4px}.schoolSeg button{min-height:44px}
+#schoolBody h3{font-size:15px;margin:18px 0 0;color:var(--muted)}
+.schoolList li{flex-wrap:wrap}.schoolList li>div{flex:1 1 180px}.schoolList li>button{min-height:44px}
+.schoolSum{font-weight:700;margin:14px 0 0}
+#schoolDialogBody .schoolTick{display:flex;flex-direction:row;align-items:center;gap:10px;font-weight:600;min-height:44px}#schoolDialogBody .schoolTick input{width:22px;height:22px;flex:none;margin:0}
+.schoolMoney{display:grid;grid-template-columns:1fr 1fr;gap:12px}.schoolMoney label:last-child{grid-column:1/-1}
+.schoolBoats{display:grid;gap:12px}
+.schoolBoat{display:grid;grid-template-columns:1fr 1fr;gap:10px;border:1px solid var(--border);border-radius:12px;padding:12px;margin:0;min-width:0}.schoolBoat legend{font-weight:700;padding:0 6px}.schoolBoat>button{grid-column:1/-1;justify-self:start;min-height:44px}
+@media(max-width:480px){.schoolBoat,.schoolMoney{grid-template-columns:1fr}.schoolMoney label:last-child{grid-column:auto}}
 #schoolDialog{width:min(520px,94vw);max-height:90dvh;overflow-y:auto;overflow-wrap:anywhere}
 #schoolDialogBody,#schoolDialogBody form{display:grid;gap:12px}
 #schoolDialogBody p{margin:0;line-height:1.5}
@@ -890,5 +901,6 @@ details.explain{margin:14px 0 0}details.explain>summary{font-size:14px;font-weig
 .tripView img{display:block;max-width:100%;max-height:68dvh;margin:0 auto 12px;object-fit:contain;border-radius:8px}
 .tripView .hint{text-align:center;margin:0 0 12px}.tripView .actions{justify-content:center;flex-wrap:wrap}
 .tripView [role=alert]{color:var(--warm);margin:10px 0 0;text-align:center}.tripView [role=alert]:empty{display:none}
+.roomLogbook{margin-top:22px;padding-top:16px;border-top:1px solid var(--line)}.roomLogbook h3{margin:0 0 4px}.roomLogbook>.hint{margin:0 0 12px}
 .tripView [role=status]{margin:12px 0 0}.tripView [role=status]:empty{display:none}
 @media(max-width:520px){.tripView .actions{display:grid;grid-template-columns:1fr 1fr}}

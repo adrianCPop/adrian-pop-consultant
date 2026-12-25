@@ -17,6 +17,34 @@ test('the service measures voyages exactly like the replay',()=>{
   assert.equal(got.runs.length,2);assert.ok(got.line.flat().length<230);
 });
 const leg=(o={})=>({leg:'a',own:true,title:'Sail',adventure:null,date:'2026-12-05',boat:'Little Mia',boatModel:'C42',boatLength:12.9,from:'A',to:'B',crew:[],role:'Crew',aboard:true,counts:true,overlap:null,gps:10,gpsDays:1,log:null,start:1,end:2,distance:10,confirmed:0,elapsed:3600000,nightMs:0,peak:7,days:{'2026-12-05':10},line:[],startAt:[28,-16],endAt:[28.1,-16.5],...o});
+test('a boat shows the cover of the latest trip sailed on it',()=>{
+  const trip=(id,cover)=>({owner:1,id,name:'Trip '+id,cover});
+  const past=(id,boat,date,more={})=>leg({leg:id,past:true,manual:true,distance:0,confirmed:60,log:{days:2},boat,boatModel:'',date,...more});
+  // A logged trip has no trip of its own: its recordings are its route, and the trip made of them has the cover.
+  const logged=past('log1','Spirit','2025-10-19');
+  const friend=leg({leg:'r0',own:false,distance:0,counts:false,covered:'log1',adventure:trip('tf','cover-friend'),boat:'',boatModel:'',date:'2025-10-19'});
+  const route=leg({leg:'r1',distance:0,counts:false,covered:'log1',adventure:trip('t1','cover-spirit'),boat:'',boatModel:'',date:'2025-10-20'});
+  const second=leg({leg:'r2',distance:0,counts:false,covered:'log1',adventure:trip('t1b','cover-later-leg'),boat:'',boatModel:'',date:'2025-10-21'});
+  const old=leg({leg:'o1',boatModel:'',adventure:trip('t0','cover-old'),date:'2024-01-01'}),late=leg({leg:'o2',boatModel:'',adventure:trip('t2','cover-new'),date:'2026-12-06'}),plain=leg({leg:'o3',boatModel:'',date:'2026-12-08'});
+  const same=leg({leg:'o4',boatModel:'',adventure:trip('t3','cover-same-day'),date:'2026-12-06'});
+  const zeusOld=past('log2','Zeus','2021-07-01'),zeusNew=past('log4','Zeus','2023-07-01'),zeusBare=past('log5','Zeus','2024-07-01');
+  // A logged trip on the days of a recorded one counts nothing by itself, and still holds photos of the boat.
+  const quiet=past('log6','Limnos','2022-05-01',{counts:false,confirmed:0,log:{days:0}}),limnos=leg({leg:'o5',boat:'Limnos',boatModel:'',date:'2022-05-01'});
+  const none=past('log3','Alfados','2020-07-01');
+  const shots=[{id:'shot-old-1',trip:'log2'},{id:'shot-old-2',trip:'log2'},{id:'shot-new-1',trip:'log4'},{id:'shot-new-2',trip:'log4'},{id:'shot-c',trip:'log1'},{id:'shot-l',trip:'log6'}];
+  const of=list=>Object.fromEntries(P.boats(list,shots).map(b=>[b.name,[b.cover,b.shot]]));
+  const got=of([late,same,old,plain,logged,friend,route,second,zeusNew,zeusOld,zeusBare,quiet,limnos,none]);
+  assert.deepEqual(got['Spirit'],['cover-spirit','shot-c'],'From the person\'s own first recording of the logged trip, not a friend\'s and not a later leg');
+  assert.equal(got['Little Mia'][0],'cover-same-day','The latest trip that has a cover; on the same day, the later in the list');
+  assert.equal(of([same,late,old,plain])['Little Mia'][0],'cover-new');
+  assert.equal(of([old,plain,late])['Little Mia'][0],'cover-new','Whatever the order of the list');
+  assert.deepEqual(got['Zeus'],[null,'shot-new-1'],'Without a trip: the first photo of the latest logged trip that has photos');
+  assert.deepEqual(of([zeusOld,zeusNew,zeusBare])['Zeus'],[null,'shot-new-1']);
+  assert.deepEqual(got['Limnos'],[null,'shot-l']);
+  assert.deepEqual(got['Alfados'],[null,null]);
+  assert.deepEqual(of([logged,friend])['Spirit'],['cover-friend','shot-c'],'A friend\'s recording will do when there is no own one');
+  assert.deepEqual(P.boats([logged,route]).map(b=>[b.cover,b.shot]),[['cover-spirit',null]],'Works without photos, as on a service that sends none');
+});
 test('totals, boats, people and records use counted voyages only',()=>{
   const ana={id:'1',name:'Ana'},legs=[leg({crew:[ana]}),leg({leg:'b',distance:20,crew:[ana,{id:'2',name:'Bo'}],days:{'2026-12-05':.5,'2026-12-06':19.5},peak:null,boat:'little mia '}),leg({leg:'c',aboard:false,distance:0,crew:[ana]}),leg({leg:'d',distance:0,counts:false,overlap:'a',crew:[ana]})];
   const t=P.totals(legs);

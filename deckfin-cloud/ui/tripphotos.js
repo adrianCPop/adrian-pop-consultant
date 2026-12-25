@@ -10,21 +10,24 @@ const TripPhotos=(()=>{
   // What the service says when asking again cannot help: the rest of a batch is not sent after it.
   const FINAL=['This trip has reached its limit of photos','Your photo storage is full','Photo storage is full','Trip not found','Sign in required','Account mismatch'];
   const PAUSE='Too many photos at once. Try again in a minute.';
-  let adding=false,told=null,picker=null,target=null,view=null,open=null,removing=false,removed=0;
-  const boxOf=trip=>[...document.querySelectorAll('.tripPhotos')].find(n=>n.dataset.trip===trip);
+  let adding=false,told=null,picker=null,target=null,view=null,open=null,removing=false,removed=0,inside=null,part=null,covering=false,asked=false;
+  // A logged trip can stand in two places: on its card in the Logbook and inside the trip sailed on it. The one in sight is meant.
+  const boxes=trip=>[...document.querySelectorAll('.tripPhotos')].filter(n=>n.dataset.trip===trip);
+  const boxOf=trip=>boxes(trip).find(n=>n.offsetParent)||boxes(trip)[0];
   // What is going on is said on the card it belongs to, in a place a screen reader hears. The logbook is drawn again
   // after every change, so the words are kept here and put back.
-  function say(trip,text){told={trip,text};const line=boxOf(trip)?.querySelector('[role=status]');if(line)line.textContent=text}
+  function say(trip,text){told={trip,text};for(const b of boxes(trip))b.querySelector('[role=status]').textContent=text}
   const lock=on=>{for(const b of document.querySelectorAll('.addShots'))b.disabled=on};
   // add: this line takes new photos. caption: whose photos these are, when a card holds more than one line with photos.
-  function strip(l,add=true,caption=''){
+  // room: the trip around it, when the strip stands inside one. Its owner can take a cover from here.
+  function strip(l,add=true,caption='',room=null){
     const box=el('div','','tripPhotos'),list=of(l.leg),line=el('span',told?.trip===l.leg?told.text:'','hint');
     box.dataset.trip=l.leg;line.setAttribute('role','status');
     if(caption)box.append(el('small',caption,'hint'));
     if(list.length){
       const grid=el('div','','tripShots');
       grid.append(...list.map((p,i)=>{
-        const b=button('',()=>show(l.leg,p.id)),img=el('img','');
+        const b=button('',()=>{inside=room;show(l.leg,p.id)}),img=el('img','');
         img.src=src(p.id,'thumb');img.alt='';img.loading='lazy';b.dataset.photo=p.id;b.setAttribute('aria-label','Open photo '+(i+1)+' of '+list.length);b.append(img);return b;
       }));
       box.append(grid);
@@ -88,33 +91,33 @@ const TripPhotos=(()=>{
     if(view)return view;
     const d=el('dialog','','sheet wide tripView'),img=el('img',''),line=el('p','','hint'),bar=el('div','','actions'),note=el('p','','hint'),err=el('p','');
     d.setAttribute('aria-label','Photo of this trip');img.alt='Photo of this trip';note.setAttribute('role','status');err.setAttribute('role','alert');
-    const prev=button('Previous',()=>step(-1)),next=button('Next',()=>step(1)),remove=button('Remove photo',()=>removeOpen()),close=button('Close',()=>d.close());
-    for(const b of [prev,next,remove,close])b.type='button';
-    bar.append(prev,next,remove,close);d.append(img,line,bar,note,err);
+    const prev=button('Previous',()=>step(-1)),next=button('Next',()=>step(1)),cover=button('Use as cover',()=>coverOpen()),remove=button('Remove photo',()=>removeOpen()),close=button('Close',()=>d.close());
+    for(const b of [prev,next,cover,remove,close])b.type='button';
+    bar.append(prev,next,cover,remove,close);d.append(img,line,bar,note,err);
     // With Alt, Ctrl or Cmd an arrow belongs to the browser: back and forward.
     d.addEventListener('keydown',e=>{if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;if(e.key==='ArrowLeft')step(-1);else if(e.key==='ArrowRight')step(1)});
     d.addEventListener('close',()=>{
-      const trip=open?.trip,id=open?.id,gone=removed;open=null;removed=0;img.removeAttribute('src');note.textContent=err.textContent='';
+      const trip=open?.trip,id=open?.id,gone=removed;open=null;removed=0;inside=null;img.removeAttribute('src');note.textContent=err.textContent='';
       if(!trip)return;
       // Said on the card now that it can be heard again, and the place in the page goes back to it.
       if(gone)say(trip,count(gone)+' removed.');
       const box=boxOf(trip);(box?.querySelector('[data-photo="'+id+'"]')||box?.querySelector('.addShots')||box?.closest('details')?.querySelector('summary'))?.focus();
     });
     document.body.append(d);
-    return view={d,img,line,prev,next,remove,close,note,err};
+    return view={d,img,line,prev,next,cover,remove,close,note,err};
   }
   function show(trip,id){
     const v=viewer(),list=of(trip),i=list.findIndex(p=>p.id===id);
     if(i<0){if(v.d.open)v.d.close();return}
     const fresh=!v.d.open;
-    open={trip,id};v.img.src=src(id);v.err.textContent='';
+    open={trip,id};v.img.src=src(id);v.err.textContent='';v.cover.hidden=!inside;
     v.line.textContent=(i+1)+' of '+list.length+(list[i].taken?' · '+date.format(list[i].taken):'');
     // A button that goes grey while it holds the keyboard would take the arrow keys with it.
     for(const [b,off] of [[v.prev,i===0],[v.next,i===list.length-1]]){if(off&&document.activeElement===b)v.close.focus();b.disabled=off}
     if(fresh){v.note.textContent='';v.d.showModal();v.close.focus()}
   }
   function step(by){
-    if(!open||removing)return;
+    if(!open||removing||covering)return;
     const list=of(open.trip),next=list[list.findIndex(p=>p.id===open.id)+by];
     if(next)show(open.trip,next.id);
   }
@@ -132,6 +135,43 @@ const TripPhotos=(()=>{
     }catch(err){if(looking())view.err.textContent=err.message;else say(trip,'Photo not removed: '+err.message)}
     finally{removing=false;view.remove.disabled=false}
   }
-  const me={strip,known,count:trip=>of(trip).length,busy:()=>adding||removing||!!view?.d.open,retryAfter:12000};
+  // A cover is seen by everyone with access to the trip, so the photo is placed there as a shared one. Said before, not after.
+  async function coverOpen(){
+    if(!open||!inside||removing||covering)return;
+    const {trip,id}=open,room=inside,looking=()=>open?.trip===trip&&open.id===id;
+    // The trip named in the question is the trip that gets the photo, or nothing is sent.
+    const same=()=>String(Together.room()?.id)===String(room.id)&&Together.room().access==='owner';
+    if(!same()){view.d.close();return}
+    if(!confirm('Use this photo as the cover of '+room.name+'? Everyone with access to the trip will see it.')||!same())return;
+    covering=true;view.cover.disabled=true;view.note.textContent=view.err.textContent='';
+    try{
+      await Together.act('trip-photo-cover',{photo:id});
+      if(looking())view.note.textContent='This photo is now the cover. It is shared in the trip.';else say(trip,'The cover of '+room.name+' was changed.');
+    }catch(err){
+      // A service of the release before this one does not know the request.
+      const text=/^not found$/i.test(err.message)?'The cover cannot be set from here yet. Try again in a minute.':err.message;
+      if(looking())view.err.textContent=text;else say(trip,'Cover not changed: '+text);
+    }
+    finally{covering=false;view.cover.disabled=false}
+  }
+  // Inside a trip sailed on a logged trip: the photos of that logged trip, under Memories. Only for the owner of both,
+  // since nobody else may know of them. Drawn again whenever the trip or the logbook is.
+  function inRoom(room=part?.room){
+    const list=$('memoryList');
+    if(!list)return;
+    if(!part){
+      const box=el('section','','roomLogbook'),head=el('h3','From your logbook'),note=el('p','Only you can see these. They belong to the trip you logged, not to the shared trip.','hint'),body=el('div','');
+      box.hidden=true;box.append(head,note,body);list.after(box);part={box,body,room:null};
+    }
+    part.room=room||null;
+    // The logbook may not have been read yet: ask once, and the answer draws this part.
+    if(room?.access==='owner'&&!Passport.data()&&!asked){asked=true;Passport.load().catch(()=>{asked=false})}
+    const legs=room?.access==='owner'&&known()?Passport.data().legs:[];
+    const ids=new Set(legs.filter(l=>l.covered&&l.own&&l.adventure&&String(l.adventure.id)===String(room.id)).map(l=>l.covered));
+    const lines=legs.filter(l=>l.past&&ids.has(l.leg));
+    part.box.hidden=!lines.length;
+    part.body.replaceChildren(...lines.map(l=>strip(l,true,lines.length>1?l.title:'',{id:room.id,name:room.name})));
+  }
+  const me={strip,known,inRoom,count:trip=>of(trip).length,busy:()=>adding||removing||covering||!!view?.d.open,retryAfter:12000};
   return me;
 })();

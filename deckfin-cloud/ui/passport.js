@@ -13,12 +13,26 @@ const Passport=(()=>{
     return {voyages:rows.reduce((s,l)=>s+once(l),0),miles:sum('distance'),total:rows.reduce((s,l)=>s+sailed(l),0),recorded:rows.filter(l=>l.distance>0).reduce((s,l)=>s+sailed(l),0),logged:rows.filter(l=>!(l.distance>0)).reduce((s,l)=>s+sailed(l),0),confirmed:rows.reduce((s,l)=>s+l.confirmed,0),hours:sum('elapsed')/3600000,night:sum('nightMs')/3600000,
       days:[...days.values()].filter(nm=>nm>=1).length+rows.filter(l=>l.log&&(l.past||!Object.keys(l.days).length&&(l.manual||l.kept))).reduce((s,l)=>s+l.log.days,0),best:[...days].sort((a,b)=>b[1]-a[1])[0]||null};
   }
-  function boats(legs){
-    const all=new Map();
+  // The picture of a boat is the cover of the latest trip sailed on it. A logged trip has no trip of its own: its recordings
+  // are its route, and the trip made of them has the cover. Without any cover, a photo the person keeps on a logged trip (shots).
+  function boats(legs,shots=[]){
+    const all=new Map(),routes=new Map(),kept=new Map();
+    const key=l=>l.boat.trim().toLowerCase()+'|'+l.boatModel.trim().toLowerCase();
+    // The person's own recording of a logged trip comes before one a friend shared of the same days.
+    for(const mine of [true,false])for(const l of legs)if(l.covered&&!!l.own===mine&&l.adventure?.cover&&!routes.has(l.covered))routes.set(l.covered,l.adventure.cover);
+    for(const p of shots)if(!kept.has(p.trip))kept.set(p.trip,p.id);
     for(const l of counted(legs)){
       if(!l.boat)continue;
-      const id=l.boat.trim().toLowerCase()+'|'+l.boatModel.trim().toLowerCase(),b=all.get(id)||{name:l.boat,model:l.boatModel,length:l.boatLength,miles:0,voyages:0,cover:null,last:''};
-      b.miles+=sailed(l);b.voyages+=once(l);b.cover||=l.adventure?.cover||null;if(String(l.date||'')>b.last)b.last=String(l.date);all.set(id,b);
+      const id=key(l),b=all.get(id)||{name:l.boat,model:l.boatModel,length:l.boatLength,miles:0,voyages:0,cover:null,shot:null,last:'',coverAt:'',shotAt:''};
+      const at=String(l.date||''),cover=l.adventure?.cover||routes.get(l.leg)||null;
+      b.miles+=sailed(l);b.voyages+=once(l);if(at>b.last)b.last=at;
+      if(cover&&(!b.cover||at>=b.coverAt)){b.cover=cover;b.coverAt=at}
+      all.set(id,b);
+    }
+    // A photo kept on any logged trip of the boat will do, also one on a trip that counts nothing by itself.
+    for(const l of legs){
+      const b=l.past&&l.aboard&&l.boat?all.get(key(l)):null,shot=kept.get(l.leg),at=String(l.date||'');
+      if(b&&shot&&(!b.shot||at>=b.shotAt)){b.shot=shot;b.shotAt=at}
     }
     // The boat sailed last comes first.
     return [...all.values()].sort((a,b)=>b.last.localeCompare(a.last)||b.miles-a.miles);
@@ -134,7 +148,7 @@ const Passport=(()=>{
     add('text',{x:65,y:91},nm(a.miles));add('text',{x:65,y:105},year);return svg;
   }
   function tile(label_,value_,note){const n=el('div','');n.append(el('small',label_),el('b',value_));if(note)n.append(el('span',note));return n}
-  const redraw=()=>{draw();Logbook.draw();if(data)drawPages()};
+  const redraw=()=>{draw();Logbook.draw();TripPhotos.inRoom();if(data)drawPages()};
   function draw(){
     if(!data||$('passportPage').hidden)return;
     const legs=data.legs,t=totals(legs),ports=stops(legs,data.places),named=ports.filter(p=>p.place);
@@ -145,9 +159,15 @@ const Passport=(()=>{
     const r=records(legs),items=[['Longest passage',r.longest,l=>nm(passageNM(l))],['Longest time at sea',r.time,l=>time(l.elapsed)],['Highest GPS speed',r.fastest,l=>l.peak.toFixed(1)+' kn'],['Longest night',r.night,l=>time(l.nightMs)]];
     $('recordList').replaceChildren(...items.filter(([,l])=>l).map(([name,l,f])=>tile(name,f(l),l.title+' · '+(Date.parse(l.date)?span.format(Date.parse(l.date)):l.date))),...(t.hours?[tile('Recorded under way',time(t.hours*3600000),'GPS tracks only')]:[]));
     if(t.best)$('recordList').append(tile('Best day',nm(t.best[1]),span.format(Date.parse(t.best[0]))+' · UTC day'));
-    $('fleet').replaceChildren(...boats(legs).map(b=>{
+    $('fleet').replaceChildren(...boats(legs,data.tripPhotos||[]).map(b=>{
       const card=el('article','','boatCard');
-      if(b.cover){const img=el('img','');img.src='api/photo?'+new URLSearchParams({id:b.cover,size:'thumb'});img.alt='';img.loading='lazy';card.append(img)}
+      if(b.cover||b.shot){
+        // A cover that cannot be read (no longer shared, or removed since) gives way to the person's own photo, and that one to no picture.
+        const img=el('img',''),own=b.shot?'api/trip-photo?'+new URLSearchParams({id:b.shot,size:'thumb'}):'';
+        let tried=!b.cover;
+        img.src=b.cover?'api/photo?'+new URLSearchParams({id:b.cover,size:'thumb'}):own;img.alt='';img.loading='lazy';
+        img.onerror=()=>{if(tried||!own)return img.remove();tried=true;img.src=own};card.append(img);
+      }
       const text=el('div','');text.append(el('h4',b.name),el('small',[b.model,b.length?b.length+' m':''].filter(Boolean).join(' · ')),el('strong',nm(b.miles)+' · sailed '+(b.voyages===1?'once':b.voyages+' times')));
       card.append(text);return card;
     }));
@@ -477,7 +497,9 @@ const Passport=(()=>{
       el('h2','Logbook'),table(['Date','Trip','Boat','From – to','Role','Skipper / instructor','GPS NM','Confirmed NM','Status'],rows.map(l=>[l.date,[l.adventure?.name,l.title].filter(Boolean).join(' · '),l.boat,[l.from,l.to].filter(Boolean).join(' – '),l.role,[l.role==='Skipper'?'Self':'',...l.crew.filter(p=>['Skipper','Instructor'].includes(p.role)).map(p=>p.name+' ('+p.role+')')].filter(Boolean).join(', '),l.past||l.manual?'':l.distance.toFixed(2),l.log?l.confirmed.toFixed(2):'',only(l)?status(l)+' · '+l.row.miles+' NM logged':status(l)])),
       el('p','Self-declared record from Deckfin. Confirmed figures were reviewed by the holder. GPS figures are automatic estimates and may include motoring. Each hour counts once.'));
   }
-  async function load(){const next=await api('passport');data??=next;return data}
+  // Whoever reads the logbook first tells the trip on screen: its photos from the logbook wait for this.
+  function first(next){if(!data){data=next;TripPhotos.inRoom()}return data}
+  async function load(){return first(await api('passport'))}
   // After something outside this page changed the logbook.
   async function reload(){data=await api('passport');redraw();return data}
   async function show(page='passport'){
@@ -498,7 +520,7 @@ const Passport=(()=>{
     const mine=data?.legs.find(l=>l.leg===leg.leg);
     if(room.access!=='owner'&&mine?.log)Icon.on(b,'check','In my logbook');else b.textContent=room.access==='owner'?'My private notes':'Add to my logbook';
     b.classList.toggle('primary',b.textContent==='Add to my logbook');
-    if(!data&&!loading){loading=true;api('passport').then(d=>{data??=d;offer()}).catch(()=>{}).finally(()=>{loading=false})}
+    if(!data&&!loading){loading=true;api('passport').then(d=>{first(d);offer()}).catch(()=>{}).finally(()=>{loading=false})}
   }
   async function toLogbook(){
     const b=$('myLog'),leg=Together.room().legs.find(l=>l.source===current.source&&l.trip===current.trip);

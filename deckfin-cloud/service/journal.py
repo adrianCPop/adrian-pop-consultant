@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import time
 import uuid
 from datetime import date
 from pathlib import Path
@@ -423,6 +424,46 @@ def carry(app, c, u, adventure, trip):
     return [x['id'] for x in rows]
 
 
+def cover_from(app, c, u, data):
+    """A photo of a past trip becomes the cover of one of its owner's adventures. Everyone with access to the
+    adventure sees its cover, so the picture is placed there as a shared photo of its own; the one on the trip
+    stays private and the two live apart from then on."""
+    import adventures
+    if set(data) != {'account', 'id', 'photo'}:
+        raise ValueError()
+    ident, photo = identifier(data['id']), identifier(data['photo'])
+    adventures.access(c, u, u['id'], ident)
+    row = c.execute('SELECT * FROM trip_photos WHERE uid=? AND id=?', (u['id'], photo)).fetchone()
+    if not row:
+        raise Refused(404, 'Photo not found')
+    there = c.execute('SELECT id,private FROM photos WHERE owner=? AND adventure=? AND author=? AND digest=?', (u['id'], ident, u['id'], row['digest'])).fetchone()
+    if there and there['private']:
+        raise Refused(409, 'This photo is in the trip as Only me. Share it there before using it as the cover')
+    shared, made = there['id'] if there else str(uuid.uuid4()), []
+    if not there:
+        if c.execute('SELECT count(*) FROM photos WHERE owner=? AND adventure=?', (u['id'], ident)).fetchone()[0] >= photos.PER_ADVENTURE:
+            raise Refused(409, 'This trip has reached its limit of photos')
+        if photos.used(c, u['id']) + row['bytes'] > photos.PER_AUTHOR_BYTES:
+            raise Refused(409, 'Your photo storage is full')
+        c.execute("INSERT INTO photos(id,owner,adventure,author,digest,taken,place,lat,lon,caption,private,width,height,bytes,created,version) VALUES(?,?,?,?,?,?,'none',NULL,NULL,'',0,?,?,?,?,1)",
+                  (shared, u['id'], ident, u['id'], row['digest'], row['taken'], row['width'], row['height'], row['bytes'], int(time.time())))
+        try:
+            for suffix in ('.jpg', '.t.jpg'):
+                made.append(photos.folder(app) / (shared + suffix))
+                place(folder(app) / (photo + suffix), made[-1])
+        except OSError:
+            for path in made:
+                path.unlink(missing_ok=True)
+            raise Refused(507, 'The photo could not be placed in the trip. Nothing was changed.')
+    try:
+        c.execute('INSERT INTO adventure_covers VALUES(?,?,?) ON CONFLICT(owner,adventure) DO UPDATE SET photo=excluded.photo', (u['id'], ident, shared))
+        return adventures.view(c, u, u['id'], ident)
+    except BaseException:
+        for path in made:
+            path.unlink(missing_ok=True)
+        raise
+
+
 def place(old, new):
     """A second name for the same file: at once, and without room for a second copy. The first name goes when the move is written."""
     # No photo has this id yet, so a file already under its name is what a move that was never written left behind.
@@ -446,4 +487,4 @@ def tidy(app, c):
     return len(gone)
 
 
-WRITES = {'experience-save': save, 'experience-delete': delete, 'experience-move': into_adventure, 'page-delete': delete_page, 'trip-photo-delete': delete_photo}
+WRITES = {'experience-save': save, 'experience-delete': delete, 'experience-move': into_adventure, 'page-delete': delete_page, 'trip-photo-delete': delete_photo, 'trip-photo-cover': cover_from}

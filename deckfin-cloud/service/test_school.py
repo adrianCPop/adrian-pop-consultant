@@ -215,7 +215,7 @@ class SchoolTests(SchoolBase):
         self.assertEqual(status, 200, data)
         trip = self.school('admin')['trips'][0]
         self.assertEqual(trip, {'owner': self.teacher, 'id': PLAN, 'name': 'Saronic week', 'start': AHEAD, 'end': LATER, 'from': 'Athens', 'to': 'Hydra', 'boat': 'Pelican',
-                                'lead': ['Maria Coach'], 'people': 2, 'planned': True, 'by': 'Maria Coach', 'mine': False, 'open': False})
+                                'lead': ['Maria Coach'], 'people': 2, 'planned': True, 'by': 'Maria Coach', 'mine': False, 'open': False, 'offer': None})
         mine = self.school('teacher')['trips'][0]
         self.assertEqual((mine['mine'], mine['open']), (True, True))
         everything = json.dumps([self.seen(w) for w in ('admin', 'teacher', 'student')])

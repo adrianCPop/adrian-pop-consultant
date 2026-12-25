@@ -87,6 +87,7 @@ const Together=(()=>{
     select.replaceChildren(new Option('The whole trip',''),...room.legs.map(l=>new Option(label(l).title,l.leg)));
     select.value=[...select.options].some(o=>o.value===picked)?picked:'';
     $('memoryList').replaceChildren(...Gallery.timeline(room,memory));
+    TripPhotos.inRoom(room);
     if(!room.memories.length&&!room.photos.length)$('memoryList').append(el('p',ahead?'Memories and photos open once you sail. Until then, get ready together in Prepare.':guest?'Nothing shared yet.':'Be the first to share a memory or a photo.','hint'));
     const first=room.legs[0],last=room.legs.at(-1),a=first?.start,b=last?.end;
     $('roomDates').textContent=a?(date(a)===date(b)?day.format(a):day.formatRange(a,b)):'';

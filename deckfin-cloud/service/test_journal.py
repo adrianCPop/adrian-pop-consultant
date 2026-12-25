@@ -3,6 +3,7 @@ import hashlib
 import json
 import struct
 import unittest
+import uuid
 
 from test_adventures import ADV, OTHER
 from test_passport import DAY, Sailed
@@ -517,6 +518,90 @@ class JournalTests(Sailed):
         self.assertEqual(self.kept(), [])
         with self.app.db() as c:
             self.assertEqual(self.app.photos.used(c, self.admin), before)
+
+    def test_a_trip_photo_becomes_the_cover_of_an_adventure_as_a_shared_copy(self):
+        self.grant()
+        trip = self.trip()
+        photo = self.photo(trip, seed='sea', taken=1562500000000)[1]['id']
+        status, data = self.post('trip-photo-cover', 'admin', id=ADV, photo=photo)
+        self.assertEqual(status, 200, data)
+        (copy,) = data['photos']
+        self.assertEqual((data['cover'], copy['private'], copy['taken'], copy['place'], copy['mine']), (copy['id'], False, 1562500000000, 'none', True))
+        self.assertNotEqual(copy['id'], photo)
+        # The one on the trip stays where it is, for its owner only. The crew sees the copy and nothing of the trip.
+        self.assertEqual([x['id'] for x in self.passport()['tripPhotos']], [photo])
+        self.assertEqual(self.call('GET', 'trip-photo', 'admin', raw=True, id=photo, size='full')[0], 200)
+        self.assertEqual(self.get('trip-photo', 'member', id=photo, size='full')[0], 404)
+        seen = self.seen('member')[1]
+        self.assertEqual((seen['cover'], [x['id'] for x in seen['photos']]), (copy['id'], [copy['id']]))
+        for size in ('thumb', 'full'):
+            self.assertEqual(self.call('GET', 'photo', 'member', raw=True, id=copy['id'], size=size)[0], 200)
+            self.assertEqual(self.call('GET', 'photo', 'admin', raw=True, id=copy['id'], size=size)[1], self.call('GET', 'trip-photo', 'admin', raw=True, id=photo, size=size)[1])
+        # Asked again, the same copy is the cover: no second one.
+        again = self.post('trip-photo-cover', 'admin', id=ADV, photo=photo)[1]
+        self.assertEqual(([x['id'] for x in again['photos']], again['cover']), ([copy['id']], copy['id']))
+        # Removing the photo from the trip leaves the cover, and removing the copy leaves the photo on the trip.
+        other = self.photo(trip, seed='land')[1]['id']
+        self.assertEqual(self.post('trip-photo-delete', 'admin', id=photo)[0], 200)
+        self.assertEqual(self.call('GET', 'photo', 'admin', raw=True, id=copy['id'], size='full')[0], 200)
+        second = self.post('trip-photo-cover', 'admin', id=ADV, photo=other)[1]
+        self.assertEqual(self.post('photo-delete', 'admin', id=ADV, photo=second['cover'])[0], 200)
+        self.assertEqual(self.call('GET', 'trip-photo', 'admin', raw=True, id=other, size='full')[0], 200)
+
+    def test_a_cover_from_the_logbook_is_for_the_owner_of_both(self):
+        self.grant()
+        trip = self.trip()
+        photo = self.photo(trip)[1]['id']
+        theirs = self.trip('member')
+        other = self.photo(theirs, 'member')[1]['id']
+        # Somebody else's trip photo, somebody else's adventure, a photo that does not exist, a wrong shape.
+        self.assertEqual(self.post('trip-photo-cover', 'admin', id=ADV, photo=other)[0], 404)
+        self.assertIn(self.post('trip-photo-cover', 'member', id=ADV, photo=other)[0], (403, 404))
+        self.assertIn(self.post('trip-photo-cover', 'member', id=ADV, host=self.admin, photo=other)[0], (400, 403, 404))
+        self.assertEqual(self.post('trip-photo-cover', 'admin', id=ADV, photo=str(uuid.uuid4()))[0], 404)
+        # A trip that is not there gets nothing: no row and no file.
+        self.assertIn(self.post('trip-photo-cover', 'admin', id=str(uuid.uuid4()), photo=photo)[0], (403, 404))
+        with self.app.db() as c:
+            self.assertEqual(c.execute('SELECT count(*) FROM photos').fetchone()[0], 0)
+        self.assertEqual([f.name for f in self.app.photos.folder(self.app).iterdir()], [])
+        # A photo whose file is lost is said, and leaves nothing half done.
+        lost = self.photo(trip, seed='lost')[1]['id']
+        (self.app.journal.folder(self.app) / (lost + '.t.jpg')).unlink()
+        self.assertEqual(self.post('trip-photo-cover', 'admin', id=ADV, photo=lost), (507, {'error': 'The photo could not be placed in the trip. Nothing was changed.'}))
+        with self.app.db() as c:
+            self.assertEqual(c.execute('SELECT count(*) FROM photos').fetchone()[0], 0)
+        self.assertEqual([f.name for f in self.app.photos.folder(self.app).iterdir()], [])
+        self.assertEqual(self.post('trip-photo-delete', 'admin', id=lost)[0], 200)
+        self.assertEqual(self.post('trip-photo-cover', 'admin', id=ADV, photo=None)[0], 400)
+        self.assertEqual(self.post('trip-photo-cover', 'admin', id=ADV, photo=photo, private=True)[0], 400)
+        self.assertEqual((self.get('adventure', 'admin', id=ADV)[1]['cover'], self.get('adventure', 'admin', id=ADV)[1]['photos']), (None, []))
+        # A picture the owner keeps in the adventure as Only me is not shared behind their back.
+        self.assertEqual(self.post('experience-move', 'admin', id=self.trip(start='2020-07-06', end='2020-07-13'), adventure=ADV)[0], 200)
+        twin = self.trip(start='2020-08-06', end='2020-08-13')
+        mine = self.photo(twin, seed='twin')[1]['id']
+        self.assertEqual(self.post('experience-move', 'admin', id=twin, adventure=ADV)[0], 200)
+        again = self.photo(trip, seed='twin')[1]['id']
+        status, data = self.post('trip-photo-cover', 'admin', id=ADV, photo=again)
+        self.assertEqual((status, data), (409, {'error': 'This photo is in the trip as Only me. Share it there before using it as the cover'}))
+        self.assertEqual(self.get('adventure', 'admin', id=ADV)[1]['cover'], None)
+        self.assertTrue(mine)
+
+    def test_a_cover_from_the_logbook_keeps_to_the_limits(self):
+        trip = self.trip()
+        photo = self.photo(trip)[1]['id']
+        photos = self.app.photos
+        old, files = (photos.PER_ADVENTURE, photos.PER_AUTHOR_BYTES), sorted(f.name for f in photos.folder(self.app).iterdir())
+        try:
+            photos.PER_ADVENTURE = 0
+            self.assertEqual(self.post('trip-photo-cover', 'admin', id=ADV, photo=photo)[0], 409)
+            photos.PER_ADVENTURE = old[0]
+            with self.app.db() as c:
+                photos.PER_AUTHOR_BYTES = photos.used(c, self.admin)
+            self.assertEqual(self.post('trip-photo-cover', 'admin', id=ADV, photo=photo), (409, {'error': 'Your photo storage is full'}))
+        finally:
+            photos.PER_ADVENTURE, photos.PER_AUTHOR_BYTES = old
+        self.assertEqual(sorted(f.name for f in photos.folder(self.app).iterdir()), files)
+        self.assertEqual(self.get('adventure', 'admin', id=ADV)[1]['photos'], [])
 
     def test_a_move_that_fails_leaves_the_photos_where_they_were(self):
         trip = self.trip()

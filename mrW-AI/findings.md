@@ -412,3 +412,36 @@ The review of the redesign found old gaps made easy: leg chips above an open for
 - The refactor of the logbook-page upload had moved a wide read ahead of the cheap checks and the rate limit. Put back after them.
 **Not done, on purpose**: one picker that sends many photos each to its trip by date. Photos carried into an adventure count toward its limit of 1000, which the crew shares. When a camera wrote no zone, the photo's place among the others follows the camera's clock.
 **Not verified**: a real iPhone, and a screen reader.
+
+
+### FINDING-52: Photos put on a logged trip were out of sight in the trip sailed on it
+**Date**: 2026-12-25
+**Context**: After photos went on past trips in the Logbook, the same outing existed twice for its owner: the logged trip (with its photos) and the trip in Your trips made of its GPS tracks (with none). To give those trips a cover, the same picture had been uploaded a second time by hand, eleven times.
+**Lesson**: when one event has two records, a thing added to one is expected in the other. Ask "where else will the person look for this?" before calling a place for content finished.
+**Fix**: the trip shows the photos of the logged trip under Memories, in "From your logbook", for the owner of both only. The page draws it from the person's own logbook; the service sends nothing of it with the trip, so nobody else can receive it. A cover is taken with one press, after a question that says everyone with access to the trip will see it; the service then places one shared copy in the trip (`trip-photo-cover`). The private photo stays private.
+**What the independent review added** (no way for another account to see a photo was found; all below done, with tests):
+- The part stayed hidden when the trip was opened before the logbook had been read: nothing drew it again when the logbook arrived. Whoever reads the logbook first now tells the trip on screen, and the part asks for the logbook once.
+- The question named one trip and the request was built from another variable. They could not differ today; the request is now refused unless the trip on screen is the trip in the question.
+- A person who stepped to another photo while the request ran was told of a failure but not of a success.
+- The page test passed without the three checks that keep the part to this trip and this owner. It now tries another trip, a crew member, and someone else's recording.
+**The same gap, a third place** (found by the owner the same day): in the Passport a boat took its picture from a counted leg's own trip. A logged trip has none; the cover sits on the trip made of its recordings, which count nothing and were skipped. Eight of nine boats had no picture although their trips had covers. A boat now shows the cover of the latest trip sailed on it, through the logged trip's recordings, and otherwise the first photo kept on a logged trip (owner only). When a record has two forms, every reader of one form must be checked against the other: here the Logbook card, the trip and the boat list each had to learn it separately.
+**Not done, on purpose**: a cover whose commit fails after the files were placed leaves two files without a row (no space as links). The same photo shows twice under Memories for a trip whose cover came from the logbook: once shared, once in "From your logbook".
+**Not verified**: a real iPhone, and a screen reader.
+
+
+### FINDING-53: Sailing schools, stage 2: opening sign-ups widened who reads a trip card, and the card held names from the crew list
+**Date**: 2026-12-25
+**Context**: Stage 2 of the school module: boats and places on a school trip (a flotilla is a trip with more boats), sign-ups by students, a waiting list, and a record of deposit and rest received. Deckfin records payments and takes no money. Built from the owner's working design in the handover note and the prototype; he was away, so the choices below are mine and open to change.
+**Lesson**: a feature that shows an existing card to a new audience must re-read every field of that card for the new audience. The card of stage 1 was written for staff and for the students aboard; it carried `lead` (every Skipper on the owner's crew list) and the crew count. Opening sign-ups showed it to every student of the school. My tests checked the new fields and never looked again at the old ones.
+**A second lesson**: where two paths end the same thing, they must agree on what is lost. Taking a trip back was refused while people were signed up; a change of role, a removal or leaving took the same trip out and deleted its list and its recorded payments without a word.
+**Fix**: a student who is not aboard reads only who of the school's staff leads a boat, and no name or count from the crew list. Only someone who is staff today is named as a lead or runs a trip. The owner of a trip with people on its list does not leave, is not removed and does not lose the staff role until they are taken off.
+**What the independent review added** (no authorization hole on a write path; the two leaks of names above; all below done, with tests):
+- After a refusal the page never read the school again, so "Someone else changed this trip" repeated forever, and "That boat is full" stayed true on screen. Every refusal now reads again, and the form of boats and price is drawn from what stands now.
+- Payment flags could be locked in: price set to 0 after a payment, or a move to the waiting list with a deposit. Clearing is now always possible; a move to the waiting list with a payment is refused; the Payments part still lists such a record.
+- A student could sign up on a trip whose plan was gone or whose owner's account was disabled.
+- "Join the waiting list" stored a plain question. With every place taken, the person now goes on the waiting list and reads it as that.
+- The page left the owner out of "Add a person" by name; a student with the same name could not be added. The service now says which member is the owner.
+- Tests passed with several checks removed (owner must be staff, owner is not placed, a boat's own occupant in the full count, forged boat ids, deleting a school). Each now has a test; the page test now presses Withdraw, checks where the keyboard is, meets a version conflict, and looks as a non-running instructor.
+**Decided here, open to change**: an admin of the school, not only the owner, may open sign-ups; a place in the school opens no trip (the owner still invites the crew); amounts are whole numbers in one currency per trip; a student withdraws only before getting a place; a trip moved to a later date takes sign-ups again; the papers and costs of a charter boat (firm, rent, security deposit) are left for a later stage.
+**Not done, on purpose**: a sailed school trip that its owner takes apart leaves the season; its list stays in the database out of sight when a payment is recorded on it, and is cleared otherwise. Deckfin tells nobody anything by itself: a person given a place, declined or taken off learns it when they open the School tab.
+**Not verified**: a real iPhone, a screen reader, and real people from a school.
