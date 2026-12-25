@@ -295,7 +295,7 @@ def upload(app, c, u, body):
         if c.execute('SELECT 1 FROM photos WHERE owner=? AND adventure=? AND author=? AND digest=?', (owner, ident, u['id'], data['digest'])).fetchone():
             raise Refused(409, 'Already added')
         if c.execute('SELECT count(*) FROM photos WHERE owner=? AND adventure=?', (owner, ident)).fetchone()[0] >= PER_ADVENTURE:
-            raise Refused(409, 'This adventure has reached its limit of photos')
+            raise Refused(409, 'This trip has reached its limit of photos')
         total = len(full) + len(thumb)
         if used(c, u['id']) + total > PER_AUTHOR_BYTES:
             raise Refused(409, 'Your photo storage is full')
@@ -400,7 +400,7 @@ def position(app, c, u, data):
     adventures.access(c, u, owner, ident)
     current = c.execute('SELECT photo FROM adventure_covers WHERE owner=? AND adventure=?', (owner, ident)).fetchone()
     if not current or current['photo'] != photo or find(c, u, owner, ident, photo)['private']:
-        raise Refused(409, 'Cover changed. Refresh the adventure.')
+        raise Refused(409, 'Cover changed. Refresh the trip.')
     c.execute('INSERT INTO photo_framing VALUES(?,?,?) ON CONFLICT(photo) DO UPDATE SET x=excluded.x,y=excluded.y', (photo, x, y))
     return adventures.view(c, u, owner, ident)
 

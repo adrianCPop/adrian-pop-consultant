@@ -40,3 +40,9 @@ test('passage only CSV requires a distance and does not add mileage on preview',
  const r=P.read('Date,Miles,Planned NM,Passage only\n2025-01-02,80,67,yes\n2025-02-02,0,0,yes\n2025-03-02,80,67,maybe');
  assert.equal(r.entries.length,1);assert.equal(r.entries[0].passageOnly,true);assert.equal(r.errors.length,2);
 });
+
+test('reads back the CSV that the Logbook exports, with its Leg column',()=>{
+  const {entries,errors,unused}=P.read('Date,Leg,Trip,Boat,Role,Days,Confirmed NM\r\n2024-06-01,Tenerife to La Gomera,Canaries,Little Mia,Skipper,1,22\r\n');
+  assert.deepEqual(errors,[]);assert.deepEqual([entries[0].from,entries[0].to,entries[0].miles],['Tenerife','La Gomera',22]);
+  assert.ok(!(P.read('Date,Leg,Boat,Days,NM\r\n2024-06-01,A to B,X,1,5\r\n').ignored||[]).includes('Leg'));
+});

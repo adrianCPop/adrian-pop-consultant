@@ -54,7 +54,7 @@ const Passport=(()=>{
     }
     return [...all.values()].sort((a,b)=>b.start-a.start);
   }
-  const status=l=>only(l)?'Passage only · no added mileage':l.past?(l.counts?'Logged by you':l.row?.included?'Same trip, not added again':'Same days as a recorded voyage'):l.kept&&!l.log?'Your notes only':l.manual&&!l.log?'From logbook, not confirmed':!l.aboard?'Not aboard':l.confirmed>0&&l.counts?'Confirmed':l.overlap&&!l.counts?'Same hours as another recording':l.distance?'GPS estimate':'Too few GPS fixes';
+  const status=l=>only(l)?'Passage only · no added mileage':l.past?(l.counts?'Logged by you':l.row?.included?'Same trip, not added again':'Same days as a recorded trip'):l.kept&&!l.log?'Your notes only':l.manual&&!l.log?'From logbook, not confirmed':!l.aboard?'Not aboard':l.confirmed>0&&l.counts?'Confirmed':l.overlap&&!l.counts?'Same hours as another recording':l.distance?'GPS estimate':'Too few GPS fixes';
   function logRows(legs){
     const rows=[],seen=new Set();
     for(const l of [...counted(legs),...legs.filter(l=>l.aboard&&only(l))]){
@@ -73,7 +73,7 @@ const Passport=(()=>{
   function csv(legs){
     // A leading formula character would run in a spreadsheet.
     const cell=v=>{let s=String(v??'');if(typeof v==='string'&&/^[=+\-@\t\r]/.test(s))s="'"+s;return /[",\n\r]/.test(s)?'"'+s.replaceAll('"','""')+'"':s};
-    const rows=[['Date','Voyage','Adventure','Boat','Model','LOA m','From','To','Role','GPS NM','Confirmed NM','Sea days','Hours','Night hours','Tidal','Under 24 m','Passage only','Passage NM','Planned NM','End date','Overnight','Aboard','Status']];
+    const rows=[['Date','Leg','Trip','Boat','Model','LOA m','From','To','Role','GPS NM','Confirmed NM','Sea days','Hours','Night hours','Tidal','Under 24 m','Passage only','Passage NM','Planned NM','End date','Overnight','Aboard','Status']];
     for(const l of legs)rows.push([l.date,l.title,l.adventure?.name||'',l.boat,l.boatModel,l.boatLength||'',l.from,l.to,l.role,+l.distance.toFixed(2),l.confirmed||'',l.log&&l.counts?l.log.days:'',+(l.elapsed/3600000).toFixed(2),+(l.nightMs/3600000).toFixed(2),l.log?(l.log.tidal?'yes':'no'):'',l.log?(l.boatLength>0?(l.boatLength<24?'yes':'no'):l.log.small?'yes':'unknown'):'',only(l)?'yes':'no',only(l)?l.row.miles:'',l.log?.planned||'',l.endDate||(l.end?new Date(l.end).toISOString().slice(0,10):l.date),l.log?(l.log.overnight?'yes':'no'):'',(l.crew||[]).map(p=>p.name+(p.role?' ('+p.role+')':'')).join('; '),status(l)]);
     return rows.map(r=>r.map(cell).join(',')).join('\r\n');
   }
@@ -113,12 +113,12 @@ const Passport=(()=>{
     const trips_=Logbook.trips(legs).filter(t=>t.miles>0).slice(0,10).map(t=>({name:t.title,start:Date.parse(t.start),end:Date.parse(t.end),miles:t.miles}));
     $('stamps').replaceChildren(...trips_.map(stamp));$('stamps').hidden=!trips_.length;
     const r=records(legs),items=[['Longest passage',r.longest,l=>nm(passageNM(l))],['Longest time at sea',r.time,l=>time(l.elapsed)],['Highest GPS speed',r.fastest,l=>l.peak.toFixed(1)+' kn'],['Longest night',r.night,l=>time(l.nightMs)]];
-    $('recordList').replaceChildren(...items.filter(([,l])=>l).map(([name,l,f])=>tile(name,f(l),l.title+' · '+l.date)),...(t.hours?[tile('Recorded under way',time(t.hours*3600000),'GPS voyages only')]:[]));
+    $('recordList').replaceChildren(...items.filter(([,l])=>l).map(([name,l,f])=>tile(name,f(l),l.title+' · '+l.date)),...(t.hours?[tile('Recorded under way',time(t.hours*3600000),'GPS tracks only')]:[]));
     if(t.best)$('recordList').append(tile('Best day',nm(t.best[1]),t.best[0]+' UTC'));
     $('fleet').replaceChildren(...boats(legs).map(b=>{
       const card=el('article','','boatCard');
       if(b.cover){const img=el('img','');img.src='api/photo?'+new URLSearchParams({id:b.cover,size:'thumb'});img.alt='';img.loading='lazy';card.append(img)}
-      const text=el('div','');text.append(el('h4',b.name),el('small',[b.model,b.length?b.length+' m':''].filter(Boolean).join(' · ')),el('strong',nm(b.miles)+' · '+b.voyages+(b.voyages===1?' voyage':' voyages')));
+      const text=el('div','');text.append(el('h4',b.name),el('small',[b.model,b.length?b.length+' m':''].filter(Boolean).join(' · ')),el('strong',nm(b.miles)+' · sailed '+(b.voyages===1?'once':b.voyages+' times')));
       card.append(text);return card;
     }));
     const mates=crew(legs),most=mates[0]?.miles||1;
@@ -127,12 +127,12 @@ const Passport=(()=>{
       const who=el('strong',m.name);if(m.roles.some(x=>x!=='Crew'))who.append(el('small',' '+m.roles.filter(x=>x!=='Crew').join(', ')));
       row.append(who,el('span',nm(m.miles)+' · '+m.voyages+(m.voyages===1?' trip':' trips')),bar);return row;
     }));
-    if(!mates.length)$('mates').append(el('p','Add the crew to a voyage to see the miles you share.','hint'));
+    if(!mates.length)$('mates').append(el('p','Add the crew to a trip to see the miles you share.','hint'));
     const countries=[...new Set(named.map(p=>p.place.country).filter(Boolean))],islands=[...new Set(named.map(p=>p.place.island).filter(Boolean))];
     $('visited').replaceChildren(...countries.map(c=>el('span',flag(c)+' '+region(c),'visit')),...islands.map(i=>Icon.on(el('span','','visit'),'pin',i)));
     $('placeList').replaceChildren(...ports.map(p=>{
       const row=el('div','','placeRow'),text=el('div','');
-      text.append(el('strong',p.place?.name||p.hint||'Unnamed stop'),el('small',[p.place?[p.place.island,p.place.country&&region(p.place.country)].filter(Boolean).join(', '):p.at.map(v=>v.toFixed(3)+'°').join(', '),p.visits.size+(p.visits.size===1?' voyage':' voyages')].filter(Boolean).join(' · ')));
+      text.append(el('strong',p.place?.name||p.hint||'Unnamed stop'),el('small',[p.place?[p.place.island,p.place.country&&region(p.place.country)].filter(Boolean).join(', '):p.at.map(v=>v.toFixed(3)+'°').join(', '),p.visits.size+(p.visits.size===1?' visit':' visits')].filter(Boolean).join(' · ')));
       const edit=button(p.place?'Edit':'Name it',()=>openPlace(p));edit.setAttribute('aria-label',(p.place?'Edit ':'Name ')+text.firstChild.textContent);
       row.append(text,edit);return row;
     }));
@@ -150,7 +150,7 @@ const Passport=(()=>{
         return row;
       }));
     }
-    if($('passportTides'))$('passportTides').textContent=DeckLog.explain(rowsForGoals)+(held?' · Another '+Number(held.toFixed(2))+' tidal NM held for overlapping dates. Review the matching voyages below.':'');
+    if($('passportTides'))$('passportTides').textContent=DeckLog.explain(rowsForGoals)+(held?' · Another '+Number(held.toFixed(2))+' tidal NM held for overlapping dates. Review the matching trips below.':'');
     $('passportGoals').replaceChildren(...DeckLog.goals.map(([name,key,max])=>{
       const cell=el('div',''),bar=el('progress','');bar.max=max;bar.value=progress[key];bar.setAttribute('aria-label',name);
       const n=el('b',String(Number(progress[key].toFixed(2)))),left=Math.max(0,max-progress[key]),up=key==='miles'||key==='tidal'?Math.ceil(left):Number(left.toFixed(2));n.append(el('em',' / '+max));
@@ -170,22 +170,22 @@ const Passport=(()=>{
     if(named)text.append(el('strong',l.title));
     text.append(el('small',[span.format(l.start),l.adventure?.name,l.boat,[l.from,l.to].filter(Boolean).join(' → '),l.role==='Skipper'?'Skipper':''].filter(Boolean).join(' · ')));
     if(l.log?.tidal&&!only(l))text.append(el('small',!l.counts&&l.past?'Tidal · held for overlapping dates':l.boatLength>=24?'Tidal · 24 m or longer':l.boatLength>0||l.log.small?'Tidal · under 24 m':'Tidal · check length or confirm under 24 m'));
-    if(l.kept)text.append(el('small','Your own entry. The voyage itself is no longer in a trip you can open.'));
+    if(l.kept)text.append(el('small','Your own entry. The leg itself is no longer in a trip you can open.'));
     const miles=el('div','','historyMiles');miles.append(el('b',only(l)?nm(l.row.miles||l.row.planned):nm(sailed(l)||(l.past?l.row.miles:l.manual?l.typed.miles:0))),el('span',state,'state '+(['Confirmed','Logged by you'].includes(state)?'ok':state==='GPS estimate'?'':'off')));
     if(l.past){
       if(!l.counts&&!only(l))actions.append(button('Count it anyway',()=>savePast([{id:l.leg,version:l.version,row:{...l.row,separate:true,included:false}}])));
-      actions.append(button('Edit',()=>openPast(l)),...(!only(l)&&!l.row.included&&homes().length?[button('Add to trip',()=>openMove(l))]:[]),button('Remove',()=>{if(confirm('Remove this past voyage?'))return send('experience-delete',{id:l.leg})}));
+      actions.append(button('Edit',()=>openPast(l)),...(!only(l)&&!l.row.included&&homes().length?[button('Add to trip',()=>openMove(l))]:[]),button('Remove',()=>{if(confirm('Remove this past trip?'))return send('experience-delete',{id:l.leg})}));
       row.append(text,miles,actions);return row;
     }
     if(l.journal?.notes)text.append(el('p',l.journal.notes,'reflection'));
     if(l.kept){
-      actions.append(button('Remove my entry',()=>{if(confirm('Remove this entry and its notes? The voyage is no longer available, so you cannot add it again.'))return send('passport-leg',{leg:l.leg,version:l.version,aboard:true,log:null,journal:null})}));
+      actions.append(button('Remove my entry',()=>{if(confirm('Remove this entry and its notes? The leg is no longer available, so you cannot add it again.'))return send('passport-leg',{leg:l.leg,version:l.version,aboard:true,log:null,journal:null})}));
       row.append(text,miles,actions);return row;
     }
     if(l.own&&!l.manual)actions.append(button(l.journal?'My notes':'Add my notes',()=>openClaim(l)));
     if(l.aboard)actions.append(button(l.log?'Review':'Confirm',()=>l.own&&!l.manual?inLogbook(l):openClaim(l)));
     if(!l.kept)actions.append(button(l.aboard?'I was not aboard':'I was aboard',()=>{
-      if(l.aboard&&!confirm('Leave this voyage out of your passport?'+(l.log&&!l.own?' Your confirmed entry is removed.':'')))return;
+      if(l.aboard&&!confirm('Leave this leg out of your passport?'+(l.log&&!l.own?' Your confirmed entry is removed.':'')))return;
       return send('passport-leg',{leg:l.leg,version:l.version,aboard:!l.aboard,log:null,journal:l.journal});
     }));
     row.append(text,miles,actions);return row;
@@ -266,11 +266,11 @@ const Passport=(()=>{
     };
     const rows=[...counted(data.legs),...data.legs.filter(only)].reverse(),b=boats(data.legs);
     out.replaceChildren(el('h1',data.name||'Sailing CV'),el('p','Sailing CV · '+span.format(Date.now())),
-      table(['Total NM','Of which by GPS','Sailing days','Hours at sea','Night hours','Voyages'],[[t.total.toFixed(2),t.recorded.toFixed(2),String(t.days),t.hours.toFixed(1),t.night.toFixed(1),String(t.voyages)]]),
+      table(['Total NM','Of which by GPS','Sailing days','Hours at sea','Night hours','Logbook entries'],[[t.total.toFixed(2),t.recorded.toFixed(2),String(t.days),t.hours.toFixed(1),t.night.toFixed(1),String(t.voyages)]]),
       el('h2','Boats'),table(['Boat','Model','LOA','NM'],b.map(x=>[x.name,x.model,x.length?x.length+' m':'',x.miles.toFixed(2)])),
       el('h2','Mileage by trip'),(()=>{const box=el('div','');return Logbook.ymTable(box,DeckLog.progress(logRows(data.legs))).rows.length?box:el('p','No trips yet.')})(),
       el('h2','Yachtmaster Offshore · Sail, personal targets'),table(['Target','Confirmed','Goal'],DeckLog.goals.map(([n,k,m])=>[n,String(Number(progress[k].toFixed(2))),String(m)])),
-      el('h2','Logbook'),table(['Date','Voyage','Boat','From – to','Role','Skipper / instructor','GPS NM','Confirmed NM','Status'],rows.map(l=>[l.date,[l.adventure?.name,l.title].filter(Boolean).join(' · '),l.boat,[l.from,l.to].filter(Boolean).join(' – '),l.role,[l.role==='Skipper'?'Self':'',...l.crew.filter(p=>['Skipper','Instructor'].includes(p.role)).map(p=>p.name+' ('+p.role+')')].filter(Boolean).join(', '),l.past||l.manual?'':l.distance.toFixed(2),l.log?l.confirmed.toFixed(2):'',only(l)?status(l)+' · '+l.row.miles+' NM logged':status(l)])),
+      el('h2','Logbook'),table(['Date','Trip','Boat','From – to','Role','Skipper / instructor','GPS NM','Confirmed NM','Status'],rows.map(l=>[l.date,[l.adventure?.name,l.title].filter(Boolean).join(' · '),l.boat,[l.from,l.to].filter(Boolean).join(' – '),l.role,[l.role==='Skipper'?'Self':'',...l.crew.filter(p=>['Skipper','Instructor'].includes(p.role)).map(p=>p.name+' ('+p.role+')')].filter(Boolean).join(', '),l.past||l.manual?'':l.distance.toFixed(2),l.log?l.confirmed.toFixed(2):'',only(l)?status(l)+' · '+l.row.miles+' NM logged':status(l)])),
       el('p','Self-declared record from Deckfin. Confirmed figures were reviewed by the holder. GPS figures are automatic estimates and may include motoring. Each hour counts once.'));
   }
   async function load(){const next=await api('passport');data??=next;return data}
@@ -279,7 +279,7 @@ const Passport=(()=>{
     $('replayView').hidden=views.hidden=true;$('passport').hidden=false;
     $('passportPage').hidden=page!=='passport';$('logbookPage').hidden=page!=='logbook';Shell.sync();
     if(data)redraw();
-    const id=++turn;$('passportMsg').textContent=data?'':'Reading your voyages…';
+    const id=++turn;$('passportMsg').textContent=data?'':'Reading your trips…';
     const next=await api('passport');
     if(id!==turn)return;
     data=next;$('passportMsg').textContent='';$('printCv').disabled=$('logCsv').disabled=false;redraw();
@@ -299,7 +299,7 @@ const Passport=(()=>{
     b.disabled=true;
     try{
       data=await api('passport');const mine=data.legs.find(l=>l.leg===leg.leg);
-      if(!mine)throw Error('This voyage has no GPS recording to log.');
+      if(!mine)throw Error('This leg has no GPS track to log.');
       openClaim(mine);
     }finally{b.disabled=false;offer()}
   }
@@ -347,14 +347,14 @@ const Passport=(()=>{
     const f=$('pastForm').elements,on=!!f.passageOnly?.checked;
     if(!$('onlyHint'))return;
     $('onlyHint').hidden=!on;
-    $('pastTitle').textContent=on?'Passage only':pasting?'Edit past voyage':'Past voyage';
+    $('pastTitle').textContent=on?'Passage only':pasting?'Edit past trip':'Past trip';
     for(const k of ['days','night']){f[k].parentElement.hidden=on;f[k].disabled=on}
     f.miles.required=!on;
-    $('pastForm').querySelector('.primary').textContent=on?'Save passage':'Save voyage';
+    $('pastForm').querySelector('.primary').textContent=on?'Save passage':'Save trip';
   }
   function openPast(l=null,page=null,passage=false){
     pasting=l;const f=$('pastForm').elements,r=l?.row||{role:'Crew',days:1,miles:'',planned:'',night:'',page};
-    $('pastForm').reset();$('pastMsg').textContent='';$('pastTitle').textContent=l?'Edit past voyage':'Past voyage';$('nextPast').hidden=!!l;
+    $('pastForm').reset();$('pastMsg').textContent='';$('pastTitle').textContent=l?'Edit past trip':'Past trip';$('nextPast').hidden=!!l;
     for(const k of ['start','end','boat','boatModel','boatLength','role','from','to','days','miles','planned','night','notes'])f.namedItem(k).value=r[k]||(k==='days'||k==='miles')&&r[k]===0?r[k]:r[k]||'';
     for(const k of ['tidal','small','overnight'])f[k].checked=!!r[k];
     if(f.passageOnly)f.passageOnly.checked=!!r.passageOnly||passage;
@@ -379,9 +379,9 @@ const Passport=(()=>{
     }
     if(row.end<row.start)throw Error('End date must be on or after the start.');
     const twin=await savePast([{id:pasting?.leg||null,version:pasting?.version||0,row}]);
-    if(twin)throw Error('This voyage is already in your logbook.');
-    if(data.updated)throw Error('This voyage is already in your logbook.');
-    $('pastStatus').textContent=row.passageOnly?'Passage saved without adding mileage.':'Past voyage saved.';
+    if(twin)throw Error('This trip is already in your logbook.');
+    if(data.updated)throw Error('This trip is already in your logbook.');
+    $('pastStatus').textContent=row.passageOnly?'Passage saved without adding mileage.':'Past trip saved.';
     if(again){const {boat,boatModel,boatLength,small}=row;openPast(null,pastPage,row.passageOnly);for(const [k,v] of Object.entries({boat,boatModel,boatLength}))f.namedItem(k).value=v||'';f.small.checked=small;DeckLog.lengthControl(f)}
     else $('pastDialog').close();
   }
@@ -394,12 +394,12 @@ const Passport=(()=>{
       let text;
       try{text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())}catch{throw Error('This file is not UTF-8, so accented names would be damaged. Save it as “CSV UTF-8”.')}
       const out=PastLog.read(text);csvRows=out.entries;
-      $('csvSummary').textContent=[out.entries.length+(out.entries.length===1?' voyage':' voyages')+' ready, '+out.entries.reduce((s,r)=>s+(r.passageOnly?0:r.miles),0).toFixed(1)+' NM.',out.errors.length?out.errors.length+' rows need attention and will be left out.':'',out.noDays?out.noDays+' have no sea days.':'',out.noMiles?out.noMiles+' have no miles.':'',out.named?out.named+' name the people aboard.':'',out.ignored.length?'Columns not used: '+out.ignored.join(', ')+'.':''].filter(Boolean).join(' ');
+      $('csvSummary').textContent=[out.entries.length+(out.entries.length===1?' trip':' trips')+' ready, '+out.entries.reduce((s,r)=>s+(r.passageOnly?0:r.miles),0).toFixed(1)+' NM.',out.errors.length?out.errors.length+' rows need attention and will be left out.':'',out.noDays?out.noDays+' have no sea days.':'',out.noMiles?out.noMiles+' have no miles.':'',out.named?out.named+' name the people aboard.':'',out.ignored.length?'Columns not used: '+out.ignored.join(', ')+'.':''].filter(Boolean).join(' ');
       const missing=out.entries.filter(r=>!r.passageOnly&&r.tidal&&!r.small&&!r.boatLength);
       if(missing.length)$('csvSummary').textContent+=' '+missing.reduce((n,r)=>n+r.miles,0).toFixed(2)+' tidal NM need boat length or confirmation under 24 m. You can edit these after import.';
       $('csvErrors').replaceChildren(...out.errors.slice(0,20).map(t=>el('li',t)));
       const t=el('table',''),line=(cells,tag)=>{const r=el('tr','');r.append(...cells.map(c=>el(tag,String(c))));return r};
-      t.append(line(['Dates','Boat','Voyage','Role','Days','NM'],'th'),...out.entries.slice(0,8).map(r=>line([r.start===r.end?r.start:r.start+' – '+r.end,r.boat,[r.from,r.to].filter(Boolean).join(' – '),r.role,r.passageOnly?'—':r.days,r.passageOnly?r.miles+' · passage only':r.miles],'td')));
+      t.append(line(['Dates','Boat','Route','Role','Days','NM'],'th'),...out.entries.slice(0,8).map(r=>line([r.start===r.end?r.start:r.start+' – '+r.end,r.boat,[r.from,r.to].filter(Boolean).join(' – '),r.role,r.passageOnly?'—':r.days,r.passageOnly?r.miles+' · passage only':r.miles],'td')));
       $('csvPreview').append(t);$('csvImport').disabled=!csvRows.length;$('csvImport').textContent='Import '+csvRows.length;
     }catch(err){$('csvSummary').textContent=err.message}
   }
@@ -407,7 +407,7 @@ const Passport=(()=>{
     $('csvImport').disabled=true;
     try{
       const all=csvRows.length;data=await api('experience-save',{account:user.email,entries:csvRows.map(row=>({id:null,version:0,row})),fill:true});redraw();const skipped=data.skipped;
-      $('pastStatus').textContent=all-skipped-data.updated+' past voyages imported.'+(data.updated?' People added to '+data.updated+' already there.':'')+(skipped?' '+skipped+' were already there.':'');csvRows=[];$('csvDialog').close();
+      $('pastStatus').textContent=all-skipped-data.updated+' past trips imported.'+(data.updated?' People added to '+data.updated+' already there.':'')+(skipped?' '+skipped+' were already there.':'');csvRows=[];$('csvDialog').close();
     }catch(err){$('csvSummary').textContent=err.message;$('csvImport').disabled=false}
   }
   async function addPages(e){
@@ -440,14 +440,14 @@ const Passport=(()=>{
     $('pastForm').onsubmit=e=>{const again=e.submitter===$('nextPast');return guarded($('pastForm'),$('pastMsg'),f=>submitPast(f,again))(e)};
     $('importPast').onclick=()=>{csvRows=[];$('csvSummary').textContent='';$('csvErrors').replaceChildren();$('csvPreview').replaceChildren();$('csvImport').disabled=true;$('csvImport').textContent='Import';$('csvDialog').showModal()};
     $('csvFile').onchange=readCsv;$('csvImport').onclick=importCsv;$('cancelCsv').onclick=()=>$('csvDialog').close();
-    $('csvTemplate').onclick=()=>download('deckfin-past-voyages.csv','text/csv',PastLog.template);
+    $('csvTemplate').onclick=()=>download('deckfin-past-trips.csv','text/csv',PastLog.template);
     $('csvPrompt').onclick=async()=>{
       try{await navigator.clipboard.writeText(PastLog.prompt);$('csvSummary').textContent='Prompt copied. Paste it into your assistant together with the pages.'}
       catch{download('deckfin-logbook-prompt.txt','text/plain',PastLog.prompt)}
     };
     $('pageFiles').onchange=e=>addPages(e).catch(err=>{$('pastStatus').textContent=err.message});
     $('closePage').onclick=()=>$('pageDialog').close();$('pageEntry').onclick=()=>{$('pageDialog').close();openPast(null,pastPage)};
-    $('removePage').onclick=async()=>{if(!confirm('Remove this photo? Voyages you copied from it stay.'))return;try{await send('page-delete',{id:pastPage});$('pageDialog').close()}catch(err){$('pageMsg').textContent=err.message}};
+    $('removePage').onclick=async()=>{if(!confirm('Remove this photo? Trips you copied from it stay.'))return;try{await send('page-delete',{id:pastPage});$('pageDialog').close()}catch(err){$('pageMsg').textContent=err.message}};
     $('passportTab').onclick=()=>show().catch(err=>{$('passportMsg').textContent=err.message});
     $('renamePassport').onclick=()=>{$('nameForm').hidden=!$('nameForm').hidden;$('nameForm').elements.holder.value=data?.name||'';if(!$('nameForm').hidden)$('nameForm').elements.holder.focus()};
     $('nameForm').onsubmit=guarded($('nameForm'),$('passportMsg'),async f=>{await send('passport-name',{name:f.holder.value});$('nameForm').hidden=true});

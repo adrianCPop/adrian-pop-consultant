@@ -99,7 +99,7 @@ def save(app, c, u, data):
     if set(data) - {'account', 'entries', 'fill'} or not isinstance(data.get('fill', False), bool) or not isinstance(data['entries'], list) or not 1 <= len(data['entries']) <= 500:
         raise ValueError()
     if c.execute('SELECT count(*) FROM experience WHERE uid=?', (u['id'],)).fetchone()[0] + sum(isinstance(x, dict) and x.get('id') is None for x in data['entries']) > 5000:
-        raise Refused(409, 'Up to 5,000 past voyages fit in a logbook')
+        raise Refused(409, 'Up to 5,000 past trips fit in a logbook')
     skipped = updated = 0
     for item in data['entries']:
         if not isinstance(item, dict) or set(item) != {'id', 'version', 'row'}:
@@ -128,7 +128,7 @@ def save(app, c, u, data):
         if old['version'] != version:
             raise Refused(409, 'This entry changed. Reload before saving.')
         if twin and twin['id'] != item['id']:
-            raise Refused(409, 'Another entry already describes this voyage')
+            raise Refused(409, 'Another entry already describes this trip')
         c.execute('UPDATE experience SET digest=?,row=?,version=version+1 WHERE id=?', (same(row), json.dumps(row, allow_nan=False), item['id']))
     import passport
     return lambda: {**passport.view(c, u), 'skipped': skipped, 'updated': updated}
@@ -158,7 +158,7 @@ def into_adventure(app, c, u, data):
     if row.get('passageOnly') or row.get('included'):
         raise Refused(409, 'These miles are already part of a recorded trip')
     if not row['from'] or not row['to']:
-        raise Refused(409, 'Add where this voyage started and ended first')
+        raise Refused(409, 'Add where this trip started and ended first')
     leg = adventures.add_manual(c, u['id'], ident, {'date': row['start'], 'end': row['end'], 'from': row['from'], 'to': row['to'], 'miles': row['miles'], 'hours': None, 'night': row['night'] or None, 'note': ''})
     log = {k: row[k] for k in ('role', 'days', 'miles', 'planned', 'tidal', 'small', 'overnight')}
     c.execute('INSERT INTO passport_legs VALUES(?,?,1,?,NULL,?,1)', (u['id'], leg, json.dumps(log), json.dumps({'night': row['night'] or None, 'notes': '\n\n'.join(t for t in (row['notes'], 'Aboard: ' + ', '.join(f"{p['name']} ({p['role']})" for p in row['crew']) if row.get('crew') else '') if t)})))
@@ -184,7 +184,7 @@ def past(c, u, legs, person):
             any(first <= d <= last for d in days) and (abs(x['typed']['miles'] - row['miles']) <= .1 * row['miles'] or (x['from'].casefold(), x['to'].casefold()) == (row['from'].casefold(), row['to'].casefold())) for days, x in typed)
         counts = not row.get('passageOnly') and (row['separate'] or not clash)
         at = (first.toordinal() - 719163) * 86400000
-        result.append({'leg': x['id'], 'own': False, 'kept': False, 'past': True, 'manual': False, 'typed': None, 'title': ' – '.join(v for v in (row['from'], row['to']) if v) or row['boat'] or 'Past voyage', 'adventure': None, 'date': row['start'], 'endDate': row['end'],
+        result.append({'leg': x['id'], 'own': False, 'kept': False, 'past': True, 'manual': False, 'typed': None, 'title': ' – '.join(v for v in (row['from'], row['to']) if v) or row['boat'] or 'Past trip', 'adventure': None, 'date': row['start'], 'endDate': row['end'],
                        **{k: row[k] for k in ('boat', 'boatModel', 'boatLength', 'from', 'to', 'role')}, 'crew': [x for x in (person(p) for p in row.get('crew', [])) if x], 'aboard': True, 'version': x['version'], 'row': row, 'sameDays': clash,
                        'log': {k: row[k] for k in ('role', 'days', 'miles', 'planned', 'tidal', 'small', 'overnight')}, 'journal': None, 'start': at, 'end': at + (last - first).days * 86400000, 'gps': 0, 'gpsDays': 0, 'overlap': None, 'counts': counts,
                        'distance': 0, 'elapsed': 0, 'gpsNight': 0, 'nightMs': row['night'] * 3600000 if counts else 0, 'peak': None, 'days': {}, 'line': [], 'startAt': None, 'endAt': None, 'confirmed': row['miles'] if counts else 0})
@@ -210,7 +210,7 @@ def pages(c, u):
 def own_leg(c, u, leg):
     import passport
     if leg is not None and (not isinstance(leg, str) or leg not in {x[0] for x in passport.reach(c, u)}):
-        raise Refused(404, 'Voyage not found')
+        raise Refused(404, 'Leg not found')
     return leg
 
 

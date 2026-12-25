@@ -109,11 +109,7 @@ const Adventures=(()=>{
     card.append(band,details);
     if(!archive&&!viewing&&Planner.available()){
       const again=button('Plan another',()=>Planner.open(null,log));
-      const edit=button('Edit trip',async()=>{
-        const t=legs[0].trip;
-        await replay(t);
-        if(same(current,t))$('boatCrew').click();
-      });
+      const edit=button('Edit trip',()=>Planner.open(null,null,{id:group.id,name:group.name}));
       acts.set(group.id,{gpx:()=>importInto({id:group.id,name:group.name,row:log}),edit:()=>edit.onclick(),copy:()=>Planner.open(null,log)});
       const actions=el('div','','actions');
       const share=button('Invite crew',()=>Together.manage(group.id));
@@ -142,7 +138,7 @@ const Adventures=(()=>{
     if(other.length){
       const loose=el('details','','looseLegs');
       loose.open=!groups.size;
-      loose.append(el('summary','Individual voyages · '+other.length),...other.map(legButton));
+      loose.append(el('summary','Single sails · '+other.length),...other.map(legButton));
       target.append(loose);
     }
   }

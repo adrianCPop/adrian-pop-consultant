@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Deckfin Cloud · Voyage analysis</title><meta name="theme-color" media="(prefers-color-scheme: light)" content="#eaf1f4"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a1720"><link rel="stylesheet" href="cloud.css"><link rel="stylesheet" href="look.css"></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Deckfin Cloud · Sailing trips</title><meta name="theme-color" media="(prefers-color-scheme: light)" content="#eaf1f4"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a1720"><link rel="stylesheet" href="cloud.css"><link rel="stylesheet" href="look.css"></head><body>
 <header><a href="/deckfin/" class="brand"><svg width="32" height="27" viewBox="0 0 34 29" aria-hidden="true"><path fill="#ff854c" d="M1 22 17 2v17zm19-19 11 19-11-3zM0 24h34l-6 4H5z"/></svg>Deckfin <span>Cloud</span></a></header>
 <main><section id="auth" class="auth"><div id="doorArt" aria-hidden="true"></div><div class="doorBox"><div class="eyebrow" id="authEyebrow">Private workspace</div><h1 id="authTitle">Welcome aboard.</h1><p id="authCopy">Sign in to view your tracks, instrument readings and simulator.</p><form id="authForm"><label>Email<input id="email" type="email" autocomplete="email" required></label><label>Password<input id="password" type="password" autocomplete="current-password" minlength="12" maxlength="256" required></label><button id="showPassword" type="button" class="plain" aria-pressed="false">Show password</button><button class="primary" id="authButton">Sign in</button></form><button id="authSwitch" type="button" hidden></button><p id="authError" role="alert"></p><small>New accounts require an invitation.</small></div></section>
 <section id="dashboard" hidden>
@@ -53,7 +53,7 @@
     <div id="routeDraft" class="settle settleLine" hidden><span id="routeDraftText">The planned route has changes you did not save.</span><div class="actions"><button id="draftSave" type="button" class="primary">Save route</button><button id="draftDiscard" type="button">Discard</button></div></div>
     <div class="atlasGrid">
       <div id="atlasMap">
-        <canvas id="atlas" aria-label="Recorded routes, north up. Open the legs of a trip to replay a voyage."></canvas>
+        <canvas id="atlas" aria-label="Recorded routes, north up. Open the legs of a trip to replay one."></canvas>
         <div class="basemap" role="group" aria-label="Map layers"><label><input type="checkbox" id="atlasTiles"> Map tiles</label>
           <label title="Show seamarks. Shares the viewed area with OpenSeaMap. For review only."><input type="checkbox" id="atlasTilesMarine"> Marine</label><label title="Show depth lines and the sea floor. Shares the viewed area with EMODnet. Water shallower than 50 m is not marked. Not for navigation."><input type="checkbox" id="atlasTilesDepth"> Depth</label><span id="plannedKey" hidden><i></i> Planned</span></div>
         <div class="tools"><button id="atlasFit" type="button">Fit</button><button id="atlasPlus" type="button" aria-label="Zoom in">+</button><button id="atlasMinus" type="button" aria-label="Zoom out">−</button></div>
@@ -69,7 +69,7 @@
     <div id="overviewStats" class="summary"></div>
     <div id="tripAsk" class="actions" hidden><button id="tripBest" type="button" hidden></button><button id="askTrip" type="button">Ask AI about this trip</button></div>
     <section id="tripCompare" hidden><h3>How the legs compare</h3><ul></ul><p class="hint">Calculated from the GPS tracks, without AI.</p></section>
-      <div id="routes" aria-label="Sailing adventures"></div>
+      <div id="routes" aria-label="Sailing trips"></div>
     <section id="room" aria-label="Memories" hidden>
       <div class="roomTools"><h2>Memories</h2><div class="actions"><button id="newMemory" type="button" aria-expanded="false">+ Memory</button><label class="file" id="addPhotos">+ Photos<input id="photoFiles" type="file" accept="image/jpeg,image/png,image/webp" multiple></label></div></div>
       <form id="memoryForm">
@@ -99,7 +99,7 @@
         <p class="hint">Model forecast by <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>, up to 16 days ahead and less certain with every day. Before you sail, use an official marine forecast.</p></section>
       <p class="hint">Straight lines between points, for planning only. They do not know about land, depth, tide or weather. Plan and navigate with official charts.</p></div></section>
     <section id="prepareSection" aria-label="Prepare"><div id="prepareHub"></div></section>
-    <p class="hint mapNote">Map tiles share the viewed area with OpenStreetMap. Marine adds OpenSeaMap seamarks where available, for review only. Depth adds the sea floor and depth lines from EMODnet, mostly around Europe and only from 50 m down: shallow water is not marked. Never navigate by it.</p>
+    <details class="moreChoices explain mapNote"><summary>Never for navigation · what the map shares</summary><p class="hint">Map tiles share the viewed area with OpenStreetMap. Marine adds OpenSeaMap seamarks where available. Depth adds the sea floor and depth lines from EMODnet, mostly around Europe and only from 50 m down: shallow water is not marked. Never navigate by it.</p></details>
   </section>
   <section id="passport" aria-label="Logbook and passport" hidden>
     <p id="passportMsg" class="hint" role="status"></p>
@@ -109,7 +109,7 @@
       <p id="pastStatus" class="hint" role="status"></p>
       <details id="logbookReview" class="todo" open hidden><summary>Worth a look <span id="reviewCount" class="count"></span></summary><div id="reviewList"></div></details>
       <div id="history"></div>
-      <section id="pageSection" hidden><h3>Photos of logbook pages</h3><p class="hint">Private to you. Open one to copy its voyages.</p><div id="pageGrid"></div></section>
+      <section id="pageSection" hidden><h3>Photos of logbook pages</h3><p class="hint">Private to you. Open one to copy its trips.</p><div id="pageGrid"></div></section>
       <datalist id="knownPeople"></datalist>
     </div>
     <div id="passportPage" hidden>
@@ -118,36 +118,36 @@
       <details class="menu" id="passportMore"><summary class="round" aria-label="More" title="More" data-icon="dots"></summary><div><button id="renamePassport">Name on my CV</button><button id="printCv" disabled>Sailing CV as PDF</button><button id="logCsv" disabled>Logbook as CSV</button></div></details>
     </div>
     <form id="nameForm" hidden><input name="holder" maxlength="100" aria-label="Name on my CV" autocomplete="name"><button>Save</button></form>
-    <div id="passportWorld"><canvas id="passportMap" aria-label="Map of all your voyages, north up"></canvas>
+    <div id="passportWorld"><canvas id="passportMap" aria-label="Map of everywhere you sailed, north up"></canvas>
       <div class="basemap" role="group" aria-label="Map layers"><label><input type="checkbox" id="passportTiles"> Map tiles</label>
           <label title="Show seamarks. Shares the viewed area with OpenSeaMap. For review only."><input type="checkbox" id="passportTilesMarine"> Marine</label><label title="Show depth lines and the sea floor. Shares the viewed area with EMODnet. Water shallower than 50 m is not marked. Not for navigation."><input type="checkbox" id="passportTilesDepth"> Depth</label></div>
       <div class="tools"><button id="worldFit">Fit</button><button id="worldIn" aria-label="Zoom in">+</button><button id="worldOut" aria-label="Zoom out">−</button></div>
       <span id="passportCredit"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a><span id="passportTilesSource" hidden> · <a href="https://openseamap.org/en/imprint" target="_blank" rel="noopener">OpenSeaMap</a> <a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC BY-SA 2.0</a></span><span id="passportTilesDepthSource" hidden> · Depths in metres: <a href="https://emodnet.ec.europa.eu/en/bathymetry" target="_blank" rel="noopener">EMODnet Bathymetry</a> <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, not for navigation</span></span></div>
     <div id="stamps" tabindex="0" role="group" aria-label="Stamps of your trips"></div>
-    <section id="yachtmaster"><h3>Yachtmaster Offshore</h3><p class="hint">Personal targets. They count only voyages you confirmed in the past 10 years.</p><div id="passportGoals"></div><p class="hint" id="passportTides"></p>
+    <section id="yachtmaster"><h3>Yachtmaster Offshore</h3><p class="hint">Personal targets. They count only what you confirmed in the past 10 years.</p><div id="passportGoals"></div><p class="hint" id="passportTides"></p>
       <button id="confirmLengths" hidden>Confirm boats under 24 m</button>
       <details class="passageSummary"><summary>Every trip, as the RYA asks for it</summary><p class="hint">All trips in your Logbook, also those the targets above do not count.</p><div id="ymMileage"></div></details>
       <details class="passageSummary"><summary id="longPassages"></summary><div id="passageReview"></div>
         <p class="hint">Logged distance is separate from the shortest navigable route used for RYA planning. Only planned distances over 60 NM advance the target above.</p>
-      </details><p class="hint">Overlapping voyages count once. Tidal waters are marked by you. A known boat length takes precedence over the checkbox. Check your eligibility against the RYA requirements.</p></section>
+      </details><p class="hint">Days that two entries share count once. Tidal waters are marked by you. A known boat length takes precedence over the checkbox. Check your eligibility against the RYA requirements.</p></section>
     <div class="passportGrid">
       <section><h3>Records</h3><div id="recordList" class="tiles"></div></section>
       <section><h3>Sailed together</h3><div id="mates"></div></section>
       <section><h3>Boats</h3><div id="fleet"></div></section>
-      <section><h3>Ports and places</h3><div id="visited"></div><div id="placeList"></div><p class="hint">Places are where voyages start and end. Name each one once.</p></section>
+      <section><h3>Ports and places</h3><div id="visited"></div><div id="placeList"></div><p class="hint">Places are where legs start and end. Name each one once.</p></section>
     </div>
     </div>
   </section>
   <div class="workspace" id="replayView">
     <aside>
-      <div class="sidehead"><h2>Voyages <span id="count"></span></h2></div>
+      <div class="sidehead"><h2>Legs <span id="count"></span></h2></div>
       <div id="trips"></div>
       <p class="hint" id="importHint">Import syncs the GPS track to your account. Review locally opens the full Black Box file on this device.</p>
     </aside>
     <article>
       <div class="scene">
         <div id="map">
-          <canvas id="canvas" aria-label="Voyage map"></canvas>
+          <canvas id="canvas" aria-label="Map of this leg"></canvas>
           <div class="basemap" role="group" aria-label="Map layers"><label><input type="checkbox" id="tiles"> Map tiles</label>
           <label title="Show seamarks. Shares the viewed area with OpenSeaMap. For review only."><input type="checkbox" id="tilesMarine"> Marine</label><label title="Show depth lines and the sea floor. Shares the viewed area with EMODnet. Water shallower than 50 m is not marked. Not for navigation."><input type="checkbox" id="tilesDepth"> Depth</label><div class="switch" role="group" aria-label="Colour of the track"><button id="progressMode" aria-pressed="true">Progress</button><button id="speedMode" aria-pressed="false">Speed</button></div></div>
           <div class="tools"><button id="fit">Fit</button><button id="plus" aria-label="Zoom in">+</button><button id="minus" aria-label="Zoom out">−</button></div>
@@ -164,16 +164,16 @@
         </div>
       </div>
       <div class="titleRow">
-        <div><h2 id="tripTitle">Choose a voyage</h2><p id="source"></p><p class="hint" id="aboard" hidden></p></div>
-        <div class="actions"><details class="menu" id="legMore"><summary class="round" aria-label="More" title="More" data-icon="dots"></summary><div><div class="legPick"><label class="mobileList">Another voyage<select id="choose"></select></label><button id="refresh" aria-label="Check for new voyages" title="Check for new voyages" data-icon="refresh"></button></div><button id="latest">Go to the latest position</button><button id="boatCrew" disabled>Edit boat, crew and trip</button><button id="passageCard" disabled>Save as picture</button><button id="gpx" disabled>Export GPX</button><button id="csv" disabled>Export CSV</button><button id="backupLog">Export details as JSON</button><label class="file">Restore details from JSON<input id="restoreLog" type="file" accept=".json,application/json"></label></div></details></div>
+        <div><h2 id="tripTitle">Choose a leg</h2><p id="source"></p><p class="hint" id="aboard" hidden></p></div>
+        <div class="actions"><details class="menu" id="legMore"><summary class="round" aria-label="More" title="More" data-icon="dots"></summary><div><div class="legPick"><label class="mobileList">Another leg<select id="choose"></select></label><button id="refresh" aria-label="Check for new tracks" title="Check for new tracks" data-icon="refresh"></button></div><button id="latest">Go to the latest position</button><button id="boatCrew" disabled>Edit boat, crew and trip</button><button id="passageCard" disabled>Save as picture</button><button id="gpx" disabled>Export GPX</button><button id="csv" disabled>Export CSV</button><button id="backupLog">Export details as JSON</button><label class="file">Restore details from JSON<input id="restoreLog" type="file" accept=".json,application/json"></label></div></details></div>
       </div>
       <div id="legChips" class="chipRow" role="group" aria-label="Legs of this trip" hidden></div>
+      <div id="player" hidden>
+        <div id="legTabs" class="switch" aria-label="Parts of this leg"><button data-leg="analysis" aria-pressed="true">Analysis</button><button data-leg="charts" aria-pressed="false">Charts</button><button data-leg="moments" aria-pressed="false">Moments</button><button data-leg="details" aria-pressed="false">Details</button></div>
+      </div>
       <button id="myLog" class="primary" hidden>Add to my logbook</button>
       <p id="scope" class="hint"></p>
       <div class="summary" id="totals"></div>
-      <div id="player" hidden>
-        <div id="legTabs" class="switch" aria-label="Parts of this voyage"><button data-leg="analysis" aria-pressed="true">Analysis</button><button data-leg="charts" aria-pressed="false">Charts</button><button data-leg="moments" aria-pressed="false">Moments</button><button data-leg="details" aria-pressed="false">Details</button></div>
-      </div>
         <div class="snapshot"><div class="eyebrow">At cursor <span id="lightState"></span></div><div id="timestamp">—</div>
         <div class="navigation">
           <svg id="compass" viewBox="-70 -70 140 140" role="img" aria-label="Compass">
@@ -231,7 +231,7 @@
           <div class="switch" id="passageTabs">
             <button data-panel="timeline" aria-pressed="true">Manoeuvres</button>
             <button data-panel="performance" aria-pressed="false">Polar &amp; sea</button>
-            <button data-panel="seaLog" aria-pressed="false">Voyage details</button>
+            <button data-panel="seaLog" aria-pressed="false">Leg details</button>
             <button data-panel="pastWeather" aria-pressed="false">Weather</button>
           </div>
           <section id="timeline">
@@ -239,7 +239,7 @@
             <div class="sidehead"><p class="hint">Select a detected event to inspect the track. Times are UTC.</p><select id="filterEvents" aria-label="Show events"><option value="all">All events</option><option value="turn">Turns</option><option value="stop">Stops</option><option value="wind">Possible tacks &amp; gybes</option></select></div>
             <label class="windPick">Wind came from <select id="windFrom"></select></label><p id="windNote" class="hint" role="status"></p>
             <div id="eventList"></div>
-            <p class="hint">Turns compare moving course before and after a change of at least 35°. Stops are intervals below 0.5 kn for over 3 min. A GPS track does not hold the wind: choose where it came from to tell tacks from gybes. The estimate under Weather is one of the answers. A real wind sensor always comes first.</p>
+            <details class="moreChoices explain"><summary>How turns and stops are found</summary><p class="hint">Turns compare moving course before and after a change of at least 35°. Stops are intervals below 0.5 kn for over 3 min. A GPS track does not hold the wind: choose where it came from to tell tacks from gybes. The estimate under Weather is one of the answers. A real wind sensor always comes first.</p></details>
           </section>
           <section id="performance" hidden>
             <div class="summary" id="seaStats"></div><p id="waveNote" class="hint"></p>
@@ -248,31 +248,31 @@
             <p class="hint">Wave height and period are medians of recorded estimates. Current is the GPS velocity minus the water velocity along the bow. Leeway and sensor errors affect this estimate.</p>
           </section>
           <section id="seaLog" hidden>
-            <div class="sidehead"><h3>Details of this voyage</h3><div class="actions"><button id="syncLog" hidden>Sync local entries</button><button id="editLog" type="button">Edit</button></div></div>
+            <div class="sidehead"><h3>Details of this leg</h3><div class="actions"><button id="syncLog" hidden>Sync local entries</button><button id="editLog" type="button">Edit</button></div></div>
             <div id="logView"></div>
             <p class="hint" id="logScope">Offline entries stay in this browser. Export a copy for safekeeping.</p>
             <form id="logForm">
               <details id="tripEditor" class="wide crewBox" hidden>
-                <summary>Group voyages into a sailing trip <span id="legCount"></span></summary>
+                <summary>Group legs into a trip <span id="legCount"></span></summary>
                 <p class="hint">Set the boat and crew once for all selected legs. Each keeps its own track, dates, notes and logged miles.</p>
                 <label>Trip name<input id="tripName" maxlength="100" placeholder="Canary Islands · December"></label>
                 <div id="tripLegs"></div>
                 <p class="hint" id="tripHelp"></p>
               </details>
-              <select id="reuseBoat" class="wide" hidden aria-label="Reuse boat and crew from a saved voyage"></select>
+              <select id="reuseBoat" class="wide" hidden aria-label="Reuse boat and crew from another leg"></select>
               <label>Boat name<input name="boat" maxlength="100" required list="myBoats"></label>
               <datalist id="myBoats"></datalist>
               <label>Make and model<input name="boatModel" maxlength="100" placeholder="Bavaria C42"></label>
               <label>Length overall (m)<input name="boatLength" type="number" step=".01" min="0" max="200"></label>
               <label>Registration<input name="registration" maxlength="100"></label>
               <div class="wide crewBox">
-                <div class="sidehead"><h3>Crew on this voyage</h3><button type="button" id="addCrew">+ Add crew</button></div>
+                <div class="sidehead"><h3>Crew aboard</h3><button type="button" id="addCrew">+ Add crew</button></div>
                 <div class="actions" id="invitePicker" hidden>
                   <select id="invitedCrew" aria-label="Add someone already invited"></select>
                   <button type="button" id="refreshCrew">Refresh status</button>
                 </div>
                 <div id="crewRows"></div>
-                <p class="hint" id="crewHint">Save the entry to keep the crew, even before invitations are accepted. Inviting someone does not share your account.</p>
+                <p class="hint" id="crewHint">Save to keep the crew, even before invitations are accepted. Inviting someone does not share your account.</p>
               </div>
               <label>My role<select name="role"><option>Crew</option><option>Watch leader</option><option>Skipper</option></select></label>
               <label>Departure<input name="from" maxlength="100"></label>
@@ -291,12 +291,12 @@
               <label><input name="small" type="checkbox"> Under 24 m LOA</label>
               <label><input name="overnight" type="checkbox"> Overnight passage</label>
               <label><input name="confirmed" type="checkbox"> Count for Yachtmaster Sail</label>
-              <button class="primary" type="submit">Save entry</button>
+              <button class="primary" type="submit">Save details</button>
             </form>
             <p id="logMsg" class="hint" role="status"></p>
             <div id="localGoals"><h3>Yachtmaster Offshore · Sail</h3>
             <div id="progressLog"></div><p class="hint" id="logTides"></p>
-            <p class="hint">Recorded log entries only, before overlap checks. See Passport for personal totals including past voyages and shared trips. Verify sea days, tidal experience, vessel and passage eligibility against the <a href="https://www.rya.org.uk/training/certificates-of-competence/yachtmaster-offshore-exam/" target="_blank" rel="noopener noreferrer">RYA requirements</a>. GPS track length and night hours alone do not qualify a passage.</p>
+            <p class="hint">Recorded log entries only, before overlap checks. See Passport for personal totals including past trips and shared trips. Verify sea days, tidal experience, vessel and passage eligibility against the <a href="https://www.rya.org.uk/training/certificates-of-competence/yachtmaster-offshore-exam/" target="_blank" rel="noopener noreferrer">RYA requirements</a>. GPS track length and night hours alone do not qualify a passage.</p>
             <div id="logList"></div></div>
           </section>
           <section id="pastWeather" hidden>
@@ -316,7 +316,7 @@
         <section id="instruments"><div class="sidehead"><h3>Instruments</h3><span class="hint" id="coverage"></span></div><div id="sensors"></div></section>
         <details id="details" hidden><summary>Black Box events &amp; targets at cursor</summary><pre id="frame"></pre></details>
       </section>
-      <p class="hint">For review only. Enabling map tiles shares the viewed map area with OpenStreetMap and, if they are on, with OpenSeaMap (Marine) and EMODnet (Depth). Depth lines start at 50 m, so shallow water is not marked. Never navigate by them.</p>
+      <details class="moreChoices explain"><summary>Never for navigation · what the map shares</summary><p class="hint">Map tiles share the viewed area with OpenStreetMap and, if they are on, with OpenSeaMap (Marine) and EMODnet (Depth). Depth lines start at 50 m, so shallow water is not marked. Never navigate by them.</p></details>
     </article>
   </div>
 <section id="settingsPage" aria-labelledby="settingsTitle" hidden>
@@ -339,7 +339,7 @@
     <div class="actions"><button class="primary">Change password</button><button id="signOutOthers" type="button">Sign out other devices</button></div></form>
   <p id="passwordNote" class="hint" role="status">At least 12 characters. Both actions sign out every other phone and computer.</p></details>
 <details class="settings"><summary>Devices on board</summary><p id="deviceHint">Create a device token for CAN Node or Pocket. Store it securely; it is displayed only once.</p><form id="deviceForm"><label>Device name<input id="deviceName" required maxlength="80"></label><button>Create device token</button></form><pre id="deviceToken"></pre><div id="devices"></div></details>
-<details id="admin" class="settings" hidden><summary>Administration and invitations</summary><p>One-use invitations expire in 24 hours. New accounts start private. After your friend registers, refresh Members and verify their email with them before sharing. Viewers can read and export all your current and future voyages and private notes, and see device status. They cannot edit your data or manage accounts. Revoking access cannot recall downloads.</p><label>Crew name (optional) <input id="inviteName" maxlength="100" placeholder="Name on the crew list"></label> <button id="invite" class="primary">Create invitation link</button><div id="inviteLink"></div><div class="sidehead"><h3>Members</h3><button id="reloadMembers">Refresh members</button></div><div id="members"></div><h3>Invitations</h3><div id="invites"></div></details>
+<details id="admin" class="settings" hidden><summary>Administration and invitations</summary><p>One-use invitations expire in 24 hours. New accounts start private. After your friend registers, refresh Members and verify their email with them before sharing. Viewers can read and export all your current and future trips and private notes, and see device status. They cannot edit your data or manage accounts. Revoking access cannot recall downloads.</p><label>Crew name (optional) <input id="inviteName" maxlength="100" placeholder="Name on the crew list"></label> <button id="invite" class="primary">Create invitation link</button><div id="inviteLink"></div><div class="sidehead"><h3>Members</h3><button id="reloadMembers">Refresh members</button></div><div id="members"></div><h3>Invitations</h3><div id="invites"></div></details>
 <nav id="nav" hidden><a href="/deckfin/simulator.html">AIS lab <small>Practise with simulated traffic</small></a><a href="/deckfin/voyage.html">Black Box <small>Open a recorder file</small></a><button id="logout">Sign out</button></nav>
 </section>
 </section></main>
@@ -356,7 +356,7 @@
     <button class="choice" id="addPassage" type="button" data-to="logbook"><strong>A long passage inside a trip</strong><small>For the Yachtmaster passages. Miles are not counted twice</small></button>
     <label class="choice tripsOnly"><strong>A Black Box recording</strong><small>JSON file with every sensor</small><input id="import" type="file" accept=".json,application/json"></label>
     <label class="choice tripsOnly"><strong>Look at a recording without uploading</strong><small>Stays on this device</small><input id="review" type="file" accept=".json,application/json"></label>
-    <button class="choice tripsOnly" id="demo" type="button"><strong>A sample voyage</strong><small>To try things out</small></button>
+    <button class="choice tripsOnly" id="demo" type="button"><strong>A sample track</strong><small>To try things out</small></button>
   </div></details>
 </dialog>
 <input id="gpxLeg" type="file" accept=".gpx,application/gpx+xml" hidden>
@@ -376,8 +376,8 @@
       <div class="actions"><button id="planAdd" type="button">+ Add crew</button><select id="planInvited" aria-label="Choose an invited crew member" hidden></select></div>
       <div id="planCrew"></div>
     </div>
-    <details class="full" id="planAttach"><summary>Attach recorded voyages <span id="planCount"></span></summary>
-      <p class="hint">Only ungrouped GPX and device tracks are available. Import a GPX from the dashboard after saving your plan.</p>
+    <details class="full" id="planAttach"><summary>Add recorded legs <span id="planCount"></span></summary>
+      <p class="hint">Only GPS tracks that are not in a trip yet are listed. A GPX file can be added after saving the plan.</p>
       <div id="planTracks"></div>
     </details>
     <div class="full planFooter">
@@ -387,7 +387,7 @@
   </form>
 </dialog>
 <dialog id="manualDialog" class="sheet" aria-labelledby="manualTitle">
-  <form id="manualForm"><div class="full"><div class="eyebrow">From the logbook</div><h2 id="manualTitle">Leg without GPS</h2><p class="hint">For a passage nobody recorded. It gets no track and no speed, and its miles are shown apart from GPS miles.</p></div>
+  <form id="manualForm"><div class="full"><div class="eyebrow">From the logbook</div><h2 id="manualTitle">Leg without GPS</h2><p class="hint">For a leg nobody recorded. It gets no track and no speed, and its miles are shown apart from GPS miles.</p></div>
     <label>From<input name="from" maxlength="100" required placeholder="Masca"></label><label>To<input name="to" maxlength="100" required placeholder="Las Galletas"></label>
     <label>Date<input name="date" type="date" required></label><label>End date<input name="end" type="date"></label>
     <label>Logged NM<input name="miles" type="number" step="any" min="0" max="50000" required></label><label>Hours under way<input name="hours" type="number" step="any" min="0" max="8784" placeholder="If known"></label>
@@ -409,8 +409,8 @@
 </dialog>
 <dialog id="pastDialog" class="sheet" aria-labelledby="pastTitle">
   <div id="pastPage" hidden><img alt="Logbook page"></div>
-  <form id="pastForm"><div class="full"><div class="eyebrow">Past experience</div><h2 id="pastTitle">Past voyage</h2></div>
-    <label class="check full"><input name="passageOnly" type="checkbox"> Passage only · miles already in a voyage</label>
+  <form id="pastForm"><div class="full"><div class="eyebrow">Past experience</div><h2 id="pastTitle">Past trip</h2></div>
+    <label class="check full"><input name="passageOnly" type="checkbox"> Passage only · miles already in a trip</label>
     <p id="onlyHint" class="hint full" hidden>Counts as a separate passage. Adds no miles, days or night hours. Enter logged distance and, if known, planned distance.</p>
     <label>Start date<input name="start" type="date" required></label><label>End date<input name="end" type="date" required></label>
     <label>Boat<input name="boat" maxlength="100"></label><label>Make and model<input name="boatModel" maxlength="100"></label>
@@ -422,7 +422,7 @@
     <label class="full">Private notes<textarea name="notes" rows="2" maxlength="1500"></textarea></label>
     <div class="full aboardEdit"><div class="sidehead"><h3>People aboard</h3><button type="button" id="pastPerson">+ Add person</button></div><div id="pastCrew"></div></div>
     <p id="pastMsg" class="full" role="alert"></p>
-    <div class="actions full"><button class="primary">Save voyage</button><button id="nextPast" type="submit">Save and add another</button><button id="cancelPast" type="button">Cancel</button></div></form>
+    <div class="actions full"><button class="primary">Save trip</button><button id="nextPast" type="submit">Save and add another</button><button id="cancelPast" type="button">Cancel</button></div></form>
 </dialog>
 <section id="cinema" role="dialog" aria-modal="true" aria-labelledby="cinemaTitle" hidden>
   <canvas id="cinemaMap" aria-label="Animated replay of the trip"></canvas>
@@ -481,7 +481,7 @@
   <form id="peopleForm"><div class="full"><div class="eyebrow">People aboard</div><h2 id="peopleTitle"></h2><p id="peopleWhen" class="hint"></p></div>
     <div id="peopleRows" class="full"></div><div class="full"><button type="button" id="addPerson">+ Add person</button></div>
     <div id="peopleKnown" class="full chips" aria-label="People you sailed with before"></div>
-    <p class="hint full">Only you see these names. Your own role is set in the voyage itself.</p><p id="peopleMsg" class="full" role="alert"></p>
+    <p class="hint full">Only you see these names. Your own role is set in the trip itself.</p><p id="peopleMsg" class="full" role="alert"></p>
     <div class="actions full"><button class="primary">Save</button><button id="nextPeople" type="submit">Save and next trip</button><button id="cancelPeople" type="button">Cancel</button></div></form>
 </dialog>
 <dialog id="csvDialog" class="sheet" aria-labelledby="csvTitle"><h2 id="csvTitle">Import past experience</h2>
@@ -491,11 +491,11 @@
   <p id="csvSummary" role="status"></p><ul id="csvErrors"></ul><div id="csvPreview"></div>
   <div class="actions"><button id="csvImport" class="primary" type="button" disabled>Import</button><button id="cancelCsv" type="button">Close</button></div>
 </dialog>
-<dialog id="pageDialog" class="sheet wide" aria-label="Logbook page"><img id="pageImage" alt="Logbook page"><div class="actions"><button id="pageEntry" class="primary" type="button">Add a voyage from this page</button><button id="removePage" type="button">Remove photo</button><button id="closePage" type="button">Close</button></div><p id="pageMsg" role="alert"></p></dialog>
+<dialog id="pageDialog" class="sheet wide" aria-label="Logbook page"><img id="pageImage" alt="Logbook page"><div class="actions"><button id="pageEntry" class="primary" type="button">Add a trip from this page</button><button id="removePage" type="button">Remove photo</button><button id="closePage" type="button">Close</button></div><p id="pageMsg" role="alert"></p></dialog>
 <dialog id="claimDialog" class="sheet" aria-labelledby="claimTitle">
   <form id="claimForm">
     <div class="full"><div class="eyebrow">My logbook</div><h2 id="claimTitle"></h2></div>
-    <p id="claimOwn" class="hint full" hidden>Boat, role, days and miles of your own voyages are in Logbook.</p>
+    <p id="claimOwn" class="hint full" hidden>Boat, role, days and miles of your own trips are in Logbook.</p>
     <fieldset id="claimLog" class="full"><label>My role<select name="role"><option>Crew</option><option>Watch leader</option><option>Skipper</option></select></label>
     <label>Sea days<input name="days" type="number" step="1" min="0" max="366" required></label>
     <label>Logged NM<input name="miles" type="number" step=".01" min="0" max="50000" required></label>
@@ -503,8 +503,8 @@
     <label class="check"><input name="tidal" type="checkbox"> Tidal waters</label><label class="check"><input name="small" type="checkbox"> Under 24 m LOA</label><label class="check"><input name="overnight" type="checkbox"> Overnight passage</label></fieldset>
     <label class="full">Night hours <small id="nightHint"></small><input name="night" type="number" step="any" min="0" max="8784"></label>
     <label class="full">My reflections<textarea name="notes" rows="4" maxlength="4000" placeholder="What I learned, what I want to practise next"></textarea></label>
-    <p class="hint full">Private to you. The skipper, the crew and account viewers cannot see any of this. The entry links to the shared voyage and stays with you if it is no longer shared.</p>
-    <p id="claimOverlap" class="hint full" hidden>Enter the whole voyage. Hours that another recording already covers are not counted twice.</p>
+    <p class="hint full">Private to you. The skipper, the crew and account viewers cannot see any of this. The entry links to the shared leg and stays with you if it is no longer shared.</p>
+    <p id="claimOverlap" class="hint full" hidden>Enter the whole leg. Hours that another recording already covers are not counted twice.</p>
     <p id="claimMsg" class="full" role="alert"></p>
     <div class="actions full"><button class="primary" id="saveClaim">Save to my logbook</button><button id="unclaim" type="button">Back to estimate</button><button id="cancelClaim" type="button">Cancel</button></div>
   </form>
@@ -563,7 +563,7 @@
     <label id="relinkLabel" class="check" hidden><input name="relink" type="checkbox"> Wrong account? Send a new link instead</label>
     <button id="sendAccess" class="primary">Create invitation link</button>
   </form>
-  <p class="hint" id="accessNote">They see this trip only: its routes, crew names, crew moments and memories. Your log notes, other voyages, plans and devices stay private.</p>
+  <p class="hint" id="accessNote">They see this trip only: its routes, crew names, crew moments and memories. Your log notes, other trips, plans and devices stay private.</p>
   <h3 id="accessHead">Who can open this trip</h3>
   <div id="accessList"></div>
 </dialog>

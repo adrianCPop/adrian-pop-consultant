@@ -16,7 +16,7 @@ const Prepare=(()=>{
     const t0=Date.parse(w.start+':00Z'),step=w.hours*3600000,n=Math.round(w.days*24/w.hours);
     return Array.from({length:n},(_,i)=>({start:stamp(t0+i*step),end:stamp(t0+(i+1)*step),team:i%w.teams.length,names:w.teams[i%w.teams.length]}));
   }
-  // Days to ask about: the plan's dates, or the voyage's, at most nine weeks.
+  // Days to ask about: the dates of the plan, or of the sailed trip, at most nine weeks.
   function span(r){
     const p=r.planned,a=p?.start||r.legs?.[0]?.date,b=p?.end||r.legs?.at(-1)?.date||a;
     if(!a)return [];

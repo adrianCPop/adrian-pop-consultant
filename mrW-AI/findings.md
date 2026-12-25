@@ -276,3 +276,20 @@ The review of the redesign found old gaps made easy: leg chips above an open for
 **Context**: The first 3D compass put a small boat in place of the needle. The owner rejected it and asked for a classic compass with a lid.
 **Rule**: When the request names a real object, draw that object. Add an idea of your own only as a question, not as the result.
 **Also**: A bearing chart must not join 359° to 1°. Break the line where two samples differ by more than 180°.
+
+### FINDING-39: One word for one thing, and a test that reads every text
+**Context**: The audit counted four words on screen for the same thing: trip, voyage, adventure, passage. The first pass renamed them by hand and still left "2 voyages not confirmed" in the Logbook, a file called `deckfin-past-voyages.csv` and fourteen answers of the service.
+**Rule**: On screen a trip has legs, a GPS file is a track, a logbook line is an entry, a passage is the Yachtmaster term. `tests/deckfin-theme.test.mjs` reads the page, the strings of `ui/*.js` and the refusals of `service/*.py`. A new text goes through it without any step.
+**Also**: A string in code is not always text for people. `Adventure not found` is an answer of the service that the page compares with; renaming it on one side broke `test_crew`. Before renaming a string, search for it on the other side.
+**Also**: A renamed column of an export must still be read by the import of the same app. `Leg` was added to the names `ui/pastlog.js` accepts.
+
+### FINDING-40: Edit a thing on the page of that thing
+**Context**: Edit on a sailed trip opened the page of its first leg and the form of that leg. The owner of the trip lost the place and saw fields of one leg.
+**Rule**: An edit opens over the page it was asked from and holds only what belongs to that thing. The trip form holds name, boat, crew and which legs; miles, days and notes stay on each leg.
+**Also**: A form that writes many rows through a shared helper can change a field it does not show. `Passage.applyBoat` cleared "under 24 m" on every leg when the registration was corrected. The independent review found it, not the tests. For every row a form writes, list the fields it does not show and test that they stay.
+**Also**: A flag such as `saving` must fall as soon as the save is through, not after the page is drawn again, or the next press does nothing.
+
+### FINDING-41: Tabs before figures, explanations behind one line
+**Context**: On a phone the tabs of a leg (Analysis, Charts, Moments, Details) came after the totals, about two screens down, and three long paragraphs of explanation stood on every tab.
+**Rule**: What changes the page stands right under the title and stays in reach (sticky on a phone). A press on a tab that sits low brings its content into view. A long explanation is folded behind one quiet line that says what it is; a warning such as "Never for navigation" stays in that line, in sight.
+**Also**: A tab with nothing to show is not offered: Polar and sea is hidden for a plain GPS track.

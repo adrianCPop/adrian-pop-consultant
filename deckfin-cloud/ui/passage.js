@@ -9,6 +9,9 @@ const Passage=(()=>{
     if($('boatCrew'))$('boatCrew').disabled=false;
     $('passageCard').disabled=$('cockpitMode').disabled=false;
     const waves=Sailing.waves(points),motion=Sailing.heave(points),roll=profile.stats.roll;
+    // Polar and sea need wind, water speed, waves or roll. A plain GPS track has none: no empty tab then.
+    const seaTab=document.querySelector('[data-panel="performance"]');
+    if(seaTab){seaTab.hidden=!(bins.length||waves||motion||roll||profile.stats.stw);if(seaTab.hidden&&!$('performance').hidden)document.querySelector('[data-panel="timeline"]').click()}
     $('waveNote').textContent=motion?'Boat heave estimate from '+motion.count+' complete cycles. Vessel response can differ from actual waves.':'Wave readings require recorded estimates or continuous IMU heave samples in metres at 2 Hz or faster.';
     // A summary must never stand in the way of the replay.
     if($('story'))try{story()}catch{sailed=null;$('story').replaceChildren();$('records').replaceChildren();$('findings').hidden=true;for(const b of $('storyActions').children)b.hidden=true}
@@ -104,7 +107,7 @@ const Passage=(()=>{
   }
   function show(part,text,at=part.start){
     stop();anchor=part.start;pinned=part.end;document.querySelector('#legTabs [data-leg=charts]').click();
-    $('guide').textContent=text+' is selected. Clear the selection to see the whole voyage.';fit(part.start,part.end);seek(at);$('map').scrollIntoView({block:'nearest'});
+    $('guide').textContent=text+' is selected. Clear the selection to see the whole leg.';fit(part.start,part.end);seek(at);$('map').scrollIntoView({block:'nearest'});
   }
   function listEvents(){
     activeEvent=null;
@@ -359,8 +362,8 @@ const Passage=(()=>{
       const count=legs.querySelectorAll('input:checked').length;
       $('legCount').textContent=' · '+count+' selected';
       const one=active&&[...cloudBook.values()].filter(r=>r.sailingTrip?.id===active.id).length===1;
-      $('tripHelp').textContent=viewing?'Read only':one&&count===1?'To detach this leg, clear the trip name and save. Your log entry will stay intact.':count>1?'Save entry updates the boat and crew on all selected voyages. Unchecked legs keep their own records.':active?'Saving will dissolve the group and keep every log entry.':'Choose at least one more voyage to create a trip.';
-      $('logForm').querySelector('[type=submit]').textContent=count>1?'Save trip · '+count+' legs':'Save entry';
+      $('tripHelp').textContent=viewing?'Read only':one&&count===1?'To detach this leg, clear the trip name and save. Your log entry will stay intact.':count>1?'Saving updates the boat and crew on all selected legs. Unchecked legs keep their own records.':active?'Saving will dissolve the group and keep every log entry.':'Choose at least one more leg to create a trip.';
+      $('logForm').querySelector('[type=submit]').textContent=count>1?'Save trip · '+count+' legs':'Save details';
     };
     for(const t of eligible){
       const other=groupOf(t),self=same(t,current),included=!!active&&active.id===other?.id;
@@ -385,15 +388,15 @@ const Passage=(()=>{
     const selected=$('tripEditor')&&!$('tripEditor').hidden?[...$('tripLegs').querySelectorAll('input:checked')].map(n=>n.value):[key];
     const title=$('tripName')?.value.trim();
     if(selected.length>1&&!title){$('tripEditor').open=true;$('tripName').focus();throw Error('Name this sailing trip.')}
-    if(selected.length===1&&title&&!active&&!$('tripEditor').hidden){$('tripEditor').open=true;throw Error('Select another voyage or clear the trip name.')}
+    if(selected.length===1&&title&&!active&&!$('tripEditor').hidden){$('tripEditor').open=true;throw Error('Select another leg or clear the trip name.')}
     const singleton=active&&[...cloudBook.values()].filter(r=>r.sailingTrip?.id===active.id).length===1;
-    if(singleton&&!title&&!confirm('Detach this leg and remove the adventure? The track and its log entry will remain.'))return;
+    if(singleton&&!title&&!confirm('Detach this leg and remove the trip? The track and its log entry will remain.'))return;
     const group=selected.length>1||(singleton&&title)?{id:active?.id||crypto.randomUUID(),name:title}:null;
     const shared=boatFields(row),unchanged=old=>JSON.stringify(boatFields(old))===JSON.stringify(shared);
     const previous=active?[...cloudBook].filter(([,r])=>r.sailingTrip?.id===active.id):[];
     const removed=previous.filter(([k])=>!selected.includes(k));
     const replaced=selected.filter(k=>k!==key&&cloudBook.has(k)&&!unchanged(cloudBook.get(k)));
-    if((removed.length||replaced.length)&&!confirm('Update this trip? '+replaced.length+' other saved voyages will receive the boat and crew above. '+removed.length+' will leave the trip. Their own log notes and mileage will stay unchanged.'))return;
+    if((removed.length||replaced.length)&&!confirm('Update this trip? '+replaced.length+' other saved legs will receive the boat and crew above. '+removed.length+' will leave the trip. Their own log notes and mileage will stay unchanged.'))return;
     const updates=[[key,{...row,sailingTrip:group}]];
     for(const [k,r] of removed)updates.push([k,{...r,sailingTrip:null}]);
     for(const k of selected){
@@ -401,7 +404,7 @@ const Passage=(()=>{
       let saved=cloudBook.get(k);
       if(!saved){
         const t=trips.find(t=>tripKey(t)===k);
-        if(!t)throw Error('Refresh your voyage list and try again.');
+        if(!t)throw Error('Check for new tracks and try again.');
         const samples=await fetchTrack(t);
         if(!samples.length||samples.length<t.count)throw Error('Incomplete track for '+label(t).title+'. Review and save its own log first.');
         saved=DeckLog.clean({date:date(samples[0].ts),days:0,miles:Number(analyse(samples).distance.toFixed(2)),planned:0,role:row.role});
@@ -409,7 +412,7 @@ const Passage=(()=>{
       if(!unchanged(saved)||saved.sailingTrip?.name!==group.name||saved.sailingTrip?.id!==group.id)
         updates.push([k,{...applyBoat(saved,shared),sailingTrip:group}]);
     }
-    if(key!==logKey())throw Error('Voyage changed. Reopen the log before saving.');
+    if(key!==logKey())throw Error('Another leg is open now. Reopen these details before saving.');
     await store(updates);
     if(key===logKey()){
       delete $('logForm').dataset.dirty;
@@ -432,7 +435,7 @@ const Passage=(()=>{
     const form=$('logForm'),row=book.get(logKey());
     form.reset();delete form.dataset.dirty;
     const reuse=$('reuseBoat');
-    reuse.replaceChildren(new Option('Copy boat and crew from another voyage…',''));
+    reuse.replaceChildren(new Option('Copy boat and crew from another leg…',''));
     if(!viewing)for(const [key,r] of [...book].sort((a,b)=>b[1].date.localeCompare(a[1].date))){
       if(key!==logKey()&&r.boat)reuse.add(new Option([r.date,r.boat,r.from,r.to,r.crew.length+' crew'].filter(Boolean).join(' · '),key));
     }
@@ -452,21 +455,21 @@ const Passage=(()=>{
       if(['checkbox','select-one'].includes(input.type))input.disabled=!!viewing;
       else input.readOnly=!!viewing;
     }
-    form.querySelector('[type=submit]').textContent='Save entry';
+    form.querySelector('[type=submit]').textContent='Save details';
     if(!viewing)DeckLog.lengthControl(form.elements);
     setupTrip(row);updateInvites();
     form.elements.namedItem('confirmed').disabled=!!viewing||!recorded;
     const n=viewing||isLocal()?0:candidates(legacy).length;
     $('syncLog').hidden=!n;$('syncLog').textContent='Sync local entries ('+n+')';
-    $('logScope').textContent=viewing?'Read only · Shared passage log, including private notes and crew.':isLocal()?'Local review · Entries stay in this browser.':'Saved with this voyage in your account. Account viewers can read the entire entry, including crew and notes.';
-    $('logMsg').textContent=viewing?(row?'Saved entry':'No entry saved for this voyage.'):recorded?(row?'Saved entry':'Review GPS mileage and enter eligible days manually.'):'Practice entry. Only GPX and device voyages can count toward your targets.';
+    $('logScope').textContent=viewing?'Read only · Shared passage log, including private notes and crew.':isLocal()?'Local review · Entries stay in this browser.':'Saved with this leg in your account. Account viewers can read the entire entry, including crew and notes.';
+    $('logMsg').textContent=viewing?(row?'Saved entry':'No entry saved for this leg.'):recorded?(row?'Saved entry':'Review GPS mileage and enter eligible days manually.'):'Practice entry. Only GPX and device tracks can count toward your targets.';
     showProgress();editing(!row&&!viewing);
   }
   // What is saved for this voyage, to read. Edit opens the form.
   function editing(on){$('logForm').toggleAttribute('data-open',on);$('logView').hidden=on;$('editLog').hidden=!!viewing||on&&!book.get(logKey());$('editLog').textContent=on?'Close':'Edit'}
   function logView(){
     const r=book.get(logKey()),box=$('logView');box.replaceChildren();
-    if(!r){if(viewing)box.append(el('p','No entry saved for this voyage.','hint'));return}
+    if(!r){if(viewing)box.append(el('p','No entry saved for this leg.','hint'));return}
     const facts=[['Boat',[r.boat,r.boatModel,r.boatLength?r.boatLength+' m':'',r.registration].filter(Boolean).join(' · ')],['Crew',r.crew.map(m=>m.name+(m.role&&m.role!=='Crew'?' ('+m.role.toLowerCase()+')':'')).join(', ')],['My role',r.role],['Route',[r.from,r.to].filter(Boolean).join(' to ')],['Date',r.date],
       ['Logged',r.miles+' NM'+(r.planned?' · '+r.planned+' NM planned':'')],['Sea days',String(r.days)],['Counts as',[r.confirmed?'Yachtmaster Sail':'',r.tidal?'tidal':'',r.overnight?'overnight':'',r.small?'under 24 m':''].filter(Boolean).join(' · ')||'Not counted yet'],['Moment',[r.crewMood,r.crewMoment].filter(Boolean).join(' · ')],['Notes',r.notes]];
     const list=el('dl','','facts');for(const [k,v] of facts)if(v){const row=el('div','');row.append(el('dt',k),el('dd',v));list.append(row)}
@@ -558,7 +561,7 @@ const Passage=(()=>{
       let note='';
       if(isLocal()){for(const [k,v] of rows)book.set(k,v);note=saveBook()}
       else{
-        if(!confirm('Upload '+rows.length+' entries matching your account voyages? Account viewers can read notes and crew. Existing entries are preserved.'))return;
+        if(!confirm('Upload '+rows.length+' entries that match legs in your account? Account viewers can read notes and crew. Existing entries are preserved.'))return;
         await store(rows);note='Saved to your account.';
       }
       loadLog();$('logMsg').textContent=rows.length+' added, '+(incoming.size-rows.length)+' skipped. '+note;

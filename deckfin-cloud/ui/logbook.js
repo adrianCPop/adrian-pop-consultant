@@ -119,9 +119,9 @@ const Logbook=(()=>{
   function note(text,actions){const n=el('div','','reviewItem'),box=el('div','','actions');box.append(...actions);n.append(el('p',text),box);return n}
   function reviewBox(){
     const r=review(data().legs),items=[],mark=(l,change)=>Passport.savePast([{id:l.leg,version:l.version,row:{...l.row,...change}}]);
-    for(const {leg,trip:t} of r.overlap)items.push(note('Your logbook line “'+leg.title+'”, '+whole(leg.row.miles)+' NM, covers the same days as '+(t?.adventure?t.title:'a recorded voyage')+'. It is not added again.',
+    for(const {leg,trip:t} of r.overlap)items.push(note('Your logbook line “'+leg.title+'”, '+whole(leg.row.miles)+' NM, covers the same days as '+(t?.adventure?t.title:'a recorded trip')+'. It is not added again.',
       [button('Yes, same trip',()=>mark(leg,{included:true})),button('No, count both',()=>mark(leg,{separate:true,included:false}))]));
-    if(r.unconfirmed.length)items.push(note(plural(r.unconfirmed.length,'voyage')+' not confirmed by you yet: '+r.unconfirmed.slice(0,3).map(l=>l.title).join(', ')+(r.unconfirmed.length>3?'…':'')+'.',[button('Review first',()=>Passport.confirmLeg(r.unconfirmed[0]))]));
+    if(r.unconfirmed.length)items.push(note(plural(r.unconfirmed.length,'entry').replace('entrys','entries')+' not confirmed by you yet: '+r.unconfirmed.slice(0,3).map(l=>l.title).join(', ')+(r.unconfirmed.length>3?'…':'')+'.',[button('Review first',()=>Passport.confirmLeg(r.unconfirmed[0]))]));
     if(r.noDays.length)items.push(note(plural(r.noDays.length,'entry').replace('entrys','entries')+' without sea days. They add miles but no days to your Yachtmaster target.',[button('Add days',()=>r.noDays[0].past?Passport.openPast(r.noDays[0]):Passport.confirmLeg(r.noDays[0]))]));
     const boats=Passport.lengths();
     if(boats.length)items.push(note('Boat length is missing on '+plural(boats.length,'trip')+', so tidal miles and skipper days under 24 m are not counted there.',[button('All under 24 m',Passport.confirmLengths),button('Enter a length',()=>Passport.openPast(boats[0]))]));
@@ -137,7 +137,7 @@ const Logbook=(()=>{
       head.append(el('h3',g.year),el('span',whole(g.miles)+' NM · '+plural(g.days,'day')+' · '+plural(g.sailed,'trip')));
       part.append(head,...g.trips.map(t=>{const n=trip(t);n.open=open.has(t.id);return n}));return part;
     }));
-    if(!legs.length)$('history').append(el('p','Add a voyage from your paper logbook, import a GPX or join a trip to start your logbook.','hint'));
+    if(!legs.length)$('history').append(el('p','Add a trip from your paper logbook, import a GPX or join a trip to start your logbook.','hint'));
     known();
   }
   // People ----------------------------------------------------------------------

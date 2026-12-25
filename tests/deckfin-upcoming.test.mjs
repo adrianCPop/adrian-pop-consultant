@@ -9,7 +9,7 @@ test('a plan says how soon it starts, and when it is waiting for its voyage',()=
   assert.deepEqual(w('2027-01-01'),{text:'In 12 days',state:'soon'});
   assert.deepEqual(w('2026-12-21'),{text:'Tomorrow',state:'soon'});
   assert.deepEqual(w('2026-12-18','2026-12-22'),{text:'Under way',state:'now'});
-  assert.deepEqual(w('2026-12-01','2026-12-05'),{text:'Ended · add the voyage',state:'past'});
+  assert.deepEqual(w('2026-12-01','2026-12-05'),{text:'Ended · add its track',state:'past'});
   assert.deepEqual(P.when({start:'',end:''},today),{text:'Dates open',state:'open'});
   assert.deepEqual(P.when({start:'',end:'2027-01-05'},today),{text:'Until 5 Jan 2027',state:'later'});
 });

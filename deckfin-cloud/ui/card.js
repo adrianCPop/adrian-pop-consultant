@@ -35,7 +35,7 @@ const VoyageCard=(()=>{
   c.strokeStyle='#17384a';c.lineWidth=1;c.beginPath();c.moveTo(82,690);c.lineTo(1118,690);c.stroke();
   const stats=[['DISTANCE',`${fmt(profile?.distance)} NM`],['DURATION',duration(profile?.elapsed)],['PEAK SPEED',`${fmt(profile?.stats?.sog?.max)} kn`],['NIGHT DISTANCE',`${fmt(summary?.nightNM)} NM`]];
   const cellW=259;stats.forEach(([label,value],i)=>{const x=82+i*cellW;c.fillStyle='#8199a7';c.font='600 13px system-ui, sans-serif';c.fillText(label,x,738);c.fillStyle='#f0f6f7';c.font='600 27px system-ui, sans-serif';c.fillText(value,x,785);});
-  c.fillStyle='#526c7c';c.font='500 12px system-ui, sans-serif';c.fillText('PRIVATE VOYAGE CARD',82,835);
+  c.fillStyle='#526c7c';c.font='500 12px system-ui, sans-serif';c.fillText('PRIVATE SAILING CARD',82,835);
   return new Promise((resolve,reject)=>canvas.toBlob(blob=>{
    if(!blob){reject(new Error('Could not render PNG'));return;}
    const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='deckfin-passage.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);resolve(blob);

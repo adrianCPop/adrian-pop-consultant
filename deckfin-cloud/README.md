@@ -80,9 +80,15 @@ There are four places: Trips, Logbook, Passport and Account. Trips is only a lis
 
 `ui/shell.js` sets `data-page` on the dashboard and `cloud.css` shows the parts of that page. Text on screen says trip and leg; the API and the code keep `adventure`.
 
+## One vocabulary
+
+On screen a trip has legs, a GPS file is a track, a line of the logbook is an entry, and a passage is only the Yachtmaster term. Nothing on screen is a voyage or an adventure: `tests/deckfin-theme.test.mjs` reads the texts of the page, the strings of `ui/*.js` and the refusals of `service/*.py`, and fails on those words. It lets through the names the code keeps: `adventure` and `adventure-…` (the API and a style class) and the column names of an imported file. A string in the code can also be an answer of the service that the page compares with, such as `Adventure not found`; that one stays and is listed in the test.
+
+Edit boat, crew and legs, in More on the page of a sailed trip, opens the form of the trip over that page: name, boat, crew and which legs belong. It is the form of a plan without dates and ports, which a sailed trip takes from its legs. Saving writes the name, boat and crew to every leg; a leg that leaves keeps its own log, and a trip keeps at least one recorded leg. What one leg holds, such as its miles, days and notes, is still under Details on that leg. `ui/planner.js` holds both, `test_trip.cjs` checks the sailed trip.
+
 ## Upcoming
 
-Planned trips are at the top of Trips, soonest first. Each card says how soon it starts, the dates, route, boat, how many are aboard and how much is ticked. It opens the trip on Prepare. A plan whose dates have passed moves to the end and asks for its voyage.
+Planned trips are at the top of Trips, soonest first. Each card says how soon it starts, the dates, route, boat, how many are aboard and how much is ticked. It opens the trip on Prepare. A plan whose dates have passed moves to the end and asks for its track.
 
 ## Getting ready
 
@@ -172,7 +178,7 @@ Create a one-use invitation in Administration. After the friend registers, refre
 
 ## Deployment
 
-Run `python3 -B deckfin-cloud/service/test_sharing.py`, `python3 -B deckfin-cloud/service/test_adventures.py`, `python3 -B deckfin-cloud/service/test_photos.py`, `python3 -B deckfin-cloud/service/test_passport.py`, `python3 -B deckfin-cloud/service/test_journal.py`, `python3 -B deckfin-cloud/test_package.py` and `node deckfin-cloud/test_sharing.cjs` and `node deckfin-cloud/test_crew.cjs` with jsdom 26 on NODE_PATH. Use DeployDeckfinTogether.command from the generated archive. It requires the existing SSH host configuration, the previous matching release of both the UI and standalone Deckfin Cloud container. It stops before migration if the expected configuration differs.
+Run `python3 -B deckfin-cloud/service/test_sharing.py`, `python3 -B deckfin-cloud/service/test_adventures.py`, `python3 -B deckfin-cloud/service/test_photos.py`, `python3 -B deckfin-cloud/service/test_passport.py`, `python3 -B deckfin-cloud/service/test_journal.py`, `python3 -B deckfin-cloud/test_package.py` and `node deckfin-cloud/test_sharing.cjs`, `node deckfin-cloud/test_crew.cjs` and `node deckfin-cloud/test_trip.cjs` with jsdom 26 on NODE_PATH. Use DeployDeckfinTogether.command from the generated archive. It requires the existing SSH host configuration, the previous matching release of both the UI and standalone Deckfin Cloud container. It stops before migration if the expected configuration differs.
 
 The launcher verifies the running Cloud software, builds a replacement from the deployed image and tests schema initialization on a temporary database, then rehearses the migration on a copy of the live data. It saves an integrity-checked SQLite backup in the private VPS release directory and retains the old stopped container. The new service reuses the same volume. Only the dedicated Deckfin service restarts. A graceful frontend nginx reload refreshes its upstream address. The static release checks the existing UI, nginx configuration, tagged image and public routes before and after the swap.
 

@@ -443,13 +443,13 @@ def save_leg(app, c, u, data):
     old = c.execute('SELECT * FROM passport_legs WHERE uid=? AND leg=?', (u['id'], ref)).fetchone()
     leg = next((x for x in collect(c, u, locked=True) if ref_of(x) == ref), None)
     if not leg and not old:
-        raise Refused(404, 'Voyage not found')
+        raise Refused(404, 'Leg not found')
     if (old['version'] if old else 0) != version:
         raise Refused(409, 'This entry changed. Reload before saving.')
     log, kept = data['log'], old['kept'] if old else None
     if log is not None:
         if leg and leg['own'] and not leg.get('typed'):
-            raise Refused(400, 'Confirm your own voyages in the logbook')
+            raise Refused(400, 'Confirm your own legs in the logbook')
         if not isinstance(log, dict) or set(log) != {'role', 'days', 'miles', 'planned', 'tidal', 'small', 'overnight'} or log['role'] not in ROLES or any(not isinstance(log[k], bool) for k in ('tidal', 'small', 'overnight')):
             raise ValueError()
         if whole(log['days']) > 366:

@@ -242,7 +242,7 @@ def track(c, u, owner, ident, leg):
             source, trip = json.loads(key)
             points = c.execute('SELECT ts,lat,lon,sog,cog,hs,roll FROM points WHERE uid=? AND trip=? AND source=? ORDER BY ts DESC LIMIT 20000', (owner, trip, source)).fetchall()
             return [dict(x) for x in reversed(points)]
-    raise Refused(404, 'Voyage not found')
+    raise Refused(404, 'Leg not found')
 
 
 # Links -----------------------------------------------------------------------
@@ -329,7 +329,7 @@ def join(c, u, data):
     if not link or not c.execute('SELECT 1 FROM users WHERE id=? AND active=1', (link['owner'],)).fetchone():
         raise Refused(403, 'Expired or invalid invite')
     if link['owner'] == u['id']:
-        raise Refused(409, 'This is your own adventure. Send the link to your crew.')
+        raise Refused(409, 'This is your own trip. Send the link to your crew.')
     opened = redeem(c, key, u['id'])
     if not opened:
         raise Refused(403, 'Expired or invalid invite')
@@ -399,7 +399,7 @@ def invite(app, c, u, data):
     c.execute('INSERT INTO adventures VALUES(?,?,?) ON CONFLICT(owner,id) DO UPDATE SET owner_name=excluded.owner_name', (host, ident, mine))
     if not current:
         if c.execute('SELECT count(*) FROM adventure_members WHERE owner=? AND adventure=? AND revoked=0', (host, ident)).fetchone()[0] >= 60:
-            raise Refused(409, 'Up to 60 people can join an adventure')
+            raise Refused(409, 'Up to 60 people can join a trip')
         member = str(uuid.uuid4())
         c.execute('INSERT INTO adventure_members(ref,owner,adventure,crew_ref,name,access,created) VALUES(?,?,?,?,?,?,?)', (member, host, ident, ref, name, level, int(time.time())))
     else:
@@ -485,7 +485,7 @@ def save_memory(app, c, u, data):
         if not app.rate('memory:' + str(u['id']), 30, 60):
             raise Refused(429, 'Try again in a minute')
         if c.execute('SELECT count(*) FROM memories WHERE owner=? AND adventure=?', (owner, ident)).fetchone()[0] >= 2000:
-            raise Refused(409, 'This adventure has reached its limit of memories')
+            raise Refused(409, 'This trip has reached its limit of memories')
         c.execute('INSERT INTO memories VALUES(?,?,?,?,?,?,?,?,1)', (str(uuid.uuid4()), owner, ident, u['id'], leg, body, now, now))
     else:
         old = c.execute('SELECT version FROM memories WHERE id=? AND owner=? AND adventure=? AND author=?', (identifier(item['id']), owner, ident, u['id'])).fetchone()
@@ -522,13 +522,13 @@ def save_marker(app, c, u, data):
         raise ValueError()
     key = next((key for key, _, _ in rows if leg_id(u['id'], key) == item['leg']), None)
     if key is None:
-        raise Refused(404, 'Voyage not found')
+        raise Refused(404, 'Leg not found')
     source, trip = json.loads(key)
     if not c.execute('SELECT 1 FROM points WHERE uid=? AND trip=? AND source=? AND ts=?', (u['id'], trip, source, ts)).fetchone():
         raise Refused(409, 'Choose a moment on this track')
     if item['id'] is None:
         if c.execute('SELECT count(*) FROM markers WHERE owner=? AND adventure=?', (u['id'], ident)).fetchone()[0] >= 500:
-            raise Refused(409, 'Up to 500 markers fit in an adventure')
+            raise Refused(409, 'Up to 500 markers fit in a trip')
         c.execute('INSERT INTO markers VALUES(?,?,?,?,?,?,?,1)', (str(uuid.uuid4()), u['id'], ident, item['leg'], ts, title, item['note'].strip()))
     else:
         old = c.execute('SELECT version FROM markers WHERE id=? AND owner=? AND adventure=?', (identifier(item['id']), u['id'], ident)).fetchone()
@@ -575,7 +575,7 @@ def typed_leg(row):
 
 def add_manual(c, host, ident, row):
     if c.execute('SELECT count(*) FROM manual_legs WHERE owner=? AND adventure=?', (host, ident)).fetchone()[0] >= 200:
-        raise Refused(409, 'Up to 200 legs without GPS fit in an adventure')
+        raise Refused(409, 'Up to 200 legs without GPS fit in a trip')
     leg = str(uuid.uuid4())
     c.execute('INSERT INTO manual_legs VALUES(?,?,?,?,1)', (leg, host, ident, json.dumps(row, allow_nan=False)))
     return leg
@@ -609,7 +609,7 @@ def remove_manual(app, c, u, data):
         raise Refused(404, 'Leg not found')
     if data['recorded'] is not None:
         if data['recorded'] not in {leg_id(u['id'], key) for key, _, _ in rows}:
-            raise Refused(404, 'Voyage not found')
+            raise Refused(404, 'Recorded leg not found')
         passport.move_entries(c, u['id'], leg, data['recorded'])
     c.execute('DELETE FROM manual_legs WHERE id=?', (leg,))
     return view(c, u, u['id'], ident)
@@ -1151,7 +1151,7 @@ def get(c, u, name, query):
     try:
         ident = identifier(query.get('id', [''])[0])
     except ValueError:
-        raise Refused(400, 'Invalid adventure')
+        raise Refused(400, 'Invalid trip')
     if name == 'adventure':
         return view(c, u, int(raw), ident)
     return track(c, u, int(raw), ident, query.get('leg', [''])[0])

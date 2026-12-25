@@ -81,7 +81,7 @@ const DeckLog=(()=>{
   function weather(data,points){
     const p=points[Math.floor(points.length/2)],u=data?.hourly_units,h=data?.hourly;
     if(!u||!Array.isArray(h?.time)||!['kn','knots','kt'].includes(u.wind_speed_10m)||u.wind_direction_10m!=='°'||u.temperature_2m!=='°C'||data.utc_offset_seconds!==0)throw Error('Use the linked hourly Open-Meteo JSON in knots and UTC.');
-    if(!Number.isFinite(data.latitude)||!Number.isFinite(data.longitude)||Math.abs(data.latitude-p.lat)>.6||Math.abs(data.longitude-p.lon)>.6)throw Error('Weather location does not match this voyage.');
+    if(!Number.isFinite(data.latitude)||!Number.isFinite(data.longitude)||Math.abs(data.latitude-p.lat)>.6||Math.abs(data.longitude-p.lon)>.6)throw Error('Weather location does not match this leg.');
     const result=new Map(),num=v=>Number.isFinite(v)?v:null;
     h.time.forEach((v,i)=>{
       const ts=v*1000;

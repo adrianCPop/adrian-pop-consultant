@@ -809,3 +809,8 @@ dialog>.sidehead{flex-wrap:nowrap;align-items:flex-start;margin-bottom:10px}dial
 @media(max-width:700px){.menu[open]>div{position:fixed;left:10px;right:10px;top:auto;bottom:calc(78px + env(safe-area-inset-bottom));width:auto;max-width:none;max-height:min(66vh,560px);overflow:auto;z-index:60;box-shadow:0 0 0 100vmax #04101866,var(--lift)}.menu>div>:is(button,.file){padding:8px 12px!important;min-height:50px;font-size:17px}}
 @media(max-width:700px){.roomSheet:has(.menu[open]){z-index:61}}
 #overview[data-section=journey] #coverTools{display:none}
+/* A leg: its tabs come right under the title and stay in reach while reading; the totals belong to Analysis. */
+#replayView:not([data-leg=analysis]) :is(#scope,#totals){display:none}
+#replayView:is([data-leg=charts],[data-leg=moments]) #myLog{display:none}
+details.explain{margin:14px 0 0}details.explain>summary{font-size:14px;font-weight:400;color:var(--muted)}details.explain>p{margin:0 0 8px}
+@media(max-width:900px){#dashboard[data-page=leg] #player{position:sticky;top:0;z-index:6;background:var(--bg);margin:0 calc(-1*var(--pad));padding:0 var(--pad)}}

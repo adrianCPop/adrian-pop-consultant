@@ -53,7 +53,7 @@ function msg(e){
   msg.timer=setTimeout(hide,e instanceof Error?14000:7000);
 }
 // True when someone would rather stay with voyage details that are not saved yet.
-function stays(t){return !!$('logForm')?.dataset.dirty&&!same(current,t)&&!confirm('The voyage details you have open are not saved. Leave them and open this voyage?')}
+function stays(t){return !!$('logForm')?.dataset.dirty&&!same(current,t)&&!confirm('The leg details you have open are not saved. Leave them and open this leg?')}
 $('doorArt')?.replaceChildren(Scene.of('Deckfin 7'));
 if($('showPassword'))$('showPassword').onclick=()=>{
   const p=$('password'),on=p.type==='password';p.type=on?'text':'password';
@@ -78,7 +78,7 @@ async function start(joined=false){
   $('identity').textContent=user.email;
   $('admin').hidden=!!viewing||user.role!=='admin';
   if(viewing){
-    $('workspaceTitle').textContent='Shared voyages';
+    $('workspaceTitle').textContent='Shared trips';
     $('imports').hidden=$('deviceForm').hidden=$('importHint').hidden=true;
     $('deviceHint').textContent='Shared device status · Read only';
   }
@@ -131,7 +131,7 @@ $('deviceForm').onsubmit=async e=>{e.preventDefault();try{const d=await api('dev
 async function loadDevices(){$('devices').replaceChildren();for(const d of await api(scoped('devices'))){let n=el('div','','item');n.append(el('span',d.name+(d.active?' · Active':' · Revoked')));if(!viewing&&d.active)n.append(button('Revoke',async()=>{if(confirm('Revoke device access?')){await api('revoke-device',{id:d.id});await loadDevices()}}));$('devices').append(n)}}
 function shareAction(u,done){
       const share=button(u.shared?'Revoke access':'Share account',async()=>{
-        const prompt=u.shared?'Stop sharing with '+u.email+'?':'Let '+u.email+' read and export all current and future voyages and private log entries, and see device status?';
+        const prompt=u.shared?'Stop sharing with '+u.email+'?':'Let '+u.email+' read and export all current and future trips and private log entries, and see device status?';
         if(!confirm(prompt))return;
         share.disabled=true;
         try{await api('share',{id:u.id,enabled:!u.shared,account:user.email});await admin();if(done)done()}
@@ -198,7 +198,7 @@ async function admin(){
   $('members').replaceChildren();$('invites').replaceChildren();for(const u of data.users){let n=el('div','','item');n.append(el('span',u.email+' · '+u.role+(u.active?'':' · Disabled')));
     if(u.active&&u.role!=='admin'){
       const share=shareAction(u);
-      if(u.shared)n.append(el('strong','Viewer · All voyages and private log'));
+      if(u.shared)n.append(el('strong','Viewer · All trips and private log'));
       n.append(share,button('Disable',async()=>{if(confirm('Disable this account?')){await api('disable-user',{id:u.id});await admin()}}));
     }
     $('members').append(n)}for(const i of data.invites){let n=el('div','','item'),active=!i.used&&i.expires>Date.now()/1000;n.append(el('span',[i.name||'Unnamed invite',active?'Pending · '+new Date(i.expires*1000).toLocaleString():i.status||'Used / revoked'].join(' · ')));if(active)n.append(button('Revoke',async()=>{await api('revoke-invite',{id:i.id});$('inviteLink').replaceChildren();await admin()}));$('invites').append(n)}}
@@ -434,7 +434,7 @@ $('latest').onclick=()=>seek(points.length-1);
 $('scrub').oninput=()=>seek(+$('scrub').value);
 for(const id of ['time','miles'])$(id).onclick=()=>{axis=id;drawChart();render();for(const key of ['time','miles'])$(key).setAttribute('aria-pressed',key===axis)};
 $('refresh').onclick=async()=>{try{await loadTrips();if(current)await select(trips.find(t=>same(t,current))||current,true)}catch(e){msg(e)}};
-$('demo').onclick=async()=>{try{const d=await api('demo',{});await loadTrips();showOverview(false);await select(trips.find(t=>t.trip===d.trip&&t.source==='simulation'));msg('Sample voyage created.')}catch(e){msg(e)}};
+$('demo').onclick=async()=>{try{const d=await api('demo',{});await loadTrips();showOverview(false);await select(trips.find(t=>t.trip===d.trip&&t.source==='simulation'));msg('Sample track created.')}catch(e){msg(e)}};
 async function readRecording(f){
   if(f.size>100*1024*1024)throw Error('File too large');
   const d=JSON.parse(await f.text());
@@ -688,7 +688,7 @@ let wantedTrip=null,lastRows=[];
 // The form of one recorded voyage, inside its replay.
 function openDetails(){
   showOverview(false);
-  if(!points.length){msg('Import or record a voyage first.');return}
+  if(!points.length){msg('Import or record a track first.');return}
   document.querySelector('[data-panel="seaLog"]').click();$('seaLog').scrollIntoView({block:'start'});
 }
 function showOverview(show){
@@ -714,7 +714,7 @@ async function loadOverview(){
   const plans=Planner.list(),sailed=groups.size;
   for(const p of plans)if(!groups.has(p.id))groups.set(p.id,p.row.name);
   if(filter){
-    filter.replaceChildren(new Option('All voyages',''),...[...groups].map(([id,name])=>new Option(name,id)));
+    filter.replaceChildren(new Option('All trips',''),...[...groups].map(([id,name])=>new Option(name,id)));
     filter.value=groups.has(selected)?selected:'';
     $('tripFilterLabel').hidden=!groups.size||!!viewing?.adventure;
     filter.onchange=()=>loadOverview().catch(msg);
@@ -726,7 +726,7 @@ async function loadOverview(){
   highlight=-1;atlasData=null;
   $('overviewStats').replaceChildren();list.replaceChildren();drawAtlas();
   for(const trip of source){
-    status.textContent='Reading voyage '+(rows.length+failed+1)+' of '+source.length+'…';
+    status.textContent='Reading leg '+(rows.length+failed+1)+' of '+source.length+'…';
     try{
       const data=same(trip,current)&&current.latest===trip.latest&&current.count===trip.count?points:await fetchTrack(trip);
       if(!data.length)failed++;else rows.push({trip,points:data});
@@ -734,11 +734,11 @@ async function loadOverview(){
     if(id!==atlasRequest)return;
   }
   const total=Activity.overview(rows);
-  statRow($('overviewStats'),[['Recorded voyages',total.count],['GPS distance',total.distance.toFixed(2),'NM'],['Elapsed time',duration(total.elapsed)],['Peak speed',number(total.peak,'sog'),'kn']]);
+  statRow($('overviewStats'),[['Recorded legs',total.count],['GPS distance',total.distance.toFixed(2),'NM'],['Elapsed time',duration(total.elapsed)],['Peak speed',number(total.peak,'sog'),'kn']]);
   atlasData=Atlas.routes(rows);
   const notes=[],plain=archive||viewing;
   if(!rows.length&&plain)notes.push('Nothing recorded yet.');
-  if(failed)notes.push(failed+' voyages could not be loaded. Totals are partial.');
+  if(failed)notes.push(failed+' legs could not be loaded. Totals are partial.');
   if(total.truncated)notes.push(total.truncated+' truncated tracks. Only the last 20,000 points of each are included.');
   if(total.gaps)notes.push(total.gaps+' gaps over five minutes excluded from distance.');
   status.textContent=notes.join(' ');
@@ -859,7 +859,7 @@ if($('markSegment')){
   };
   $('pinSegment').onclick=()=>{
     stop();pinned=pinned===null?+$('scrub').value:null;render();
-    $('guide').textContent=pinned===null?'Move the cursor to adjust the end.':'Segment pinned. Move the cursor to explore the voyage.';
+    $('guide').textContent=pinned===null?'Move the cursor to adjust the end.':'Segment pinned. Move the cursor to explore the leg.';
   };
   $('clearSegment').onclick=()=>{anchor=pinned=null;render();$('guide').textContent=defaultGuide};
 }
@@ -911,10 +911,10 @@ if($('gpxFile')){
   // Puts a recording straight into an adventure, or starts a planned one with it.
   const intoAdventure=async(t,target)=>{
     const group=Passage.groupOf(t);
-    if(group?.id===target.id){msg('This voyage is already in '+target.name+'.');return}
-    if(group)throw Error('This voyage already belongs to '+group.name+'. Separate it there first.');
+    if(group?.id===target.id){msg('This track is already in '+target.name+'.');return}
+    if(group)throw Error('This track already belongs to '+group.name+'. Separate it there first.');
     const samples=await fetchTrack(t),old=Passage.logOf(t),fields_=r=>JSON.stringify(Passage.boatFields(r));
-    if(old&&(old.boat||old.crew.length)&&fields_(old)!==fields_(target.row)&&!confirm('This voyage already has its own boat and crew. Replace them with those of '+target.name+'? Its notes and mileage stay.'))throw Error('The voyage was not added to '+target.name+'.');
+    if(old&&(old.boat||old.crew.length)&&fields_(old)!==fields_(target.row)&&!confirm('This track already has its own boat and crew. Replace them with those of '+target.name+'? Its notes and mileage stay.'))throw Error('The track was not added to '+target.name+'.');
     const log=old||DeckLog.clean({from:target.plan?target.row.from:'',to:target.plan?target.row.to:'',date:date(samples[0].ts),days:0,miles:Number(analyse(samples).distance.toFixed(2)),planned:0});
     await Passage.store([[Passage.tripKey(t),{...log,...Passage.boatFields(target.row),sailingTrip:{id:target.id,name:target.name}}]],target.plan);
     if(same(current,t)){Passage.loadLog();await Together.forVoyage(t)}
@@ -941,12 +941,12 @@ if($('gpxFile')){
       const candidates=trips.filter(t=>label(t).kind==='GPX'&&t.count===data.length&&t.latest===entry.latest);
       for(const t of candidates){
         if(Atlas.sameFixes(await fetchTrack(t),data)){
-          showOverview(false);await select(t);if(target)await intoAdventure(t,target);else msg('This track is already in your voyages.');return;
+          showOverview(false);await select(t);if(target)await intoAdventure(t,target);else msg('This track is already in your account.');return;
         }
       }
       if(archive){
         archive.unshift({...entry,data});await loadTrips();
-        $('identity').textContent='Private GPX archive · '+archive.length+' voyages · Local review';
+        $('identity').textContent='Private GPX archive · '+archive.length+' tracks · Local review';
       }else{
         const existing=trips.find(t=>same(t,entry));
         if(existing){
@@ -987,7 +987,7 @@ $('localGoals').hidden=!archive;
 if(archive){
   $('auth').hidden=true;$('dashboard').hidden=false;
   for(const selector of ['.settings','#refresh','#demo','#importHint','#import'])document.querySelectorAll(selector).forEach(n=>(n.id==='import'?n.parentElement:n).hidden=true);
-  $('identity').textContent='Private GPX archive · '+archive.length+' voyages · Local review';
+  $('identity').textContent='Private GPX archive · '+archive.length+' tracks · Local review';
   loadTrips().then(()=>showOverview(true)).catch(msg);
 }else{
   start().catch(()=>{});

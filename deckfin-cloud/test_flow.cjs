@@ -44,6 +44,7 @@ run('import, mark, share and keep',async({base,page})=>{
   assert.match(skipper.text('story'),/^Left at \d\d:\d\d UTC and arrived at/);assert.doesNotMatch(skipper.text('story')+skipper.text('findings'),/NaN|undefined|null/);
   assert.equal(skipper.$('windFrom').options.length,18);skipper.$('windFrom').value='NE';skipper.$('windFrom').onchange();assert.match(skipper.text('windNote'),/0 tacks and 0 gybes, by the wind you chose/);
   await until('moments',()=>![...skipper.$('legTabs').children].find(b=>b.dataset.leg==='moments').hidden);
+  assert.ok(skipper.$('passageTabs').querySelector('[data-panel=performance]').hidden,'A GPS track has no polar and no sea readings, so no empty tab');
   skipper.$('boatCrew').click();assert.equal(skipper.$('replayView').dataset.leg,'details');
   assert.equal(skipper.$('replayView').querySelectorAll('#legChips button').length,4,'Three legs and the whole trip');assert.ok(skipper.$('logForm').hasAttribute('data-open')&&skipper.$('logView').hidden);
   skipper.$('editLog').click();assert.ok(!skipper.$('logForm').hasAttribute('data-open')&&!skipper.$('logView').hidden&&/Edit/.test(skipper.text('editLog')));skipper.$('editLog').click();
@@ -302,9 +303,9 @@ run('import, mark, share and keep',async({base,page})=>{
   // Past experience: by hand, from CSV, and a private page.
   ana.$('importPast').click();ana.$('csvPrompt').click();await until('prompt',()=>/Prompt copied/.test(ana.text('csvSummary')));assert.match(win(ana).copied,/Never invent/);
   const csv='Date,Boat,From,To,Role,Days,Miles,Tidal\n06/07/2019,Wild Rose,Split,Vis,Crew,7,145,yes\n31/02/2020,Bad,,,Crew,1,10\n';
-  for(const expected of [/1 past voyages imported/,/0 past voyages imported. 1 were already there/]){
+  for(const expected of [/1 past trips imported/,/0 past trips imported. 1 were already there/]){
     ana.$('importPast').click();await pick(ana,'csvFile',file(ana,'rya.csv',csv));
-    assert.match(ana.text('csvSummary'),/1 voyage ready, 145.0 NM. 1 rows need attention/);assert.match(ana.text('csvErrors'),/Row 3/);
+    assert.match(ana.text('csvSummary'),/1 trip ready, 145.0 NM. 1 rows need attention/);assert.match(ana.text('csvErrors'),/Row 3/);
     ana.$('csvImport').click();await until('imported',()=>expected.test(ana.text('pastStatus')));
   }
   assert.match(ana.text('history'),/Split – Vis.*Logged by you/);

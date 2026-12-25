@@ -254,7 +254,9 @@ const Shell=(()=>{
     }
     $('toLogbook').onclick=()=>$('logbookTab').click();
     for(const b of $('tripTabs').children)if(b.id!=='memoriesTab')b.onclick=()=>show(b.dataset.section);
-    for(const b of $('legTabs').children)b.onclick=()=>legTab(b.dataset.leg);
+    // On a phone the tabs sit low on the first screen: a press brings what it opened into view.
+    const reach=()=>{if($('player').getBoundingClientRect().top>innerHeight/2)$('player').scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})};
+    for(const b of $('legTabs').children)b.onclick=e=>{legTab(b.dataset.leg);if(e.isTrusted)reach()};
     // Boat and crew, a crew moment or a logbook entry all open the same form.
     document.querySelector('[data-panel="seaLog"]').addEventListener('click',()=>{if(leg!=='details')legTab('details')});
     // Moments and Details come and go with the voyage and the trip it belongs to.

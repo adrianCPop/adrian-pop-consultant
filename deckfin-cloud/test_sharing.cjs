@@ -224,8 +224,12 @@ async function page(role,legacy=false,query=''){
   assert.equal(plans.length,0);assert.equal(entries.length,1);assert.equal(entries[0].row.sailingTrip.id,id);
   assert.match(edit.$('routes').textContent,/Trip on Little Mia/);
   assert.equal(entries[0].row.confirmed,false);
+  // Edit trip opens the trip's own form, over the page. What one leg holds is still edited on that leg.
   edit.$('routes').querySelector('.editAdventure').click();await wait();
-  assert.ok(edit.$('tripEditor').open);edit.form.elements.notes.value='One leg';
+  assert.ok(edit.$('planDialog').open);assert.equal(edit.$('planTitle').textContent,'Edit trip');assert.equal(f.elements.boat.value,'Little Mia');
+  assert.equal(edit.$('planTracks').querySelectorAll('input:checked').length,1);edit.$('cancelPlan').click();
+  edit.$('routes').querySelector('.legLink').click();await wait();edit.$('boatCrew').click();await wait();
+  edit.$('tripEditor').open=true;edit.form.elements.notes.value='One leg';
   edit.form.requestSubmit();await wait();assert.equal(entries[0].row.sailingTrip.id,id);assert.equal(entries[0].row.notes,'One leg');
   edit.$('tripName').value='';edit.form.requestSubmit();await wait();
   assert.equal(entries[0].row.sailingTrip,null);assert.equal(entries[0].row.notes,'One leg');

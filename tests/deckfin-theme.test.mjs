@@ -40,3 +40,33 @@ test('the interface draws icons, never emoji or picture symbols',()=>{
     for(const [,icon] of text.matchAll(/data-icon="(\w+)"/g))assert.ok(Icon.names.includes(icon),icon);
   }
 });
+test('one vocabulary: a trip has legs; nothing on screen is a voyage or an adventure',()=>{
+  // The API and the code keep "adventure". These are names of things, not words for people.
+  const dir=new URL('../deckfin-cloud/ui/',import.meta.url),word=/\b(voyages?|adventures?)\b/i,names=['Deckfin voyage 1','VoyageCard requires a browser','Adventure not found'],columns=['voyage','detailsofvoyage','voyagedetails'];
+  // 'Adventure not found' is an answer of the service that the page compares with, never shows. In pastlog.js three more are column names an imported file may use.
+  for(const name of fs.readdirSync(dir).filter(n=>/\.(js|html)$/.test(n))){
+    const text=fs.readFileSync(new URL(name,dir),'utf8');
+    const said=name.endsWith('.html')
+      ?[...text.replace(/<script[^>]*>[\s\S]*?<\/script>/g,'').matchAll(/>([^<>]+)<|(?:aria-label|title|placeholder|alt)="([^"]*)"/g)].map(m=>m[1]??m[2])
+      :[...text.matchAll(/'((?:[^'\\\n]|\\.)*)'|`((?:[^`\\]|\\.)*)`|"((?:[^"\\\n]|\\.)*)"/g)].map(m=>m[1]??m[2]??m[3]).filter(s=>!/^[#.\[]|^adventure(-[a-z]+|\?)?$/.test(s)); // Not a selector, and not the name the service and the stylesheet keep: adventure, adventure-invite, adventure?
+    for(const s of said)if(!names.includes(s)&&!(name==='pastlog.js'&&columns.includes(s)))assert.equal(s.match(word)?.[0],undefined,name+': '+s.trim().slice(0,90));
+  }
+  // What the service answers is read by people too: its refusals and the title it gives an entry without one.
+  const service=new URL('../deckfin-cloud/service/',import.meta.url);
+  for(const name of fs.readdirSync(service).filter(n=>/\.py$/.test(n)&&!/^test_/.test(n))){
+    const text=fs.readFileSync(new URL(name,service),'utf8');
+    for(const [,s] of text.matchAll(/(?:Refused\(\d+, ?|\.err\(\d+, ?| or )'((?:[^'\\\n]|\\.)*)'/g))if(!names.includes(s))assert.equal(s.match(word)?.[0],undefined,name+': '+s.slice(0,90));
+  }
+});
+test('a leg shows its tabs before its figures and keeps long explanations folded',()=>{
+  const html=fs.readFileSync(new URL('../deckfin-cloud/ui/cloud.html',import.meta.url),'utf8'),look=fs.readFileSync(new URL('../deckfin-cloud/ui/look.css',import.meta.url),'utf8');
+  const at=id=>{const i=html.indexOf('id="'+id+'"');assert.ok(i>0,id);return i};
+  assert.ok(at('legChips')<at('legTabs')&&at('legTabs')<at('myLog')&&at('legTabs')<at('scope')&&at('legTabs')<at('totals'),'Analysis, Charts, Moments and Details come right under the title');
+  // The totals belong to Analysis. The other tabs start with their own content.
+  assert.match(look,/#replayView:not\(\[data-leg=analysis\]\) :is\(#scope,#totals\)\{display:none\}/);
+  for(const text of ['Turns compare moving course','Enabling map tiles shares','Map tiles share the viewed area with OpenStreetMap and']){
+    const i=html.indexOf(text);if(i<0)continue;
+    assert.ok(html.lastIndexOf('<details',i)>html.lastIndexOf('</details>',i),'Folded behind a line that says what it is: '+text);
+  }
+  assert.equal(html.split('<summary>Never for navigation').length,3,'The warning itself stays in sight, on the trip and on the leg');
+});

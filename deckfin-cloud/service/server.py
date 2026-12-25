@@ -417,7 +417,7 @@ class H(BaseHTTPRequestHandler):
     left={row['sailingTrip']['id'] for row in existing.values() if row.get('sailingTrip')}
     for ident in affected-left:
      if c.execute('SELECT 1 FROM manual_legs WHERE owner=? AND adventure=?',(u['id'],ident)).fetchone():
-      c.rollback();self.err(409,'This adventure still has legs without GPS. Remove them before taking it apart.');return
+      c.rollback();self.err(409,'This trip still has legs without GPS. Remove them before taking it apart.');return
      if c.execute('SELECT 1 FROM trip_expenses WHERE owner=? AND adventure=?',(u['id'],ident)).fetchone():
       c.rollback();self.err(409,'This trip still has shared expenses. Remove them before taking it apart.');return
      # Without its legs nobody could open them again, not even their author.

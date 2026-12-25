@@ -5,7 +5,7 @@ const PastLog=(()=>{
     start:['date','dates','startdate','datefrom','fromdate','start'],end:['enddate','dateto','todate','end','finish'],
     boat:['boat','vessel','yacht','vesselname','boatname','yachtname','nameofvessel','nameofyacht'],boatModel:['model','type','vesseltype','boattype','yachttype','class','makeandmodel','typeofvessel'],
     boatLength:['loa','loam','length','lengthm','lengthmetres','lengthoverall'],from:['from','departure','departureport','startport','portfrom'],to:['to','arrival','arrivalport','destination','endport','portto'],
-    voyage:['voyage','passage','route','detailsofvoyage','voyagedetails','area','detailsofpassage'],role:['role','capacity','rank','position','roleonboard'],
+    voyage:['voyage','leg','passage','route','detailsofvoyage','voyagedetails','area','detailsofpassage'],role:['role','capacity','rank','position','roleonboard'],
     days:['days','seadays','daysonboard','daysaboard','noofdays','numberofdays','daysatsea'],miles:['miles','nm','distance','distancenm','nauticalmiles','logged','distancelogged','distancesailed','milesonboard','loggednm','confirmednm'],
     planned:['planned','plannednm','passagelength'],night:['night','nighthours','hoursatnight','nighthrs'],tidal:['tidal','tidalwaters'],overnight:['overnight','overnightpassage'],passageOnly:['passageonly'],passageNM:['passagenm'],small:['under24m','small'],instructor:['instructor','instructors','instructorname','nameofinstructor'],skipperName:['skipper','skippername','skippersname','nameofskipper'],crewNames:['crewnames','crewmembers','namesofcrew'],notes:['notes','remarks','comments','reflections']
   };
@@ -16,7 +16,7 @@ const PastLog=(()=>{
 Return only the CSV in a code block, with exactly this header row:
 ${columns.join(',')}
 
-One row per voyage or logbook line. Rules:
+One row per trip or logbook line. Rules:
 - Start date, End date: YYYY-MM-DD. The logbook writes the day first (06/07/19 is 6 July 2019). One-day sails have the same start and end.
 - Boat, Model: the boat's name, then its make or type. LOA m: length in metres, number only. Convert feet (1 ft = 0.3048 m).
 - From, To: ports. For a round trip repeat the port. Put stops in Notes.
@@ -79,7 +79,7 @@ After the CSV, list every value you could not read with certainty, with its date
       if(k)at[k]=i;else if(h)ignored.push(h);
     });
     if(!('start' in at)||!('miles' in at))throw Error('The first row needs at least a Date and a Miles column. Use the template.');
-    if(rows.length>500)throw Error('Import up to 500 voyages at a time.');
+    if(rows.length>500)throw Error('Import up to 500 trips at a time.');
     for(const r of rows)for(const k of ['start','end'])for(const m of (r[at[k]]||'').matchAll(/(?<![\d-])(\d{1,2})[\/.-](\d{1,2})[\/.-]\d{2,4}(?!\d)/g))if(+m[2]>12&&+m[1]<=12)throw Error('The dates look month first ('+m[0]+'). Nothing was read. Change them to YYYY-MM-DD.');
     rows.forEach((r,i)=>{
       const v=k=>k in at?r[at[k]]||'':'',bad=[],range=v('start').split(/\s+(?:-|–|to)\s+|\s*–\s*/i);
