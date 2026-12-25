@@ -267,5 +267,9 @@ const Shell=(()=>{
     $('replayView').dataset.leg=leg;$('overview').dataset.section=section;
     document.addEventListener('click',e=>{for(const m of document.querySelectorAll('details.menu[open]'))if(!m.contains(e.target)||e.target.closest('.menu>div button'))m.open=false});
   }
-  return {mount,account,sync,settle,room,list,show,trip,home,voyage,leave,page,forget:id=>art.delete(id),cover};
+  // True when the person is on this page because they went there. The leg on screen when the app starts is only where it starts,
+  // until someone opens or picks a leg themselves.
+  let own=false;
+  const picked=()=>{own=true},chose=where=>page()===where&&(where!=='leg'||own);
+  return {mount,account,sync,settle,room,list,show,trip,home,voyage,leave,page,chose,picked,forget:id=>art.delete(id),cover};
 })();

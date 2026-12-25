@@ -2,7 +2,7 @@
 // A sailing school: its people, and the trips its staff gave to it.
 // A school is a link between accounts. Nothing here reads a personal logbook, and the server decides what each role sees.
 const School=(()=>{
-  let data=null,at=null,tab='today',room=null,turn=0;
+  let data=null,at=null,tab='today',room=null,turn=0,reading=null;
   const NAMES={admin:'Admin',instructor:'Instructor',student:'Student'},ROLES=Object.keys(NAMES);
   const day=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}),short=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',timeZone:'UTC'}),month=new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'UTC'});
   // The page before this release has no school in it: then every door here stays shut.
@@ -33,10 +33,13 @@ const School=(()=>{
   // A reading that started before a change must not draw the old state over it.
   const send=async(name,body)=>{turn++;const next=await api(name,{account:user.email,...body});turn++;take(next);return next};
   // Someone looking at another whole account, or at the offline copy, has no school here. A server from before this release answers 404: stay quiet.
-  async function load(){
-    if(!ready()||archive||viewing&&!viewing.adventure)return;
-    const id=++turn;
-    try{const next=await api('schools');if(id===turn)take(next)}catch{}
+  // One reading at a time: whoever asks while it runs waits for the same answer, so nobody is left without one.
+  function load(){
+    if(!ready()||archive||viewing&&!viewing.adventure)return Promise.resolve();
+    return reading||=(async()=>{
+      const id=++turn;
+      try{const next=await api('schools');if(id===turn)take(next)}catch{}finally{reading=null}
+    })();
   }
   async function show(id,name){
     if(!ready())return;

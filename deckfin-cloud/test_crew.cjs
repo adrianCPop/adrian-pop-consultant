@@ -233,11 +233,25 @@ const {until,open,tiny,assert}=require('./ui_harness.cjs');
     const loose=log.entries.find(e=>!e.row.sailingTrip);loose.row.sailingTrip={id:B,name:'Black Sea'};
     assert.ok((await post('logbook',{entries:[loose]})).entries);
     const two=await page(owner.jar);
-    await until('two adventures loaded',()=>!two.$('boatCrew').disabled);two.$('overviewTab').click();
+    // Start-up still reads the account list. Someone who opens a leg meanwhile stays on that leg.
+    const tw=two.$('room').ownerDocument.defaultView,real=tw.fetch;let slow=null,go;
+    tw.fetch=(path,opt)=>path==='api/admin'&&!slow?(slow=new Promise(r=>{go=r}).then(()=>real(path,opt))):real(path,opt);
+    await until('two adventures loaded',()=>!two.$('boatCrew').disabled);
+    two.$('overviewTab').click();
     await until('two cards',()=>two.$('routes').querySelectorAll('.adventure').length===2);
     assert.equal(two.$('room').hidden,true);
     const legLink=name=>[...two.$('routes').querySelectorAll('.legLink')].find(n=>n.textContent.includes(name));
     legLink('Morning Sail').click();await until('strip',()=>!two.$('replayView').hidden&&!two.$('legPhotos').hidden);
+    assert.ok(slow,'Start-up was still reading');go();await slow;await new Promise(r=>setTimeout(r,150));tw.fetch=real;
+    assert.ok(!two.$('replayView').hidden&&two.$('dashboard').dataset.page==='leg','The end of start-up does not throw an open leg back to the list');
+    // The same for a leg picked from the list of legs on the first screen.
+    const three=await page(owner.jar),w3=three.$('room').ownerDocument.defaultView,real3=w3.fetch;let slow3=null,go3;
+    w3.fetch=(path,opt)=>path==='api/admin'&&!slow3?(slow3=new Promise(r=>{go3=r}).then(()=>real3(path,opt))):real3(path,opt);
+    await until('legs listed',()=>slow3&&three.$('choose').options.length>1&&three.$('choose').value!=='');
+    const other=[...three.$('choose').options].find(o=>!o.selected).value;
+    three.$('choose').value=other;three.$('choose').dispatchEvent(new w3.Event('change'));
+    go3();await slow3;await new Promise(r=>setTimeout(r,150));w3.fetch=real3;
+    assert.ok(!three.$('replayView').hidden&&three.$('overview').hidden,'A leg picked during start-up stays open');assert.equal(three.$('choose').value,other);
     two.$('overviewTab').click();await until('all voyages',()=>two.$('routes').querySelectorAll('.adventure').length===2&&two.$('room').hidden);
     legLink('Morning Sail').click();await until('strip returns',()=>!two.$('legPhotos').hidden&&!two.$('memoriesTab').hidden);
     two.$('memoriesTab').click();await until('first adventure',()=>!two.$('room').hidden&&!two.$('overview').hidden&&two.text('roomTitle')==='Winter in the Canaries');

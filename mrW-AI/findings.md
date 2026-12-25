@@ -335,3 +335,11 @@ The review of the redesign found old gaps made easy: leg chips above an open for
 **Also**: In zsh an unquoted variable is one word. Captures for four screen sizes ran as four copies of the phone until the arguments were passed one by one.
 **Decided here, open to change**: a school is a tab, not a switch between two spaces; a school link lasts seven days; a plan with open dates may be given to a school; the owner can still move the dates of a school trip afterwards.
 
+### FINDING-47: The end of start-up must not move someone who already went somewhere
+**Context**: After the release with schools, the crew page test failed about one run in ten. Start-up ends by showing the list of trips. Someone who had opened a leg while start-up was still reading the account list was thrown back to that list. The gap was old; one more request at start-up (the schools) made it wide enough to see. The same family: a second reading of the schools replaced the first, and the page that waited for the first was left without an answer.
+**Rule**: Whatever start-up does last, it asks first whether the person already chose a place: a leg, the Logbook, the Passport, the Account, the School. Each new page and each new way to open one is added to that question.
+**Rule**: Two callers that read the same thing share one request. Dropping the older answer is right only when a change came in between, never when the newer caller is still waiting.
+**Also**: A test that fails one run in ten is a finding, not noise. Run it on the commit before the change: eight clean runs there showed the change had made it worse.
+**Also**: A test of a race holds the slow answer itself and lets it go when the step is ready. A fixed delay passes on one machine and proves nothing on a slower one. Put the hook in before the code can reach the request.
+**Also**: Run every suite after the release is pinned, and before saying the release is done. The pin was right; the flake showed only then.
+

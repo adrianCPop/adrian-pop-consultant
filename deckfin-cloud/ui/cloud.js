@@ -118,8 +118,8 @@ async function start(joined=false){
     School.load(); // Behind the rest: the trips do not wait for it.
     if(!$('admin').hidden)await admin();
     if(viewing&&!viewing.adventure)$('passportTab').hidden=true;
-    // Someone who opened the Logbook, Passport or Account while this was reading stays there. A shared view always opens on what was shared.
-    if(viewing||$('passport').hidden&&$('settingsPage').hidden&&!School.visible())showOverview(true);
+    // Someone who opened the Logbook, Passport, Account, the School or a leg while this was reading stays there. A shared view always opens on what was shared.
+    if(viewing||$('passport').hidden&&$('settingsPage').hidden&&!School.visible()&&!Shell.chose('leg'))showOverview(true);
   }catch(e){msg(e)}
 }
 let legsChanged=false;
@@ -262,7 +262,7 @@ function list(){
     $('choose').add(new Option(title+'  ·  '+date(t.latest)+'  ·  '+kind,i,false,active));
   });
   $('trips').scrollTop=scroll;
-  $('choose').onchange=()=>{const t=arrange[+$('choose').value];if(stays(t)){$('choose').value=String(arrange.findIndex(x=>same(x,current)));return}return select(t).catch(msg)};
+  $('choose').onchange=()=>{const t=arrange[+$('choose').value];Shell.picked();if(stays(t)){$('choose').value=String(arrange.findIndex(x=>same(x,current)));return}return select(t).catch(msg)};
 }
 async function loadTrips(){
   const id=++request;
@@ -719,7 +719,7 @@ function openDetails(){
 function showOverview(show){
   if(!views)return Promise.resolve();
   Shell.leave();Passport.hide();
-  stop();views.hidden=!show;$('replayView').hidden=show;
+  stop();views.hidden=!show;$('replayView').hidden=show;if(!show)Shell.picked();
   if(!show){Shell.sync(true);setTimeout(Shell.settle)}
   if(show){if(archive){$('atlasTiles').checked=false;$('atlasCredit').hidden=true}return loadOverview().catch(msg)}
   atlasRequest++;if(points.length){if(followFit)fit();drawChart();render()}

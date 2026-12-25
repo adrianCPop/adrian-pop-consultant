@@ -2855,7 +2855,7 @@ const Together=(()=>{
 // A sailing school: its people, and the trips its staff gave to it.
 // A school is a link between accounts. Nothing here reads a personal logbook, and the server decides what each role sees.
 const School=(()=>{
-  let data=null,at=null,tab='today',room=null,turn=0;
+  let data=null,at=null,tab='today',room=null,turn=0,reading=null;
   const NAMES={admin:'Admin',instructor:'Instructor',student:'Student'},ROLES=Object.keys(NAMES);
   const day=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}),short=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',timeZone:'UTC'}),month=new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'UTC'});
   // The page before this release has no school in it: then every door here stays shut.
@@ -2886,10 +2886,13 @@ const School=(()=>{
   // A reading that started before a change must not draw the old state over it.
   const send=async(name,body)=>{turn++;const next=await api(name,{account:user.email,...body});turn++;take(next);return next};
   // Someone looking at another whole account, or at the offline copy, has no school here. A server from before this release answers 404: stay quiet.
-  async function load(){
-    if(!ready()||archive||viewing&&!viewing.adventure)return;
-    const id=++turn;
-    try{const next=await api('schools');if(id===turn)take(next)}catch{}
+  // One reading at a time: whoever asks while it runs waits for the same answer, so nobody is left without one.
+  function load(){
+    if(!ready()||archive||viewing&&!viewing.adventure)return Promise.resolve();
+    return reading||=(async()=>{
+      const id=++turn;
+      try{const next=await api('schools');if(id===turn)take(next)}catch{}finally{reading=null}
+    })();
   }
   async function show(id,name){
     if(!ready())return;
@@ -4682,7 +4685,11 @@ const Shell=(()=>{
     $('replayView').dataset.leg=leg;$('overview').dataset.section=section;
     document.addEventListener('click',e=>{for(const m of document.querySelectorAll('details.menu[open]'))if(!m.contains(e.target)||e.target.closest('.menu>div button'))m.open=false});
   }
-  return {mount,account,sync,settle,room,list,show,trip,home,voyage,leave,page,forget:id=>art.delete(id),cover};
+  // True when the person is on this page because they went there. The leg on screen when the app starts is only where it starts,
+  // until someone opens or picks a leg themselves.
+  let own=false;
+  const picked=()=>{own=true},chose=where=>page()===where&&(where!=='leg'||own);
+  return {mount,account,sync,settle,room,list,show,trip,home,voyage,leave,page,chose,picked,forget:id=>art.delete(id),cover};
 })();
 
 ;
@@ -5802,8 +5809,8 @@ async function start(joined=false){
     School.load(); // Behind the rest: the trips do not wait for it.
     if(!$('admin').hidden)await admin();
     if(viewing&&!viewing.adventure)$('passportTab').hidden=true;
-    // Someone who opened the Logbook, Passport or Account while this was reading stays there. A shared view always opens on what was shared.
-    if(viewing||$('passport').hidden&&$('settingsPage').hidden&&!School.visible())showOverview(true);
+    // Someone who opened the Logbook, Passport, Account, the School or a leg while this was reading stays there. A shared view always opens on what was shared.
+    if(viewing||$('passport').hidden&&$('settingsPage').hidden&&!School.visible()&&!Shell.chose('leg'))showOverview(true);
   }catch(e){msg(e)}
 }
 let legsChanged=false;
@@ -5946,7 +5953,7 @@ function list(){
     $('choose').add(new Option(title+'  ·  '+date(t.latest)+'  ·  '+kind,i,false,active));
   });
   $('trips').scrollTop=scroll;
-  $('choose').onchange=()=>{const t=arrange[+$('choose').value];if(stays(t)){$('choose').value=String(arrange.findIndex(x=>same(x,current)));return}return select(t).catch(msg)};
+  $('choose').onchange=()=>{const t=arrange[+$('choose').value];Shell.picked();if(stays(t)){$('choose').value=String(arrange.findIndex(x=>same(x,current)));return}return select(t).catch(msg)};
 }
 async function loadTrips(){
   const id=++request;
@@ -6403,7 +6410,7 @@ function openDetails(){
 function showOverview(show){
   if(!views)return Promise.resolve();
   Shell.leave();Passport.hide();
-  stop();views.hidden=!show;$('replayView').hidden=show;
+  stop();views.hidden=!show;$('replayView').hidden=show;if(!show)Shell.picked();
   if(!show){Shell.sync(true);setTimeout(Shell.settle)}
   if(show){if(archive){$('atlasTiles').checked=false;$('atlasCredit').hidden=true}return loadOverview().catch(msg)}
   atlasRequest++;if(points.length){if(followFit)fit();drawChart();render()}
