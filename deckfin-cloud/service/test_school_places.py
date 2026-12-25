@@ -377,8 +377,21 @@ class PlacesTests(PlacesBase):
         with self.app.db() as c:
             self.assertEqual(c.execute('SELECT count(*) FROM school_offers WHERE school=?', (own,)).fetchone()[0], 0)
 
+    def test_a_member_with_no_role_the_school_knows_asks_for_nothing(self):
+        """No request writes such a line. A trip that takes sign-ups is not in their list, so it is not there when they
+        ask about a place either: the list and the question go by one rule."""
+        school = self.ready()
+        with self.app.db() as c:
+            c.execute("UPDATE school_members SET roles='captain' WHERE school=? AND uid=?", (school, self.second))
+        self.assertEqual(self.school('second', school)['trips'], [])
+        self.assertEqual(self.ask(school, 'second'), (404, {'error': 'Trip not found'}))
+        self.assertEqual(self.ask(school, 'second', on=False), (404, {'error': 'Trip not found'}))
+        # Staff and students are answered as before.
+        self.assertEqual(self.ask(school, 'admin')[1], {'error': 'Only a student of the school asks for a place'})
+        self.assertEqual(self.ask(school, 'third')[0], 200)
+
     def test_limits_and_tables(self):
-        import school as module
+        import school_places as module
         with self.app.db() as c:
             names = {r['name'] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         self.assertTrue({'school_offers', 'school_signups'} <= names)

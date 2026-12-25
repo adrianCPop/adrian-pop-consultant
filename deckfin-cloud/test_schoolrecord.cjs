@@ -25,16 +25,25 @@ run('a school trip: miles confirmed by the school, added by the person to their 
   const b=await page();await until('sign in b',()=>!b.$('auth').hidden);await b.auth('bob');await until('ready b',()=>!b.$('dashboard').hidden);await quiet(b);
   await post(b,'bob','school-join',{invite:link.split('=')[1]});
   const read=async()=>(await (await win(a).fetch('api/schools',{})).json()).schools.find(x=>x.id===school),host=(await read()).trips[0].owner;
-  const set=await post(a,'adrian','school-offer',{school,host,id:PLAN,version:0,open:true,price:0,deposit:0,currency:'EUR',boats:[{name:'Demo Breeze',model:'',berths:4,lead:''}]});
+  const set=await post(a,'adrian','school-offer',{school,host,id:PLAN,version:0,open:true,price:300,deposit:0,currency:'EUR',boats:[{name:'Demo Breeze',model:'',berths:4,lead:''}]});
   const fleet=set.schools[0].trips[0].offer.fleet,bob=(await read()).people.find(p=>p.name==='Bob Mate').id;
   await post(a,'adrian','school-place',{school,host,id:PLAN,member:bob,state:'in',boat:fleet[0].id});
   const plans=(await (await win(a).fetch('api/logbook',{})).json()).plans.find(p=>p.id===PLAN);
   await post(a,'adrian','logbook',{entries:[],plan:{id:PLAN,version:plans.version,row:{...row,start:iso(-9),end:iso(-2)}}});
+  // A second trip, still ahead, where the same student asks for a place.
+  const NEXT='923e4567-e89b-42d3-a456-426614174000';
+  await post(a,'adrian','logbook',{entries:[],plan:{id:NEXT,version:0,row:{name:'Autumn in Madeira',start:iso(40),end:iso(47),from:'Funchal',to:'Porto Santo',boat:'Second Wind',crew:[{name:'Adrian',role:'Skipper'}]}}});
+  await post(a,'adrian','school-trip',{school,id:NEXT,on:true});
+  await post(a,'adrian','school-offer',{school,host,id:NEXT,version:0,open:true,price:0,deposit:0,currency:'EUR',boats:[{name:'Second Wind',model:'',berths:4,lead:''}]});
+  await post(b,'bob','school-ask',{school,host,id:NEXT,on:true});
   await win(a).eval('Passage.sync()');await win(a).eval('School.load()');await win(a).eval('School.show()');await until('school',()=>!a.$('schoolPage').hidden);await quiet(a);
 
   // 1. Today says whose miles wait, and leads to the list. Nothing is sent before the miles are given.
   tab(a,'today');
   await until('owed',()=>/Miles to confirm/.test(body(a).textContent)&&/Bob Mate has no confirmed miles on Summer in the Azores/.test(body(a).textContent));
+  // What the school owes comes before what it is asked.
+  assert.deepEqual([...body(a).querySelectorAll('h2')].map(n=>n.textContent).slice(0,2),['Miles to confirm','Waiting for an answer']);
+  assert.match(body(a).textContent,/Bob Mate asks for a place on Autumn in Madeira/);
   press(lineOf(a,'Bob Mate has no confirmed miles'),'Confirm miles');
   await until('the list',()=>/Back to the season/.test(body(a).textContent)&&find(body(a),'Sign off')?.getAttribute('aria-pressed')==='true');
   assert.match(lineOf(a,'Bob Mate').textContent,/Demo Breeze · Miles not confirmed yet · No skill marked yet/);
@@ -72,6 +81,7 @@ run('a school trip: miles confirmed by the school, added by the person to their 
   tab(b,'season');
   await until('told',()=>cardOf(b,'Summer')&&/Adrian confirmed 126\.5 NM, 6 sea days, 4 h at night, as crew, tidal\./.test(cardOf(b,'Summer').textContent));
   assert.match(cardOf(b,'Summer').textContent,/They are not in your logbook until you add them\./);assert.match(cardOf(b,'Summer').textContent,RYA);
+  assert.match(cardOf(b,'Summer').textContent,/You pay the school directly/,'A price with no deposit is still paid to the school');
   assert.ok(!find(body(b),'Sign off')&&!find(cardOf(b,'Summer'),'Places'),'A student has no list to open');
   b.$('logbookTab').click();
   await until('notice',()=>!b.$('logbookReview').hidden&&/Blue Water School confirmed 126\.5 NM for you on Summer in the Azores/.test(b.text('reviewList')));
@@ -130,4 +140,15 @@ run('a school trip: miles confirmed by the school, added by the person to their 
   press(asked(),same[0]);
   await until('marked',()=>/Confirmed by Adrian, Blue Water School: 126\.50 NM/.test(b.text('history'))&&!/Blue Water School confirmed/.test(b.text('reviewList')));
   assert.equal(b.$('history').querySelectorAll('.tripCard').length,1,'Still one trip');
+
+  // 6. The trip is moved to a later day while a confirmation stands. Nothing new is confirmed before it leaves again,
+  // and who runs the trip can still take the school's word back.
+  const moved=(await (await win(a).fetch('api/logbook',{})).json()).plans.find(p=>p.id===PLAN);
+  await post(a,'adrian','logbook',{entries:[],plan:{id:PLAN,version:moved.version,row:{...row,start:iso(20),end:iso(27)}}});
+  await win(a).eval('School.load()');await quiet(a);
+  await until('not left any more',()=>lineOf(a,'Bob Mate')&&!find(lineOf(a,'Bob Mate'),'Change miles'));
+  assert.match(lineOf(a,'Bob Mate').textContent,/126\.5 NM/);
+  assert.ok(find(lineOf(a,'Bob Mate'),'Take back')&&!find(lineOf(a,'Bob Mate'),'Skills'));
+  press(lineOf(a,'Bob Mate'),'Take back');inDialog(a,'Take back');
+  await until('taken back, and nothing left to sign off',()=>!dialog(a).open&&!find(body(a),'Sign off')&&!/126\.5 NM/.test(body(a).textContent)&&/Aboard.*Bob Mate/.test(body(a).textContent));
 });

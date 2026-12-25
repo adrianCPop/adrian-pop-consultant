@@ -30,6 +30,7 @@ run('a school trip: boats and places, a sign-up, a place, recorded payments',asy
   assert.equal(a.text('schoolDialogTitle'),'Boats, places and price');
   const form=()=>a.$('schoolDialogBody').querySelector('form'),named=n=>form().querySelector('[name="'+n+'"]');
   assert.equal(named('boatName').value,'Demo Breeze');assert.equal(named('open').checked,false);
+  assert.deepEqual([...named('lead').options].map(o=>o.textContent),['Not chosen yet','Adrian'],'A boat is led by who teaches, never by a student');
   assert.match(form().textContent,/Every student of Blue Water School will see the card of this trip/);
   assert.match(form().textContent,/Deckfin records what the school received\. It takes no money\./);
   // A price that is no whole number is refused before anything is sent.

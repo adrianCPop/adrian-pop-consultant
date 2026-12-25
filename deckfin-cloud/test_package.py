@@ -7,7 +7,7 @@ with tempfile.TemporaryDirectory() as tmp:
     package(target)
     with zipfile.ZipFile(target.with_suffix('.zip')) as z:
         names={str(Path(n).relative_to(target.name)) for n in z.namelist()}
-        expected={'DeployDeckfinTogether.command','publish.sh','rollback.sh','SHA256SUMS','activity.sha','expected.sha','patch.py','ui/cloud.html','ui/cloud.css','ui/cloud.js','service/server.py','service/adventures.py','service/photos.py','service/passport.py','service/journal.py','service/ai.py','service/weather.py','service/school.py','service/geocode.py','service/update.sh','service/restore.sh'}
+        expected={'DeployDeckfinTogether.command','publish.sh','rollback.sh','SHA256SUMS','activity.sha','expected.sha','patch.py','ui/cloud.html','ui/cloud.css','ui/cloud.js','service/server.py','service/adventures.py','service/photos.py','service/passport.py','service/journal.py','service/ai.py','service/weather.py','service/school.py','service/school_access.py','service/school_places.py','service/school_record.py','service/geocode.py','service/update.sh','service/restore.sh'}
         assert names==expected and z.testzip() is None
     for line in (target/'SHA256SUMS').read_text().splitlines():
         sha,name=line.split()
