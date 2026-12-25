@@ -1482,12 +1482,10 @@ const Passage=(()=>{
     const saved=book.get(logKey());
     $('aboard').hidden=!saved?.boat;
     $('aboard').textContent=saved?[saved.sailingTrip?.name,saved.boat,saved.boatModel,saved.boatLength?saved.boatLength+' m':'',saved.crew.length?saved.crew.length+' crew':''].filter(Boolean).join(' · '):'';
-    // The goal this person chose in the Passport. Another person's logbook is read against the Offshore targets.
-    const goal=viewing?null:Passport.goal(),totals=DeckLog.progress([...book.values()],Date.now(),goal),title=$('localGoals')?.querySelector('h3'),link=$('localGoals')?.querySelector('a');
-    if(title)title.textContent=DeckLog.goalName(goal)+' · Sail';if(link)link.href=DeckLog.level(goal).source;
+    // This box is for a file opened without an account, so it has no goal of its own: Yachtmaster Offshore.
+    const totals=DeckLog.progress([...book.values()]);
     if($('logTides'))$('logTides').textContent=DeckLog.explain([...book.values()]);
-    // Night hours are not in a log entry, so they are counted in the Passport only.
-    $('progressLog').replaceChildren(...DeckLog.targets(goal).filter(([,key])=>key!=='night').map(([label,key,max])=>{
+    $('progressLog').replaceChildren(...DeckLog.goals.map(([label,key,max])=>{
       const cell=el('div',''),bar=el('progress','');
       bar.max=max;bar.value=totals[key];bar.setAttribute('aria-label',label);
       cell.append(el('small',label),el('b',Number(totals[key].toFixed(2))+' / '+max),bar);return cell;
@@ -4659,29 +4657,31 @@ const Passport=(()=>{
   const flag=code=>String.fromCodePoint(...[...code].map(c=>127397+c.charCodeAt(0)));
   const nm=v=>v.toFixed(2)+' NM',time=ms=>Math.floor(ms/3600000)+' h '+String(Math.floor(ms/60000)%60).padStart(2,'0')+' min';
   const send=async(name,body)=>{data=await api(name,{account:user.email,...body});redraw()};
-  // The goal: the RYA level this person chose. Kept with the account; a copy in this browser serves the page of a leg before the Passport is read.
-  const goalKey=()=>'deckfin.goal.'+(user?.email||'');
-  function goal(){
-    if(data)return data.goal||null;
-    try{const g=JSON.parse(localStorage.getItem(goalKey()));return g&&typeof g.level==='string'?{level:g.level,course:g.course===true}:null}catch{return null}
-  }
-  let goalShown;
+  // The goal: the RYA level this person chose, kept with the account. A page of the previous release has no place to say which level
+  // it is and names Yachtmaster Offshore, so there the targets stay those.
+  const goal=()=>$('goalLevel').closest('#yachtmaster')?data?.goal||null:null;
   function drawGoal(g){
     const l=DeckLog.level(g),pick=$('goalLevel'),has=k=>k in l.need;
     if(!pick.options.length)pick.append(...DeckLog.levels.map(x=>new Option(x.name,x.id)));
     pick.value=l.id;$('goalTitle').textContent=l.name;$('goalCourse').checked=!!g?.course;$('goalCourseRow').hidden=!l.held;
     $('goalNote').textContent=(l.exam?'Personal targets from the minimum sea time of the exam. They count only what you confirmed in the past 10 years.':'What the RYA asks before the practical course. Everything you confirmed counts, whenever it was.')+(has('night')?' Night hours of a GPS track are estimated from the sun.':'');
     $('goalSource').href=l.source;$('passageBox').hidden=!has('passages');$('passportTides').hidden=!has('tidal');$('yachtmaster').classList.toggle('noTides',!has('tidal'));
-    try{if(g)localStorage.setItem(goalKey(),JSON.stringify(g));else localStorage.removeItem(goalKey())}catch{}
-    // The page of a leg shows the same goal.
-    const now=JSON.stringify(g);if(now!==goalShown){goalShown=now;if(current&&current.source!=='local'&&!viewing)Passage.showProgress()}
   }
+  // The choice stays under the fingers while it is saved: with the keyboard every arrow is a choice. The last one wins.
+  let goalWant=null,goalBusy=false;
   async function saveGoal(){
-    const pick=$('goalLevel'),box=$('goalCourse');pick.disabled=box.disabled=true;$('passportMsg').textContent='';
-    try{await send('passport-goal',{goal:pick.value,course:box.checked})}
-    catch(e){$('passportMsg').textContent=e.message||'The goal was not saved. Try again.';drawGoal(goal())}
-    finally{pick.disabled=box.disabled=false}
+    goalWant={goal:$('goalLevel').value,course:$('goalCourse').checked};
+    if(goalBusy)return;goalBusy=true;
+    try{
+      for(let sent=null;sent!==goalWant;){
+        sent=goalWant;turn++; // A reading of the Passport that started earlier must not draw the old goal over this one.
+        await send('passport-goal',sent);
+        if(sent!==goalWant){$('goalLevel').value=goalWant.goal;$('goalCourse').checked=goalWant.course}
+      }
+    }catch(e){msg('The goal was not saved. Reload the page and try again.');drawGoal(goal())}
+    finally{goalBusy=false}
   }
+
   function stamp(a,i){
     const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),add=(tag,attrs,text)=>{
       const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(text)n.textContent=text;svg.append(n);
@@ -5069,7 +5069,7 @@ const Passport=(()=>{
     BigMap.hands(c,{zoom:step,pan(dx,dy){const s=256*2**zoomTo;middle=[middle[0]-dx/s,Math.max(0,Math.min(1,middle[1]-dy/s))];map()}});
     new ResizeObserver(map).observe(c);
   }
-  return {...pure,mount,goal,data:()=>data,confirmLengths,lengths:()=>unknownLengths(),load,row:historyRow,openPast,savePast,confirmLeg:l=>l.own&&!l.manual?inLogbook(l):openClaim(l),offer,log,logged,rescue,restore,busy,show,hide,map,repaint:redraw,visible:()=>!$('passport').hidden,onMap:onPage};
+  return {...pure,mount,goal:()=>data?goal():null,data:()=>data,confirmLengths,lengths:()=>unknownLengths(),load,row:historyRow,openPast,savePast,confirmLeg:l=>l.own&&!l.manual?inLogbook(l):openClaim(l),offer,log,logged,rescue,restore,busy,show,hide,map,repaint:redraw,visible:()=>!$('passport').hidden,onMap:onPage};
 })();
 if(typeof module!=='undefined')module.exports=Passport;
 
@@ -5200,7 +5200,8 @@ const Logbook=(()=>{
     if(r.unconfirmed.length)items.push(note(plural(r.unconfirmed.length,'entry').replace('entrys','entries')+' not confirmed by you yet: '+r.unconfirmed.slice(0,3).map(l=>l.title).join(', ')+(r.unconfirmed.length>3?'…':'')+'.',[button('Review first',()=>Passport.confirmLeg(r.unconfirmed[0]))]));
     if(r.noDays.length)items.push(note(plural(r.noDays.length,'entry').replace('entrys','entries')+' without sea days. They add miles but no days to your goal.',[button('Add days',()=>r.noDays[0].past?Passport.openPast(r.noDays[0]):Passport.confirmLeg(r.noDays[0]))]));
     const boats=Passport.lengths();
-    if(boats.length)items.push(note('Boat length is missing on '+plural(boats.length,'trip')+', so tidal miles and skipper days under 24 m are not counted there.',[button('All under 24 m',Passport.confirmLengths),button('Enter a length',()=>Passport.openPast(boats[0]))]));
+    // A course asks nothing about tides or the length of the boat.
+    if(boats.length&&DeckLog.level(Passport.goal()).need.tidal)items.push(note('Boat length is missing on '+plural(boats.length,'trip')+', so tidal miles and skipper days under 24 m are not counted there.',[button('All under 24 m',Passport.confirmLengths),button('Enter a length',()=>Passport.openPast(boats[0]))]));
     if(r.noPeople.length)items.push(note(plural(r.noPeople.length,'trip')+' without people aboard.',[button('Add people',()=>openPeople(r.noPeople[0]))]));
     $('reviewList').replaceChildren(...items);$('logbookReview').hidden=!items.length;$('reviewCount').textContent=String(items.length);
   }

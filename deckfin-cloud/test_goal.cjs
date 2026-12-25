@@ -33,14 +33,26 @@ run('choose a goal and see only its targets',async({base,page})=>{
   assert.deepEqual([...p.$('passportGoals').querySelectorAll('em')].map(n=>n.textContent),[' / 400',' / 200',' / 12',' / 2',' / 12']);
 
   // 4. The choice is kept with the account: another visit shows it, also on the page of a leg.
-  await until('stored',async()=>(await fetch(new URL('api/passport',base),{headers:{Cookie:p.jar.cookie}}).then(r=>r.json())).goal?.course===true);
+  assert.deepEqual((await fetch(new URL('api/passport',base),{headers:{Cookie:p.jar.cookie}}).then(r=>r.json())).goal,{level:'yachtmaster-coastal',course:true});
   await quiet();const jar=p.jar;p.close();
   p=await enter(jar);await passport();
   assert.equal(p.text('goalTitle'),'Yachtmaster Coastal');assert.equal(p.$('goalLevel').value,'yachtmaster-coastal');assert.ok(p.$('goalCourse').checked);
   assert.equal(names().length,5);
-  assert.match(p.$('localGoals').querySelector('h3').textContent,/^Yachtmaster Coastal/);
   assert.match(p.$('logForm').elements.confirmed.parentElement.textContent,/Count toward my goal/,'The box of a leg names the goal, not one level');
   assert.doesNotMatch(p.$('logView').textContent+p.$('logForm').textContent,/Yachtmaster Sail/);
   assert.doesNotMatch(p.$('yachtmaster').textContent,/voyage|adventure/i);
+
+  // 5. A save that fails says so where it is seen, and the page goes back to what is stored.
+  const w=p.$('auth').ownerDocument.defaultView,real=w.fetch;
+  w.fetch=async(u,o)=>String(u).includes('passport-goal')?{ok:false,status:404,json:async()=>({error:'Not found'})}:real(u,o);
+  const s=p.$('goalLevel');s.value='day-skipper';s.dispatchEvent(new w.Event('change'));
+  await until('said',()=>/goal was not saved/i.test(p.text('message')));
+  assert.equal(s.value,'yachtmaster-coastal');assert.equal(p.text('goalTitle'),'Yachtmaster Coastal');assert.ok(!s.disabled);
+  w.fetch=real;
+
+  // 6. A course asks nothing about boats under 24 m, so the Logbook does not ask either.
+  await pick('coastal-skipper','Coastal Skipper');assert.ok(!s.disabled,'The choice stays under the fingers while it is saved');
+  p.$('logbookTab').click();await until('logbook',()=>!p.$('logbookPage').hidden);
+  assert.doesNotMatch(p.text('logbookPage'),/under 24 m are not counted/);
   await quiet();
 });

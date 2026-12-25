@@ -198,7 +198,7 @@ Use + Passage only to record a passage whose mileage belongs to a longer trip. I
 
 ## My goal
 
-The Passport shows one goal: the RYA level the person chose under My goal. Day Skipper and Coastal Skipper show what the RYA asks before the practical course; Yachtmaster Coastal and Yachtmaster Offshore show the minimum sea time of the exam. With no choice the goal is Yachtmaster Offshore, as it always was. Only the targets of that level are drawn, also on the page of a leg and in the printed CV.
+The Passport shows one goal: the RYA level the person chose under My goal. Day Skipper and Coastal Skipper show what the RYA asks before the practical course; Yachtmaster Coastal and Yachtmaster Offshore show the minimum sea time of the exam. With no choice the goal is Yachtmaster Offshore, as it always was. Only the targets of that level are drawn, also in the printed CV and in what the Logbook asks to review.
 
 | Level | Sea days | Skipper days | Miles | Night hours | Passages over 60 NM |
 |---|---|---|---|---|---|
@@ -209,7 +209,7 @@ The Passport shows one goal: the RYA level the person chose under My goal. Day S
 
 The figures were read on rya.org.uk on 2026-12-25 and stand in `ui/log.js` with the address of each page; check them there when the RYA changes its pages. Half of the miles of an exam are asked in tidal waters on boats under 24 m. An exam counts what was confirmed in the past 10 years; a course counts everything confirmed and does not ask for the length of the boat. Night hours come from the track, by the position of the sun, or from what was typed for a past trip. Yachtmaster Ocean is not offered: its qualifying passage asks for things Deckfin does not record, such as the distance from land.
 
-The choice is kept with the account in the table `passport_goals` (new, added on start) and saved by `passport-goal`. A copy in the browser serves the page of a leg before the Passport is read. This is a personal record, not an RYA certificate. `test_goal.cjs`, `tests/deckfin-log.test.mjs` and `service/test_passport.py` check it.
+The choice is kept with the account in the table `passport_goals` (new, added on start) and saved by `passport-goal`. The box of targets on the page of a leg is only for a file opened without an account and stays Yachtmaster Offshore. A page of the previous release has no place to name the level, so it keeps the Offshore targets until it is reloaded. This is a personal record, not an RYA certificate. `test_goal.cjs`, `tests/deckfin-log.test.mjs` and `service/test_passport.py` check it.
 
 Optional CSV columns include Under 24 m and Passage only (yes/no), plus Passage NM for the actual passage distance. For a passage-only row set Miles and Days to zero, enter Passage NM, and leave Planned NM at zero unless the shortest planned navigable route is known. Missing dates are reported and skipped. A duplicate import leaves the existing entry unchanged.
 

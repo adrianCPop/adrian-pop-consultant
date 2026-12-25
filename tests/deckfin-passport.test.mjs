@@ -68,3 +68,10 @@ test('round trip preserves passage date, overnight and length; planned takes pre
  const other={...l,log:{...log,planned:66}};
  assert.equal(L.progress(P.logRows([l,other]),Date.UTC(2026,11,20)).passages,1);
 });
+
+test('night hours of a leg reach the goal; a passage inside a trip adds none',()=>{
+ const L=require('../deckfin-cloud/ui/log.js'),log={days:1,miles:20,role:'Crew',tidal:false,small:true,overnight:false,planned:0};
+ const rows=P.logRows([leg({confirmed:20,log,nightMs:5400000}),leg({confirmed:20,log,start:Date.UTC(2026,5,2),date:'2026-06-02'}),leg({past:true,counts:false,distance:0,confirmed:0,row:{passageOnly:true},log:{...log,planned:67},nightMs:3600000})]);
+ assert.equal(L.progress(rows,Date.UTC(2026,11,20),{level:'day-skipper'}).night,1.5);
+ assert.equal(L.progress(rows,Date.UTC(2026,11,20)).night,1.5);
+});

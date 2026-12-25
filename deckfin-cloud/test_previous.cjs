@@ -13,5 +13,12 @@ run('the previous page with the new script',async({page})=>{
   leg.click();await until('voyage',()=>p.$('tripTitle').textContent&&p.$('dashboard').dataset.page==='leg');
   for(const t of ['logbookTab','passportTab','accountTab'])p.$(t).click();
   await until('account',()=>!p.$('settingsPage').hidden);
+  // A goal chosen on the new page does not relabel the old one: its heading says Yachtmaster Offshore, so its targets stay those.
+  if(!old.includes('id="goalLevel"')){
+    await p.$('auth').ownerDocument.defaultView.eval("api('passport-goal',{account:user.email,goal:'day-skipper',course:false})");
+    p.$('passportTab').click();await until('targets',()=>p.$('passportGoals').querySelectorAll('small').length);
+    await new Promise(r=>setTimeout(r,600));
+    assert.equal(p.$('passportGoals').querySelectorAll('small').length,7);
+  }
   await new Promise(r=>setTimeout(r,400)); // Let the page finish before it closes.
 });

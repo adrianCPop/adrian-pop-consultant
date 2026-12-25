@@ -305,3 +305,10 @@ The review of the redesign found old gaps made easy: leg chips above an open for
 **Rule**: Before hiding an element by a rule of style, list every text the code can put in it. A warning and a main action stay on every tab.
 **Also**: A sticky bar needs a `scroll-margin-top` of its own height on whatever is scrolled into view below it. An `order` rule on `:last-child` stops matching when the last child changes its tag.
 **Also**: A button drawn before a save holds the old name. A form reads the name from the saved data when it opens, not from the button that opened it.
+
+### FINDING-44: Check that a box is seen before feeding it
+**Context**: The goal was also wired into the box of targets on the page of a leg, with a copy in the browser and a test. That box is hidden for everyone who is signed in (`$('localGoals').hidden=!archive`). The test read the text of a hidden element and passed. The independent review found it.
+**Rule**: Before changing what an element shows, find who hides it and when. A test of the page asserts that the element is shown, not only what it says.
+**Also**: `until(name, async()=>…)` returns at once: a promise is truthy. Await the value, then assert.
+**Also**: A control that saves on change stays enabled while it saves and the last choice wins; a disabled select loses the keyboard. A write bumps the same counter a late read checks, or the late read draws the old value back.
+**Also**: With the new script, a page of the previous release keeps its own fixed heading. If the heading cannot follow new data, the data must not either.
