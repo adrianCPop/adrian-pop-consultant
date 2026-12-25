@@ -213,7 +213,7 @@ The choice is kept with the account in the table `passport_goals` (new, added on
 
 Optional CSV columns include Under 24 m and Passage only (yes/no), plus Passage NM for the actual passage distance. For a passage-only row set Miles and Days to zero, enter Passage NM, and leave Planned NM at zero unless the shortest planned navigable route is known. Missing dates are reported and skipped. A duplicate import leaves the existing entry unchanged.
 
-This release expects the UI and service files built from 4745fb2. Rebuild the combined package with build_sharing.py. The release checks all five service modules and all three existing static assets before making changes.
+This release expects the UI and service files built from 4f3c33b. Rebuild the combined package with build_sharing.py. The release checks all five service modules and all three existing static assets before making changes.
 
 ## Short first, the rest one press away
 
