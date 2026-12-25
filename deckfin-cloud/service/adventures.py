@@ -1134,14 +1134,17 @@ WRITES.update(photos.WRITES)
 import journal  # noqa: E402
 WRITES.update(passport.WRITES)
 WRITES.update(journal.WRITES)
+import school  # noqa: E402
+WRITES.update(school.WRITES)
+READS += school.READS
 
 
 def get(c, u, name, query):
     """query: parse_qs result. Returns the JSON body or raises."""
-    if name == 'passport':
+    if name in ('passport', 'schools'):
         if query:
             raise Refused(400, 'Invalid query')
-        return passport.view(c, u)
+        return passport.view(c, u) if name == 'passport' else school.view(c, u)
     allowed = {'owner', 'id'} | ({'leg'} if name == 'adventure-track' else set())
     if set(query) - allowed or any(len(v) != 1 for v in query.values()):
         raise Refused(400, 'Invalid query')
